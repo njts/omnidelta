@@ -97,6 +97,19 @@ type Change struct {
 	Dependency []string   `json:"dependency"` // the watched items the source belongs to
 }
 
+// GitHubApp is the answer of GET /api/settings/github-app: who opens pull
+// requests, and how to give Omnidelta its own GitHub App when it has none.
+type GitHubApp struct {
+	Ready       bool   `json:"ready"`                 // an app is set up
+	Name        string `json:"name,omitempty"`        // such as Omnidelta
+	Bot         string `json:"bot,omitempty"`         // such as omnidelta[bot]
+	InstallURL  string `json:"installUrl,omitempty"`  // where to choose the repos it may write to
+	SettingsURL string `json:"settingsUrl,omitempty"` // where to change its name, logo and colour
+	CreateURL   string `json:"createUrl,omitempty"`   // where the creation form posts, with a one-time state
+	Manifest    string `json:"manifest,omitempty"`    // the form's manifest field
+	Owner       string `json:"owner,omitempty"`       // the account that owns it, or would
+}
+
 // TickResponse is the answer of POST /api/tick.
 type TickResponse struct {
 	Started bool `json:"started"` // false when a tick ran less than a minute ago

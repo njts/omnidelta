@@ -33,6 +33,7 @@ import (
 	"github.com/njts/omnidelta/internal/objstore"
 	"github.com/njts/omnidelta/internal/sched"
 	"github.com/njts/omnidelta/internal/server"
+	"github.com/njts/omnidelta/internal/setup"
 	"github.com/njts/omnidelta/internal/stack"
 	"github.com/njts/omnidelta/internal/store"
 	"github.com/njts/omnidelta/internal/ui"
@@ -90,9 +91,16 @@ func serve(args []string) error {
 	addr := fs.String("addr", ":8080", "listen address")
 	dataDir := fs.String("data", "data", "directory for the SQLite database and repo snapshots")
 	repos := fs.String("repos", "", "development only: read owner/repo from this folder's repo subfolder instead of GitHub")
-	claudeToken := fs.String("claude-token", "/home/sprite/omnidelta/secrets/claude_token", "file holding the Claude subscription token")
-	spritesToken := fs.String("sprites-token", "/home/sprite/omnidelta/secrets/sprites_token", "file holding the Sprites API token, for worker Sprites")
+	secrets := fs.String("secrets", "/home/sprite/omnidelta/secrets", "folder holding the Claude and Sprites tokens and the GitHub App's key, mode 600")
+	claudeToken := fs.String("claude-token", "", "file holding the Claude subscription token (default: claude_token in -secrets)")
+	spritesToken := fs.String("sprites-token", "", "file holding the Sprites API token, for worker Sprites (default: sprites_token in -secrets)")
 	fs.Parse(args)
+	if *claudeToken == "" {
+		*claudeToken = filepath.Join(*secrets, "claude_token")
+	}
+	if *spritesToken == "" {
+		*spritesToken = filepath.Join(*secrets, "sprites_token")
+	}
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
@@ -191,13 +199,27 @@ func serve(args []string) error {
 		sources = finding
 	}
 
+	// Omnidelta's own GitHub App, when one has been created: pull requests
+	// then come from it rather than from the connector's account.
+	apps := &github.AppHolder{}
+	if app, err := github.LoadApp(*secrets); err == nil {
+		apps.Set(app)
+		log.Info("pull requests by the GitHub app", "app", app.BotName())
+	} else if !errors.Is(err, github.ErrNoApp) {
+		log.Warn("github app not loaded", "err", err)
+	}
+	var appSetup *setup.GitHubApp
+	if ghClient != nil {
+		appSetup = &setup.GitHubApp{Dir: *secrets, Holder: apps, HTTP: &http.Client{Timeout: 30 * time.Second}, Owner: ghClient.Login, Log: log}
+	}
+
 	// Fixes need GitHub, a Claude token and the Sprites API for workers.
 	var fixes api.Fixes
 	var fixing *fix.Service
 	tok, tokErr := os.ReadFile(*spritesToken)
 	if ghClient != nil && hasToken(*claudeToken) && tokErr == nil {
 		factory := &workers.Sprites{Client: sprites.New(strings.TrimSpace(string(tok)))}
-		fixing = &fix.Service{Store: st, GitHub: ghClient, Fetch: fetcher, Objects: objects, Log: log,
+		fixing = &fix.Service{Store: st, GitHub: ghClient, Apps: apps, Fetch: fetcher, Objects: objects, Log: log,
 			Fixer:  &workers.Fixer{Factory: factory, TokenFile: *claudeToken, Model: fixModel},
 			Tester: &workers.Tester{Factory: factory},
 			HTTP:   &http.Client{Timeout: 30 * time.Second},
@@ -244,7 +266,7 @@ func serve(args []string) error {
 	defer cancelBase()
 
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
-		Fixes: fixes, Log: log, Version: version, App: ui.Built()})
+		Fixes: fixes, Setup: appSetup, Log: log, Version: version, App: ui.Built()})
 	if err != nil {
 		return err
 	}

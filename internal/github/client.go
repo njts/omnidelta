@@ -133,6 +133,10 @@ func retryable(err error) bool {
 	if errors.As(err, &se) {
 		return se.Status == http.StatusTooManyRequests || se.Status >= 500
 	}
+	var ge *StatusError
+	if errors.As(err, &ge) {
+		return ge.Status == http.StatusTooManyRequests || ge.Status >= 500
+	}
 	return !errors.Is(err, gateway.ErrNotConnected) && !errors.Is(err, context.Canceled)
 }
 
@@ -309,15 +313,21 @@ func (c *Client) Login(ctx context.Context) (string, error) {
 // Writer writes to one repo the user owns. Get one from ForOwnedRepo, which
 // checks ownership first; there is no other way to write.
 type Writer struct {
-	c      *Client
+	do     func(ctx context.Context, method, path string, in, out any) error
 	owner  string
 	repo   string
 	Branch string // the default branch
+
+	As   string // who the writes appear as: the app's bot, or the connector's account
+	App  *App   // set when writing as Omnidelta's app
+	Note string // why the app was not used, when one is set up
 }
 
 // ForOwnedRepo returns a writer for owner/repo if the connector's account
-// owns it and may push to it, and ErrNotOwner otherwise.
-func (c *Client) ForOwnedRepo(ctx context.Context, owner, repo string) (*Writer, error) {
+// owns it and may push to it, and ErrNotOwner otherwise. With an app that is
+// installed on the repo, the writer acts as the app, so pull requests show
+// as Omnidelta's; otherwise it writes through the connector, as the owner.
+func (c *Client) ForOwnedRepo(ctx context.Context, owner, repo string, app *App, hc *http.Client) (*Writer, error) {
 	login, err := c.Login(ctx)
 	if err != nil {
 		return nil, err
@@ -339,13 +349,32 @@ func (c *Client) ForOwnedRepo(ctx context.Context, owner, repo string) (*Writer,
 	if !strings.EqualFold(r.Owner.Login, login) || !r.Permissions.Push {
 		return nil, ErrNotOwner
 	}
-	return &Writer{c: c, owner: owner, repo: repo, Branch: r.DefaultBranch}, nil
+	w := &Writer{owner: owner, repo: repo, Branch: r.DefaultBranch, As: login,
+		do: func(ctx context.Context, method, path string, in, out any) error {
+			return c.GW.JSON(ctx, provider, method, path, in, out)
+		}}
+	if app == nil {
+		return w, nil
+	}
+	token, err := app.InstallationToken(ctx, hc, API, owner, repo)
+	switch {
+	case errors.Is(err, ErrNotInstalled):
+		w.Note = fmt.Sprintf("Opened as %s: install the %s app on %s/%s to have pull requests opened by %s.", login, app.Name, owner, repo, app.BotName())
+		return w, nil
+	case err != nil:
+		w.Note = fmt.Sprintf("Opened as %s: the %s app could not be used (%v).", login, app.Name, err)
+		return w, nil
+	}
+	w.As, w.App = app.BotName(), app
+	w.do = func(ctx context.Context, method, path string, in, out any) error {
+		_, err := callJSON(ctx, hc, method, API+path, "token "+token, in, out)
+		return err
+	}
+	return w, nil
 }
 
-func (w *Writer) post(ctx context.Context, path string, in, out any, retries bool) error {
-	call := func(ctx context.Context) error {
-		return w.c.GW.JSON(ctx, provider, http.MethodPost, repoPath(w.owner, w.repo)+path, in, out)
-	}
+func (w *Writer) call(ctx context.Context, method, path string, in, out any, retries bool) error {
+	call := func(ctx context.Context) error { return w.do(ctx, method, repoPath(w.owner, w.repo)+path, in, out) }
 	if !retries {
 		ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 		defer cancel()
@@ -361,9 +390,7 @@ func (w *Writer) CommitTree(ctx context.Context, sha string) (string, error) {
 			SHA string `json:"sha"`
 		} `json:"tree"`
 	}
-	err := retry(ctx, apiTimeout, func(ctx context.Context) error {
-		return w.c.GW.JSON(ctx, provider, http.MethodGet, repoPath(w.owner, w.repo)+"/git/commits/"+url.PathEscape(sha), nil, &c)
-	})
+	err := w.call(ctx, http.MethodGet, "/git/commits/"+url.PathEscape(sha), nil, &c, true)
 	return c.Tree.SHA, err
 }
 
@@ -372,7 +399,7 @@ func (w *Writer) CreateBlob(ctx context.Context, data []byte) (string, error) {
 	var out struct {
 		SHA string `json:"sha"`
 	}
-	err := w.post(ctx, "/git/blobs", map[string]string{"content": base64.StdEncoding.EncodeToString(data), "encoding": "base64"}, &out, true)
+	err := w.call(ctx, http.MethodPost, "/git/blobs", map[string]string{"content": base64.StdEncoding.EncodeToString(data), "encoding": "base64"}, &out, true)
 	return out.SHA, err
 }
 
@@ -389,22 +416,23 @@ func (w *Writer) CreateTree(ctx context.Context, base string, entries []TreeEntr
 	var out struct {
 		SHA string `json:"sha"`
 	}
-	err := w.post(ctx, "/git/trees", map[string]any{"base_tree": base, "tree": entries}, &out, true)
+	err := w.call(ctx, http.MethodPost, "/git/trees", map[string]any{"base_tree": base, "tree": entries}, &out, true)
 	return out.SHA, err
 }
 
-// CreateCommit makes a commit of tree on parent and returns its SHA.
+// CreateCommit makes a commit of tree on parent and returns its SHA. As the
+// app, GitHub signs it and shows it as the app's.
 func (w *Writer) CreateCommit(ctx context.Context, message, tree, parent string) (string, error) {
 	var out struct {
 		SHA string `json:"sha"`
 	}
-	err := w.post(ctx, "/git/commits", map[string]any{"message": message, "tree": tree, "parents": []string{parent}}, &out, true)
+	err := w.call(ctx, http.MethodPost, "/git/commits", map[string]any{"message": message, "tree": tree, "parents": []string{parent}}, &out, true)
 	return out.SHA, err
 }
 
 // CreateBranch points a new branch at sha.
 func (w *Writer) CreateBranch(ctx context.Context, branch, sha string) error {
-	return w.post(ctx, "/git/refs", map[string]string{"ref": "refs/heads/" + branch, "sha": sha}, nil, false)
+	return w.call(ctx, http.MethodPost, "/git/refs", map[string]string{"ref": "refs/heads/" + branch, "sha": sha}, nil, false)
 }
 
 // PullRequest is an opened pull request.
@@ -417,6 +445,27 @@ type PullRequest struct {
 // a draft. Omnidelta never opens a ready one and never merges.
 func (w *Writer) CreateDraftPR(ctx context.Context, title, head, body string) (PullRequest, error) {
 	var out PullRequest
-	err := w.post(ctx, "/pulls", map[string]any{"title": title, "head": head, "base": w.Branch, "body": body, "draft": true}, &out, false)
+	err := w.call(ctx, http.MethodPost, "/pulls", map[string]any{"title": title, "head": head, "base": w.Branch, "body": body, "draft": true}, &out, false)
 	return out, err
+}
+
+// Label is the label every pull request Omnidelta opens carries, in the
+// brand's yellow.
+var Label = struct{ Name, Color, Description string }{"omnidelta", "ffd31a", "Drafted by Omnidelta"}
+
+// AddLabel puts the omnidelta label on a pull request, creating the label
+// first if the repo lacks it.
+func (w *Writer) AddLabel(ctx context.Context, number int) error {
+	err := w.call(ctx, http.MethodPost, "/labels", map[string]string{"name": Label.Name, "color": Label.Color, "description": Label.Description}, nil, false)
+	if err != nil && !alreadyExists(err) {
+		return err
+	}
+	return w.call(ctx, http.MethodPost, fmt.Sprintf("/issues/%d/labels", number), map[string][]string{"labels": {Label.Name}}, nil, true)
+}
+
+func alreadyExists(err error) bool {
+	var se *StatusError
+	var ge *gateway.StatusError
+	return errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity ||
+		errors.As(err, &ge) && ge.Status == http.StatusUnprocessableEntity
 }

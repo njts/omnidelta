@@ -81,8 +81,8 @@ function Fix({ card, onMove, onRetry }: { card: Card; onMove: (to: Column) => vo
             <a href={w.prUrl} target="_blank" rel="noreferrer">
               Draft pull request #{w.prNumber}
             </a>
-          )}{" "}
-          {w.tests}
+          )}
+          . {w.step} {w.tests}
         </p>
       )}
     </section>

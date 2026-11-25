@@ -91,7 +91,8 @@ func TestBodyAndSummary(t *testing.T) {
 		"https://github.com/njts/omnidelta-demo/blob/4897093abc/api/crumb/products.py#L25",
 		"| api | passed (41s) | passed (38s) |",
 		"12 passed in 1.2s",
-		"It is a draft for your review. Omnidelta never merges.",
+		"**Omnidelta** drafted this pull request after reading [an upstream announcement](https://github.com/openai/openai-python/releases/tag/v1.0.0). It is a draft for your review: Omnidelta never merges.",
+		"a separate test worker, with no access to secrets, ran the tests.*",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)

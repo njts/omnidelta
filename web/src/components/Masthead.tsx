@@ -21,6 +21,7 @@ export function Masthead({ live }: { live: LiveState }) {
           Repos
         </NavLink>
         <NavLink to="/all">All repos</NavLink>
+        <NavLink to="/settings">Settings</NavLink>
       </nav>
       <p className="live" data-state={live} role="status">
         {liveText[live]}

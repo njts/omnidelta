@@ -10,6 +10,7 @@ export const keys = {
   board: (workspaceId: number) => ["board", workspaceId] as const,
   attention: ["attention"] as const,
   stack: (workspaceId: number) => ["stack", workspaceId] as const,
+  githubApp: ["github-app"] as const,
 };
 
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: client.meta, staleTime: Infinity });
@@ -145,3 +146,6 @@ export function useFixCard(workspaceId: number) {
     onSettled: () => qc.invalidateQueries({ queryKey: keys.board(workspaceId) }),
   });
 }
+
+/** Who opens pull requests, and how to give Omnidelta its own GitHub App. */
+export const useGitHubApp = () => useQuery({ queryKey: keys.githubApp, queryFn: client.githubApp, staleTime: 0 });

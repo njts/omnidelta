@@ -50,6 +50,7 @@ export const client = {
   moveCard: (cardId: number, body: api.MoveCardRequest) => request<model.Card>(`/api/cards/${cardId}/move`, post(body)),
   fixCard: (cardId: number) => request<model.Card>(`/api/cards/${cardId}/fix`, post()),
   attention: () => request<api.AttentionCard[]>("/api/attention"),
+  githubApp: () => request<api.GitHubApp>("/api/settings/github-app"),
   stack: (workspaceId: number) => request<api.Stack>(`/api/workspaces/${workspaceId}/stack`),
   mapStack: (workspaceId: number) => request<model.Workspace>(`/api/workspaces/${workspaceId}/map`, post()),
   addItem: (workspaceId: number, body: api.AddItemRequest) =>

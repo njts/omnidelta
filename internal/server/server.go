@@ -11,6 +11,7 @@ import (
 
 	"github.com/njts/omnidelta/assets"
 	"github.com/njts/omnidelta/internal/api"
+	"github.com/njts/omnidelta/internal/setup"
 	"github.com/njts/omnidelta/internal/store"
 	"github.com/njts/omnidelta/internal/ui"
 )
@@ -24,6 +25,7 @@ type Config struct {
 	Ticker  api.Ticker       // nil when no work is scheduled
 	Checker api.Checker      // nil when changes are not judged
 	Fixes   api.Fixes        // nil when fixes are not drafted
+	Setup   *setup.GitHubApp // creates Omnidelta's GitHub App; nil without the GitHub connector
 	Log     *slog.Logger
 	Version string
 	App     fs.FS // the built web app; ui.Built() in production
@@ -38,6 +40,10 @@ func New(c Config) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
 		Version: c.Version}))
+	if c.Setup != nil {
+		mux.HandleFunc("GET /api/settings/github-app", c.Setup.Status)
+		mux.HandleFunc("GET /setup/github-app/callback", c.Setup.Callback)
+	}
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets.FS)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.Handle("/", ui.Handler(c.App))
@@ -49,7 +55,7 @@ func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+			"img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)

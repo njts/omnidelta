@@ -110,6 +110,11 @@ func passFail(ok bool) string {
 // how the tests went, and that it is a draft for review.
 func Body(card model.Card, ws model.Workspace, base, notes string, patch workers.Patch, res workers.TestResult, testErr error) string {
 	var b strings.Builder
+	announcement := "an upstream announcement"
+	if card.SourceURL != "" {
+		announcement = "[an upstream announcement](" + card.SourceURL + ")"
+	}
+	fmt.Fprintf(&b, "**Omnidelta** drafted this pull request after reading %s. It is a draft for your review: Omnidelta never merges.\n\n", announcement)
 	if notes != "" {
 		fmt.Fprintf(&b, "%s\n\n", notes)
 	}
@@ -166,8 +171,8 @@ func Body(card model.Card, ws model.Workspace, base, notes string, patch workers
 	if patch.Stat != "" {
 		fmt.Fprintf(&b, "### Changes\n\n```\n%s\n```\n\n", patch.Stat)
 	}
-	b.WriteString("---\nDrafted by Omnidelta. A fix worker wrote this change with Claude Code; a separate test worker ran the tests. ")
-	b.WriteString("It is a draft for your review. Omnidelta never merges.\n")
+	b.WriteString("---\n*Omnidelta watches what this code depends on. A fix worker wrote this change with Claude Code; ")
+	b.WriteString("a separate test worker, with no access to secrets, ran the tests.*\n")
 	return b.String()
 }
 

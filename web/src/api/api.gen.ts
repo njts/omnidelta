@@ -110,6 +110,20 @@ export interface Change {
   dependency: string[]; // the watched items the source belongs to
 }
 /**
+ * GitHubApp is the answer of GET /api/settings/github-app: who opens pull
+ * requests, and how to give Omnidelta its own GitHub App when it has none.
+ */
+export interface GitHubApp {
+  ready: boolean; // an app is set up
+  name?: string; // such as Omnidelta
+  bot?: string; // such as omnidelta[bot]
+  installUrl?: string; // where to choose the repos it may write to
+  settingsUrl?: string; // where to change its name, logo and colour
+  createUrl?: string; // where the creation form posts, with a one-time state
+  manifest?: string; // the form's manifest field
+  owner?: string; // the account that owns it, or would
+}
+/**
  * TickResponse is the answer of POST /api/tick.
  */
 export interface TickResponse {

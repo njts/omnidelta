@@ -7,5 +7,5 @@ import "embed"
 
 // FS holds the files served under /assets/.
 //
-//go:embed tokens.css mark-*.svg favicon-*.svg fonts/*.woff2 fonts/LICENSE.txt
+//go:embed tokens.css mark-*.svg favicon-*.svg slack-avatar-*.png fonts/*.woff2 fonts/LICENSE.txt
 var FS embed.FS

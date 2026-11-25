@@ -31,11 +31,12 @@ import (
 type Service struct {
 	Store   *store.Store
 	GitHub  *github.Client
+	Apps    *github.AppHolder // Omnidelta's own GitHub App, once set up
 	Fetch   workspace.Fetcher
 	Fixer   *workers.Fixer
 	Tester  *workers.Tester
 	Objects objstore.Store
-	HTTP    *http.Client // reads PyPI to pick an upgrade's version
+	HTTP    *http.Client // reads PyPI, and calls GitHub as the app
 	Log     *slog.Logger
 	Notify  func(model.Card)
 
@@ -128,7 +129,7 @@ func (s *Service) run(cardID int64) {
 		}
 	}()
 
-	w, err := s.GitHub.ForOwnedRepo(ctx, ws.Owner, ws.Repo)
+	w, err := s.GitHub.ForOwnedRepo(ctx, ws.Owner, ws.Repo, s.Apps.Get(), s.HTTP)
 	if err != nil {
 		fail("Checking that the repo is yours", err)
 		return
@@ -166,14 +167,21 @@ func (s *Service) run(cardID int64) {
 		fail("Opening a draft pull request", err)
 		return
 	}
-	end := store.RunEnd{Step: "Draft pull request opened", PRURL: pr.URL, PRNumber: pr.Number, Tests: TestSummary(res, testErr), LogKey: logKey}
+	if err := w.AddLabel(ctx, pr.Number); err != nil {
+		s.Log.Warn("fix: label the pull request", "pr", pr.URL, "err", err)
+	}
+	opened := "Opened by " + w.As + "."
+	if w.Note != "" {
+		opened = w.Note
+	}
+	end := store.RunEnd{Step: opened, PRURL: pr.URL, PRNumber: pr.Number, Tests: TestSummary(res, testErr), LogKey: logKey}
 	if err := s.Store.FinishRun(ctx, runID, end); err != nil {
 		s.Log.Error("fix: finish run", "err", err)
 	}
 	if _, err := s.Store.MoveCard(ctx, card.ID, model.ColumnInReview); err != nil {
 		s.Log.Error("fix: move card", "err", err)
 	}
-	s.Log.Info("draft pull request opened", "card", card.ID, "pr", pr.URL, "tests", end.Tests, "took", time.Since(start).Round(time.Second))
+	s.Log.Info("draft pull request opened", "card", card.ID, "pr", pr.URL, "as", w.As, "tests", end.Tests, "took", time.Since(start).Round(time.Second))
 	s.notify(card.ID)
 }
 

@@ -5,6 +5,7 @@ import { AllReposPage } from "./pages/AllReposPage";
 import { BoardPage } from "./pages/BoardPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ReposPage } from "./pages/ReposPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { StackPage } from "./pages/StackPage";
 
 export function App() {
@@ -21,6 +22,7 @@ export function App() {
           <Route path="/w/:id" element={<BoardPage />} />
           <Route path="/w/:id/stack" element={<StackPage />} />
           <Route path="/all" element={<AllReposPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
