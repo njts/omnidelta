@@ -104,19 +104,26 @@ func (s *Store) Workspace(ctx context.Context, id int64) (model.Workspace, error
 		`SELECT id, owner, repo, created_at FROM workspaces WHERE id = ?`, id))
 }
 
-// WorkspaceSummary is a workspace with its count of open cards.
+// WorkspaceSummary is a workspace with counts of its open cards: all of
+// them, the breaking ones, the dated ones and the security ones that matter.
 type WorkspaceSummary struct {
 	model.Workspace
-	Open int
+	Open     int
+	Breaking int
+	Dated    int
+	Security int
 }
 
 // WorkspaceSummaries lists every workspace, sorted by name.
 func (s *Store) WorkspaceSummaries(ctx context.Context) ([]WorkspaceSummary, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT w.id, w.owner, w.repo, w.created_at,
-       SUM(CASE WHEN c.id IS NOT NULL AND c.column_name NOT IN ('done', 'dismissed') THEN 1 ELSE 0 END)
+       COUNT(c.id),
+       COUNT(c.id) FILTER (WHERE c.verdict = 'breaking'),
+       COUNT(c.id) FILTER (WHERE c.verdict <> 'ignore' AND (c.verdict = 'act_by_date' OR c.deadline IS NOT NULL)),
+       COUNT(c.id) FILTER (WHERE c.kind = 'security' AND c.verdict <> 'ignore')
 FROM workspaces w
-LEFT JOIN cards c ON c.workspace_id = w.id
+LEFT JOIN cards c ON c.workspace_id = w.id AND c.column_name NOT IN ('done', 'dismissed')
 GROUP BY w.id
 ORDER BY w.owner, w.repo`)
 	if err != nil {
@@ -127,7 +134,7 @@ ORDER BY w.owner, w.repo`)
 	for rows.Next() {
 		var ws WorkspaceSummary
 		var created string
-		if err := rows.Scan(&ws.ID, &ws.Owner, &ws.Repo, &created, &ws.Open); err != nil {
+		if err := rows.Scan(&ws.ID, &ws.Owner, &ws.Repo, &created, &ws.Open, &ws.Breaking, &ws.Dated, &ws.Security); err != nil {
 			return nil, fmt.Errorf("scan workspace: %w", err)
 		}
 		ws.CreatedAt = parseTime(created)

@@ -1,0 +1,87 @@
+package api
+
+import "github.com/njts/omnidelta/internal/model"
+
+// The TypeScript client types are generated from this file and from
+// internal/model (make types). Change the Go structs, never the generated file.
+
+// Health is the answer of GET /api/health.
+type Health struct {
+	OK      bool   `json:"ok"`
+	Version string `json:"version"`
+}
+
+// ErrorResponse is the body of every error answer.
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
+// Label is a value with the text the interface shows for it.
+type Label struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// Meta is the answer of GET /api/meta: the labels for every enum, in display order.
+type Meta struct {
+	Columns  []Label `json:"columns"`
+	Kinds    []Label `json:"kinds"`
+	Verdicts []Label `json:"verdicts"`
+}
+
+// WorkspaceSummary is a workspace with counts of its open cards.
+type WorkspaceSummary struct {
+	Workspace model.Workspace `json:"workspace"`
+	Open      int             `json:"open"`     // every card not done or dismissed
+	Breaking  int             `json:"breaking"` // open cards with the breaking verdict
+	Dated     int             `json:"dated"`    // open cards with a date to act by
+	Security  int             `json:"security"` // open security cards that affect the code
+}
+
+// CreateWorkspaceRequest is the body of POST /api/workspaces.
+type CreateWorkspaceRequest struct {
+	Repo string `json:"repo"` // github.com/owner/repo, owner/repo or a clone URL
+}
+
+// Column is one board column with its cards, in board order.
+type Column struct {
+	Key   model.Column `json:"key"`
+	Label string       `json:"label"`
+	Cards []model.Card `json:"cards"`
+}
+
+// Board is the answer of GET /api/workspaces/{id}/board.
+type Board struct {
+	Workspace model.Workspace `json:"workspace"`
+	Columns   []Column        `json:"columns"`
+}
+
+// MoveCardRequest is the body of POST /api/cards/{id}/move.
+type MoveCardRequest struct {
+	Column model.Column `json:"column"`
+}
+
+// AttentionCard is a card on the all-repos view, with its repo name.
+type AttentionCard struct {
+	Card      model.Card `json:"card"`
+	Workspace string     `json:"workspace"` // owner/repo
+}
+
+// EventType names a board event.
+type EventType string
+
+const (
+	EventTypeWorkspaceCreated EventType = "workspace.created"
+	EventTypeCardCreated      EventType = "card.created"
+	EventTypeCardUpdated      EventType = "card.updated"
+	EventTypeCardMoved        EventType = "card.moved"
+)
+
+// Event is one message on GET /api/events (server-sent events). The SSE
+// event name is Type; the data is this struct as JSON.
+type Event struct {
+	Type        EventType        `json:"type"`
+	WorkspaceID int64            `json:"workspaceId"`
+	Card        *model.Card      `json:"card,omitempty"`
+	Workspace   *model.Workspace `json:"workspace,omitempty"`
+}

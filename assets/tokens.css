@@ -63,15 +63,25 @@
   --space-6: 48px;
   --space-8: 64px;
 
+  --tracking-tight: -0.01em;    /* display sizes, 24 px and up */
+
   --line-hairline: 1px;
   --line-focus: 2px;
+  --line-rule: 2px;             /* the rule under a column or table header */
   --radius: 0;
 
   --mark-height: 20px;
   --measure: 68ch;
-  --column-min: 240px;
+  --content-max: 1080px;        /* pages other than the board */
+  --column-min: 232px;          /* active board columns */
+  --column-archive-min: 168px;  /* Done and Dismissed */
+  --column-min-compact: 200px;  /* laptops narrower than 1320 px */
+  --column-archive-min-compact: 144px;
   --column-min-height: 320px;
   --input-width: 320px;
+  --dialog-width: 480px;
+  --menu-width: 192px;
+  --tooltip-width: 240px;
 }
 
 @media (prefers-color-scheme: dark) {

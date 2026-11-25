@@ -152,10 +152,10 @@ func (e Evidence) Location() string {
 
 // Workspace is one watched GitHub repo with its own board.
 type Workspace struct {
-	ID        int64
-	Owner     string
-	Repo      string
-	CreatedAt time.Time
+	ID        int64     `json:"id"`
+	Owner     string    `json:"owner"`
+	Repo      string    `json:"repo"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // FullName is "owner/repo".
@@ -166,20 +166,20 @@ func (w Workspace) URL() string { return "https://github.com/" + w.FullName() }
 
 // Card is one change that touches a workspace's code.
 type Card struct {
-	ID          int64
-	WorkspaceID int64
-	Title       string // leads with the work done, e.g. "Draft PR: upgrade lodash to 4.17.21"
-	Summary     string
-	Kind        Kind
-	Verdict     Verdict
-	Confidence  float64 // 0..1, the Decider's probability for Verdict
-	Deadline    *time.Time
-	Severity    Severity // security items only
-	Column      Column
-	Evidence    []Evidence
-	SourceURL   string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID          int64      `json:"id"`
+	WorkspaceID int64      `json:"workspaceId"`
+	Title       string     `json:"title"` // leads with the work done, e.g. "Draft PR: upgrade lodash to 4.17.21"
+	Summary     string     `json:"summary"`
+	Kind        Kind       `json:"kind"`
+	Verdict     Verdict    `json:"verdict"`
+	Confidence  float64    `json:"confidence"` // 0..1, the Decider's probability for Verdict
+	Deadline    *time.Time `json:"deadline,omitempty"`
+	Severity    Severity   `json:"severity,omitempty"` // security items only
+	Column      Column     `json:"column"`
+	Evidence    []Evidence `json:"evidence"`
+	SourceURL   string     `json:"sourceUrl"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 
 // Open reports whether the card is still on the active part of the board.

@@ -1,0 +1,31 @@
+import type { Evidence } from "../api/model.gen";
+
+// Fixed three-letter months, so dates line up in columns whatever the
+// browser's locale data says ("Sep", never "Sept").
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const day = (d: Date) => `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+
+/** 7 Oct 2024, in UTC. */
+export function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : day(d);
+}
+
+/** "due 1 Dec 2026", or "overdue since 7 Oct 2024" once the date has passed. */
+export function dueText(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return `due ${iso}`;
+  return d.getTime() < now.getTime() ? `overdue since ${day(d)}` : `due ${day(d)}`;
+}
+
+/** 0.97 → 97%. */
+export function percent(p: number): string {
+  return `${Math.round(p * 100)}%`;
+}
+
+/** file:line, file, or "" when the evidence has no file. */
+export function location(e: Evidence): string {
+  if (!e.file) return "";
+  return e.line ? `${e.file}:${e.line}` : e.file;
+}

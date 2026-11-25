@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Build the Linux binary, push it to the main Sprite and (re)create the
-# service that serves the board on port 8080.
+# Build the web app and the Linux binary that embeds it, push the binary to
+# the main Sprite and (re)create the service that serves it on port 8080.
 set -euo pipefail
 
 SPRITE="${SPRITE:-omnidelta-main}"
 APP=/home/sprite/omnidelta
 cd "$(dirname "$0")/.."
+
+[ -d web/node_modules ] || (cd web && npm ci)
+(cd web && npm run build)
+if [ ! -f internal/ui/dist/index.html ]; then
+  echo "the web build left no internal/ui/dist/index.html" >&2
+  exit 1
+fi
 
 VERSION="$(git describe --always --dirty 2>/dev/null || echo dev)"
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \

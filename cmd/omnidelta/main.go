@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,11 +17,13 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/njts/omnidelta/internal/api"
 	"github.com/njts/omnidelta/internal/claude"
 	"github.com/njts/omnidelta/internal/doctor"
 	"github.com/njts/omnidelta/internal/gateway"
+	"github.com/njts/omnidelta/internal/server"
 	"github.com/njts/omnidelta/internal/store"
-	"github.com/njts/omnidelta/internal/web"
+	"github.com/njts/omnidelta/internal/ui"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -79,16 +82,24 @@ func serve(args []string) error {
 		return err
 	}
 	defer st.Close()
-	handler, err := web.New(st, log)
+	handler, err := server.New(server.Config{Store: st, Hub: api.NewHub(), Log: log, Version: version, App: ui.Built()})
 	if err != nil {
 		return err
 	}
 
-	srv := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	// Cancelling the base context ends open event streams, so shutdown does not wait on them.
+	base, cancelBase := context.WithCancel(context.Background())
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return base },
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
 		<-ctx.Done()
+		cancelBase()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		srv.Shutdown(shutdown)

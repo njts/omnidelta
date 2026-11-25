@@ -229,16 +229,28 @@ func TestWorkspaceSummariesCountOpenCards(t *testing.T) {
 	ctx := context.Background()
 	ws, _ := s.CreateWorkspace(ctx, "o", "r")
 	s.CreateWorkspace(ctx, "o", "empty")
-	for _, col := range []model.Column{"", model.ColumnNeedsYou, model.ColumnDone, model.ColumnDismissed} {
-		if _, err := s.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: "t", Kind: model.KindFeature, Verdict: model.VerdictIgnore, Confidence: 0.5, Column: col}); err != nil {
+	add := func(k model.Kind, v model.Verdict, col model.Column, deadline *time.Time) {
+		t.Helper()
+		if _, err := s.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: "t", Kind: k, Verdict: v, Confidence: 0.5, Column: col, Deadline: deadline}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	add(model.KindAPIChange, model.VerdictBreaking, "", nil)
+	add(model.KindDeprecation, model.VerdictWorthImplementing, model.ColumnNeedsYou, date("2026-12-01")) // dated by deadline
+	add(model.KindSecurity, model.VerdictActByDate, model.ColumnDoIt, nil)                               // dated and security
+	add(model.KindSecurity, model.VerdictIgnore, "", nil)                                                // open, counts nowhere else
+	add(model.KindAPIChange, model.VerdictBreaking, model.ColumnDone, nil)                               // closed
+	add(model.KindSecurity, model.VerdictBreaking, model.ColumnDismissed, nil)                           // closed
+
 	got, err := s.WorkspaceSummaries(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Repo != "empty" || got[0].Open != 0 || got[1].Open != 2 {
+	if len(got) != 2 || got[0].Repo != "empty" || got[0].Open != 0 {
 		t.Fatalf("summaries = %+v", got)
+	}
+	r := got[1]
+	if r.Open != 4 || r.Breaking != 1 || r.Dated != 2 || r.Security != 1 {
+		t.Fatalf("o/r = open %d, breaking %d, dated %d, security %d; want 4, 1, 2, 1", r.Open, r.Breaking, r.Dated, r.Security)
 	}
 }

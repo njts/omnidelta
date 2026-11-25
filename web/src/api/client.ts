@@ -1,0 +1,51 @@
+import type * as api from "./api.gen";
+import type * as model from "./model.gen";
+
+/** An answer from /api that was not a success, or no answer at all (status 0). */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+function isErrorBody(v: unknown): v is api.ErrorResponse {
+  return typeof v === "object" && v !== null && typeof (v as { error?: unknown }).error === "string";
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (init.body !== undefined) headers["Content-Type"] = "application/json";
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers });
+  } catch {
+    throw new ApiError(0, "Omnidelta did not answer. Check your connection and try again.");
+  }
+  const text = await res.text();
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : undefined;
+  } catch {
+    throw new ApiError(res.status, `The server sent an unreadable answer (HTTP ${res.status}).`);
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, isErrorBody(body) ? body.error : `The request failed with HTTP ${res.status}.`);
+  }
+  // The shapes are generated from the Go structs that produce these answers.
+  return body as T;
+}
+
+const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+export const client = {
+  meta: () => request<api.Meta>("/api/meta"),
+  workspaces: () => request<api.WorkspaceSummary[]>("/api/workspaces"),
+  createWorkspace: (body: api.CreateWorkspaceRequest) => request<model.Workspace>("/api/workspaces", post(body)),
+  board: (workspaceId: number) => request<api.Board>(`/api/workspaces/${workspaceId}/board`),
+  moveCard: (cardId: number, body: api.MoveCardRequest) => request<model.Card>(`/api/cards/${cardId}/move`, post(body)),
+  attention: () => request<api.AttentionCard[]>("/api/attention"),
+};

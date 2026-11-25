@@ -1,0 +1,76 @@
+// Package server composes the HTTP handler: the JSON API, the brand assets,
+// the web app, and the middleware every response passes through.
+package server
+
+import (
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"time"
+
+	"github.com/njts/omnidelta/assets"
+	"github.com/njts/omnidelta/internal/api"
+	"github.com/njts/omnidelta/internal/store"
+	"github.com/njts/omnidelta/internal/ui"
+)
+
+// Config is what the handler needs.
+type Config struct {
+	Store   *store.Store
+	Hub     *api.Hub
+	Log     *slog.Logger
+	Version string
+	App     fs.FS // the built web app; ui.Built() in production
+}
+
+// New returns the full handler.
+func New(c Config) (http.Handler, error) {
+	// Go's built-in MIME table lacks .woff2; with nosniff, a font served as octet-stream may not load.
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/api/", api.New(c.Store, c.Hub, c.Log, c.Version))
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets.FS)))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.Handle("/", ui.Handler(c.App))
+	// Cross-origin protection rejects cross-site writes using Sec-Fetch-Site and Origin.
+	return logRequests(c.Log, securityHeaders(http.NewCrossOriginProtection().Handler(mux))), nil
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+			"img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func logRequests(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if r.URL.Path != "/healthz" {
+			log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds())
+		}
+	})
+}
+
+// statusRecorder notes the status code. Unwrap lets http.ResponseController
+// reach the real writer, so server-sent events can flush through it.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

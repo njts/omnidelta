@@ -1,0 +1,228 @@
+/* The board: six columns read like a departure board. Each column has a
+   header over a heavy rule; cards are its rows, separated by hairlines. */
+
+.board {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(var(--column-min), 1fr))
+    repeat(2, minmax(var(--column-archive-min), 0.75fr));
+  gap: var(--space-2);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding-bottom: var(--space-2);
+}
+
+.column {
+  min-height: var(--column-min-height);
+  scroll-snap-align: start;
+}
+
+.column h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-bottom: var(--space-1);
+  border-bottom: var(--line-rule) solid var(--color-ink);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+}
+
+.count {
+  color: var(--color-grey-1);
+  font-weight: var(--weight-regular);
+}
+
+.column-hint {
+  max-width: var(--measure);
+  padding-top: var(--space-2);
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+/* Where a dragged card would land: the header is highlighted, like a marked line. */
+.drop-target h2 {
+  margin-inline: calc(-1 * var(--space-1));
+  padding-inline: var(--space-1);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.drop-target .count {
+  color: var(--color-on-accent);
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  cursor: grab;
+  touch-action: manipulation;
+}
+
+.card:focus-visible {
+  outline-offset: var(--line-hairline);
+}
+
+.card.is-dragging {
+  opacity: 0.35;
+}
+
+.card-overlay {
+  padding: var(--space-2);
+  border: var(--line-hairline) solid var(--color-ink);
+  background: var(--color-paper);
+  cursor: grabbing;
+}
+
+.card-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.card-kind {
+  margin-right: auto;
+}
+
+.pct {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-bold);
+  cursor: help;
+}
+
+.card-title {
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  font-weight: var(--weight-bold);
+  text-wrap: pretty;
+}
+
+.card-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.verdict {
+  font-weight: var(--weight-bold);
+}
+
+.verdict-breaking {
+  color: var(--color-status-breaking);
+}
+
+.verdict-act_by_date {
+  color: var(--color-status-dated);
+}
+
+.verdict-worth_implementing {
+  color: var(--color-status-worth);
+}
+
+.verdict-ignore {
+  color: var(--color-status-ignore);
+}
+
+.card-note {
+  color: var(--color-grey-1);
+}
+
+.evidence {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding-left: var(--space-1);
+  border-left: var(--line-hairline) solid var(--color-grey-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.evidence p {
+  display: grid;
+}
+
+.evidence .loc {
+  color: var(--color-grey-1);
+  overflow-wrap: anywhere;
+}
+
+.evidence code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.evidence-more {
+  color: var(--color-grey-1);
+  font-family: var(--font-sans);
+}
+
+/* The move action sits in the top row and only shows on hover or focus;
+   it keeps its place when hidden, so nothing on the board shifts. */
+.card-move {
+  opacity: 0;
+}
+
+.card:hover .card-move,
+.card:focus-within .card-move,
+.card-move[data-state="open"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .card-move {
+    opacity: 1;
+  }
+}
+
+/* Done and Dismissed: titles and verdicts only. */
+.card-compact {
+  padding: var(--space-1) 0;
+  gap: 0;
+}
+
+.card-compact .card-title {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.column-archive .card-title {
+  color: var(--color-grey-1);
+}
+
+.skeleton-card {
+  display: block;
+  height: calc(var(--space-8) * 2);
+  margin-top: var(--space-2);
+  background: var(--color-grey-2);
+  opacity: 0.6;
+}
+
+@media (max-width: 82.5rem) {
+  .board {
+    grid-template-columns:
+      repeat(4, minmax(var(--column-min-compact), 1fr))
+      repeat(2, minmax(var(--column-archive-min-compact), 0.75fr));
+  }
+}
+
+@media (max-width: 40rem) {
+  .board {
+    grid-template-columns: repeat(6, 85%);
+  }
+}
