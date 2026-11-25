@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import type { Activity } from "../api/model.gen";
 import { useActivity } from "../api/queries";
 import { EmptyState, ErrorState } from "../components/States";
-import { activityText, dayLabel } from "../lib/updates";
+import { activityDetail, activityLink, activityText, dayLabel } from "../lib/updates";
 import { RowsSkeleton } from "./UpdatesPage";
 
 function time(iso: string): string {
@@ -41,14 +41,14 @@ export function ActivityPage() {
             {d.items.map((a, i) => {
               const t = activityText(a);
               const [owner, repo] = a.app.split("/");
+              const detail = activityDetail(a);
+              const link = activityLink(a);
               return (
                 <li key={i} className={`tl-item tl-${t.tone}`}>
                   <time className="tl-time" dateTime={a.at} title={new Date(a.at).toLocaleString()}>
                     {time(a.at)}
                   </time>
-                  <span className="tl-badge" aria-hidden="true">
-                    <span className="status-mark" />
-                  </span>
+                  <span className="tl-mark" aria-hidden="true" />
                   <span className="tl-body">
                     <span className="tl-text">
                       <Link to={`/apps/${owner}/${repo}`} className="act-app">
@@ -56,15 +56,18 @@ export function ActivityPage() {
                       </Link>{" "}
                       {t.text}
                     </span>
-                    {a.detail && <span className="tl-detail">{a.detail}</span>}
+                    {(detail || link) && (
+                      <span className="tl-detail">
+                        {detail}
+                        {detail && link && " "}
+                        {link && (
+                          <a href={link.url} target="_blank" rel="noreferrer" className="tl-link">
+                            {link.label}
+                          </a>
+                        )}
+                      </span>
+                    )}
                   </span>
-                  {a.url ? (
-                    <a href={a.url} target="_blank" rel="noreferrer" className="tl-link">
-                      Open
-                    </a>
-                  ) : (
-                    <span />
-                  )}
                 </li>
               );
             })}

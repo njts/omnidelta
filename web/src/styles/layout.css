@@ -3,9 +3,9 @@
 .masthead {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-2) var(--space-4);
+  align-items: stretch;
+  gap: 0 var(--space-4);
+  padding: 0 var(--space-4);
   border-bottom: var(--line-hairline) solid var(--color-ink);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -15,6 +15,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  padding-block: var(--space-2);
   font-weight: var(--weight-bold);
   text-decoration: none;
 }
@@ -29,12 +30,19 @@
   width: auto;
 }
 
+/* The places, as tabs on the masthead's rule: the current one stands on it. */
 .masthead nav {
   display: flex;
   gap: var(--space-3);
 }
 
 .masthead nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: calc(-1 * var(--line-hairline));
+  padding-block: var(--space-2);
+  border-bottom: var(--line-rule) solid transparent;
   color: var(--color-grey-1);
   text-decoration: none;
 }
@@ -44,9 +52,21 @@
 }
 
 .masthead nav a[aria-current="page"] {
+  border-bottom-color: var(--color-ink);
   color: var(--color-ink);
-  text-decoration: underline;
-  text-decoration-thickness: var(--line-rule);
+}
+
+/* How many updates ask for you: a figure on the yellow ground. */
+.nav-count {
+  min-width: var(--leading-xs);
+  padding: 0 calc(var(--space-1) / 2);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-bold);
+  text-align: center;
 }
 
 .live {
@@ -126,8 +146,25 @@ h1 {
 
 @media (max-width: 40rem) {
   .masthead {
-    padding: var(--space-2);
-    gap: var(--space-1) var(--space-3);
+    padding: 0 var(--space-2);
+    gap: 0 var(--space-3);
+  }
+
+  .brand {
+    padding-block: var(--space-1);
+  }
+
+  .masthead nav {
+    order: 3;
+    width: 100%;
+  }
+
+  .masthead nav a {
+    padding-block: var(--space-1);
+  }
+
+  .live {
+    font-size: var(--text-xs);
   }
 
   main {

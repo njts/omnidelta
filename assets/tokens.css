@@ -34,6 +34,8 @@
   --color-grey-2: #D9D7CE;      /* hairlines */
   --color-accent: #FFD31A;      /* signal yellow: a ground under ink, never text on paper */
   --color-on-accent: #141413;   /* 12.8:1 on the accent */
+  --color-well: #ECEAE3;        /* the ground of a board column */
+  --color-card: #FBFAF7;        /* a card on that ground */
 
   /* Verdict colours. Functional only. */
   --color-status-breaking: #B3261E;
@@ -78,6 +80,8 @@
   --column-min-compact: 200px;  /* laptops narrower than 1320 px */
   --column-archive-min-compact: 144px;
   --column-min-height: 320px;
+  --board-column: 232px;        /* an update board column, Done and Skipped narrower */
+  --board-column-closed: 176px;
   --input-width: 320px;
   --dialog-width: 480px;
   --detail-width: 720px;
@@ -95,6 +99,9 @@
   --control-height-small: 32px; /* buttons in rows, filters */
   --status-mark: 8px;           /* the square before a status word */
   --name-width: 264px;          /* the first column of an update row */
+  --status-column: 216px;       /* an update row's status, aligned down the list */
+  --action-column: 104px;       /* an update row's one button */
+  --settings-aside: 256px;      /* a settings section's title and note, beside its controls */
   --timeline-badge: 24px;       /* a square on the activity line */
   --code-gutter: 48px;          /* line numbers beside cited code */
   --toast-width: 320px;
@@ -108,6 +115,8 @@
     --color-grey-2: #33322D;
     --color-accent: #FFD31A;
     --color-on-accent: #121210;
+    --color-well: #0B0B0A;
+    --color-card: #1C1C19;
     --color-status-breaking: #FF8A80;
     --color-status-dated: #FF9F5A;
     --color-status-worth: #7BD49A;

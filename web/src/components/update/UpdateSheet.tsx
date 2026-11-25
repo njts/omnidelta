@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect } from "react";
 import type { Deploy, Workspace } from "../../api/model.gen";
 import { location, sourceName } from "../../lib/format";
-import { changeText, itemState, runSteps, sureText, type UpdateItem } from "../../lib/updates";
+import { changeText, itemState, runSteps, shortTitle, sureText, type UpdateItem } from "../../lib/updates";
 import { Path } from "../Path";
 import { Status } from "../Status";
 import { CodeLines, Findings, InlineCode, Probabilities } from "./Evidence";
@@ -29,6 +29,7 @@ export function UpdateSheet({
   deploy,
   verdicts,
   busy,
+  beside = true,
   onClose,
   onAct,
 }: {
@@ -37,6 +38,7 @@ export function UpdateSheet({
   deploy?: Deploy | undefined;
   verdicts: Map<string, string>;
   busy: boolean;
+  beside?: boolean; // the page makes room for it, rather than the sheet covering the page's right side
   onClose: () => void;
   onAct: (cardId: number, action: "update" | "skip" | "retry" | "restore") => void;
 }) {
@@ -52,10 +54,12 @@ export function UpdateSheet({
   const canAct = !ws.reportOnly;
   const steps = runSteps(c, ws.autoUpdate, ws.flyApp ? (deploy?.cardId === c.id ? deploy : undefined) : undefined);
   // Beside the list, not over it: the page makes room while it is open.
+  // The board needs its width, so there the sheet covers its right side.
   useEffect(() => {
+    if (!beside) return;
     document.body.classList.add("sheet-open");
     return () => document.body.classList.remove("sheet-open");
-  }, []);
+  }, [beside]);
   return (
     <Dialog.Root open modal={false} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -72,7 +76,7 @@ export function UpdateSheet({
 
           <section className="sheet-lead" aria-label="What to do">
             <Status tone={st.tone}>{st.label}</Status>
-            <p className="sheet-sentence">{c.title}</p>
+            <p className="sheet-sentence">{shortTitle(c.title, u.name)}</p>
             <p className="sheet-sure">
               {sure
                 ? `Jev judged that this ${verdict}: ${sureText(c.confidence).toLowerCase()}.`
@@ -95,7 +99,7 @@ export function UpdateSheet({
                     Review the pull request
                   </a>
                 )}
-                {c.column !== "dismissed" && st.action !== "none" && (
+                {c.column !== "dismissed" && c.column !== "done" && w?.state !== "running" && (
                   <button type="button" className="btn-link" onClick={() => onAct(c.id, "skip")} disabled={busy}>
                     Skip this update
                   </button>

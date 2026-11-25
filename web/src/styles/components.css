@@ -607,18 +607,52 @@ input[aria-invalid="true"] {
   line-height: var(--leading-sm);
 }
 
+/* A settings section: its title and what it is for at the left, its
+   controls at the right; one above the other on narrow screens. */
 .settings-section {
   display: grid;
+  gap: var(--space-2) var(--space-6);
+  padding-top: var(--space-2);
+  border-top: var(--line-rule) solid var(--color-ink);
+}
+
+.settings-section + .settings-section {
+  margin-top: var(--space-3);
+}
+
+.settings-aside {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-1);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.settings-aside h2 {
+  color: var(--color-ink);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-bold);
+}
+
+.settings-aside .btn-quiet {
+  margin-top: var(--space-1);
+}
+
+.settings-main {
+  display: grid;
+  align-content: start;
   gap: var(--space-2);
+  min-width: 0;
   max-width: var(--measure);
 }
 
-.settings-section h2 {
-  padding-bottom: var(--space-1);
-  border-bottom: var(--line-rule) solid var(--color-ink);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  font-weight: var(--weight-bold);
+@media (min-width: 64rem) {
+  .settings-section {
+    grid-template-columns: var(--settings-aside) minmax(0, 1fr);
+  }
 }
 
 .settings-body {

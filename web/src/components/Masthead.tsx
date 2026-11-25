@@ -1,5 +1,7 @@
 import { Link, NavLink } from "react-router";
 import type { LiveState } from "../api/live";
+import { useUpdates } from "../api/queries";
+import { attentionCount } from "../lib/updates";
 import { Mark } from "./Mark";
 
 const liveText: Record<LiveState, string> = {
@@ -9,7 +11,10 @@ const liveText: Record<LiveState, string> = {
   offline: "Offline: changes show after a reload",
 };
 
+/** The name, the four places, and whether the page is live. Updates counts what asks for you. */
 export function Masthead({ live }: { live: LiveState }) {
+  const updates = useUpdates();
+  const waiting = updates.data ? attentionCount(updates.data.apps) : 0;
   return (
     <header className="masthead">
       <Link className="brand" to="/">
@@ -19,6 +24,12 @@ export function Masthead({ live }: { live: LiveState }) {
       <nav aria-label="Main">
         <NavLink to="/" end>
           Updates
+          {waiting > 0 && (
+            <span className="nav-count">
+              {waiting}
+              <span className="visually-hidden"> ask for you</span>
+            </span>
+          )}
         </NavLink>
         <NavLink to="/apps">Apps</NavLink>
         <NavLink to="/activity">Activity</NavLink>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App, Update } from "../api/api.gen";
-import type { Card, Work } from "../api/model.gen";
-import { activityText, appLine, changeText, dayLabel, groupUpdates, itemState, rowState, runSteps, sureText } from "./updates";
+import type { Activity, Card, Work } from "../api/model.gen";
+import { activityDetail, activityLink, activityText, appLine, attentionCount, changeText, dayLabel, githubInWords, groupUpdates, itemState, rowState, runSteps, shortTitle, sureText } from "./updates";
 
 const card = (over: Partial<Card> = {}): Card => ({
   id: 1, workspaceId: 1, title: "t", summary: "", kind: "api_change", verdict: "breaking", confidence: 0.8,
@@ -106,5 +106,55 @@ describe("runSteps", () => {
   it("shows no merge for a draft opened before Auto-update was on", () => {
     const draft = card({ work: w({ state: "done", step: "Opened by omnideltabot[bot].", prState: "open", prNumber: 5 }) });
     expect(runSteps(draft, true).map((s) => s.name)).toEqual(["Draft the change", "Run the tests", "Open a pull request"]);
+  });
+});
+
+describe("shortTitle", () => {
+  it("drops the dependency's name the row already shows", () => {
+    expect(shortTitle("stripe: removed the stripe.error module", "stripe")).toBe("Removed the stripe.error module");
+    expect(shortTitle("openai 1.0.0: the client is a class now", "openai")).toBe("The client is a class now");
+    expect(shortTitle("@types/react-icons: IconType changed", "@types/react-icons")).toBe("IconType changed");
+    expect(shortTitle("runner: the ubuntu-latest label moves", "GitHub-hosted runner")).toBe("The ubuntu-latest label moves");
+  });
+  it("keeps a title that only starts with the name in a sentence", () => {
+    expect(shortTitle("Python 3.8 reached its end of life on 2024-10-07", "python")).toBe("Python 3.8 reached its end of life on 2024-10-07");
+    expect(shortTitle("stripe-mock moved", "stripe")).toBe("stripe-mock moved");
+  });
+});
+
+describe("rowState on the board", () => {
+  it("names done, merged, skipped and unstarted updates, with nothing to press", () => {
+    expect(rowState(card({ column: "done", work: work({ prState: "merged" }) })).label).toBe("Merged");
+    expect(rowState(card({ column: "done" })).label).toBe("Done");
+    expect(rowState(card({ column: "dismissed" }))).toEqual({ tone: "quiet", label: "Skipped", action: "none" });
+    expect(rowState(card({ column: "do_it" }))).toEqual({ tone: "quiet", label: "Not started", action: "update" });
+  });
+});
+
+describe("activity in words", () => {
+  const act = (over: Partial<Activity>): Activity => ({ at: "", workspaceId: 1, app: "acme/shop", kind: "drafted", subject: "axios 1.0.0", ...over });
+  it("links a pull request by its number and labels the test results", () => {
+    const a = act({ url: "https://github.com/acme/shop/pull/10", detail: "Pull request #10. web passed before the change and failed after." });
+    expect(activityLink(a)).toEqual({ url: "https://github.com/acme/shop/pull/10", label: "Pull request #10" });
+    expect(activityDetail(a)).toBe("Tests: web passed before the change and failed after.");
+    expect(activityDetail(act({ kind: "merged", detail: "Pull request #9." }))).toBe("");
+  });
+  it("puts GitHub's raw refusals in words", () => {
+    expect(githubInWords('github: HTTP 422: {"message":"Reference already exists","status":"422"}')).toBe("GitHub refused the change: Reference already exists (HTTP 422).");
+    expect(githubInWords('github: HTTP 422: {"message":"Invalid tree info","status":"422"}')).toMatch(/^The change was only to CI workflow files/);
+    expect(githubInWords("github: HTTP 500: ")).toBe("GitHub had a problem on its side (HTTP 500). Try again in a few minutes.");
+    expect(githubInWords("The service restarted during the run.")).toBe("The service restarted during the run.");
+  });
+});
+
+describe("attentionCount", () => {
+  it("counts the orange and red upgrades of the user's own apps", () => {
+    const u = (c: Card): Update => ({ card: c, name: "x" });
+    const updates = [u(card({ id: 1 })), u(card({ id: 2, verdict: "worth_implementing" })), u(card({ id: 3, column: "needs_you" }))];
+    const mine = { workspace: { reportOnly: false, autoUpdate: false }, updates };
+    const theirs = { workspace: { reportOnly: true, autoUpdate: false }, updates: [u(card({ id: 4, column: "needs_you" }))] };
+    expect(attentionCount([mine, theirs])).toBe(2);
+    // An app that updates itself handles the breaking change on its own.
+    expect(attentionCount([{ ...mine, workspace: { reportOnly: false, autoUpdate: true } }])).toBe(1);
   });
 });

@@ -33,6 +33,8 @@ The mark is drawn as filled paths only: no strokes and no font glyphs.
 | Grey 2, hairlines | `#D9D7CE` | | `#33322D` | |
 | Accent, signal yellow | `#FFD31A` | | `#FFD31A` | |
 | Text on the accent | `#141413` | 12.8:1 | `#121210` | 13.0:1 |
+| Well, a board column's ground | `#ECEAE3` | | `#0B0B0A` | |
+| Card, on the well | `#FBFAF7` | | `#1C1C19` | |
 | Breaking | `#B3261E` | 6.0:1 | `#FF8A80` | 8.2:1 |
 | Act by date | `#9A4600` | 5.9:1 | `#FF9F5A` | 9.3:1 |
 | Worth implementing | `#1E6B3A` | 6.0:1 | `#7BD49A` | 10.5:1 |

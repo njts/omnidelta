@@ -65,7 +65,7 @@ export const client = {
   changeApp: (owner: string, repo: string, body: api.AppChange) => request<api.App>(appPath(owner, repo), patch(body)),
   deployApp: (owner: string, repo: string) => request<api.App>(`${appPath(owner, repo)}/deploy`, post()),
   launchApp: (owner: string, repo: string) => request<api.App>(`${appPath(owner, repo)}/launch`, post()),
-  updates: () => request<api.Updates>("/api/updates"),
+  updates: (closed = false) => request<api.Updates>(`/api/updates${closed ? "?closed=1" : ""}`),
   activity: () => request<model.Activity[]>("/api/activity"),
   flyApps: () => request<api.FlyApp[]>("/api/fly/apps"),
   fly: () => request<api.FlyStatus>("/api/settings/fly"),

@@ -32,6 +32,8 @@ const kindWords: Record<string, string> = {
 /** What a row shows of an update: its status, in a word or two, and its action. */
 export function rowState(card: Card, now: Date = new Date()): RowState {
   const w = card.work;
+  if (card.column === "done") return { tone: "done", label: w?.prState === "merged" ? "Merged" : "Done", action: "none" };
+  if (card.column === "dismissed") return { tone: "quiet", label: "Skipped", action: "none" };
   if (w?.state === "running") return { tone: "working", label: "Updating", action: "none", step: w.step };
   if (w?.state === "failed") return { tone: "failure", label: "Update failed", action: "retry" };
   if (w?.state === "done" && w.prUrl && w.prState !== "merged" && w.prState !== "closed") {
@@ -39,6 +41,7 @@ export function rowState(card: Card, now: Date = new Date()): RowState {
     return { tone: "quiet", label: "Pull request open", action: "review" };
   }
   if (w?.prState === "closed") return { tone: "quiet", label: "Pull request closed", action: "update" };
+  if (card.column === "do_it" && !w) return { tone: "quiet", label: "Not started", action: "update" };
   if (card.column === "needs_you") return { tone: "attention", label: "Not sure", action: "update" };
   if (card.kind === "security" && card.findings?.length) {
     const n = card.findings.filter((f) => f.reach === "reachable").length;
@@ -54,10 +57,28 @@ export function rowState(card: Card, now: Date = new Date()): RowState {
   return { tone: "quiet", label: kindWords[card.kind] ?? "Update", action: "update" };
 }
 
+/**
+ * A card's title without the dependency's name in front ("stripe: Removed
+ * the shims" → "Removed the shims"), since the row shows the name already.
+ */
+export function shortTitle(title: string, name: string): string {
+  const n = name.toLowerCase();
+  // "stripe: …", "openai 1.0.0: …", or a word of the name, as "runner: …" for GitHub-hosted runner.
+  const m = title.match(/^(\S+)(?: [^\s:]+)?: (.+)$/);
+  if (!n || !m) return title;
+  const head = (m[1] ?? "").toLowerCase();
+  if (head !== n && !n.split(/[\s/]+/).includes(head)) return title;
+  const out = (m[2] ?? "").trim();
+  return out ? out.charAt(0).toUpperCase() + out.slice(1) : title;
+}
+
+// A commit a version is pinned to, such as an action's: its first seven characters say enough.
+const short = (v: string) => (/^[0-9a-f]{40}$/.test(v) ? v.slice(0, 7) : v);
+
 /** The version change a row shows: "0.28.1 → 1.0.0", or the version in use alone. */
 export function changeText(u: Update): string {
-  const from = u.current?.replace(/^v/, "") ?? "";
-  const to = u.card.target?.replace(/^v/, "") ?? "";
+  const from = short(u.current?.replace(/^v/, "") ?? "");
+  const to = short(u.card.target?.replace(/^v/, "") ?? "");
   if (from && to && from !== to) return `${from} → ${to}`;
   if (to) return `→ ${to}`;
   return from;
@@ -109,6 +130,65 @@ export function activityText(a: Activity): { text: string; tone: Tone } {
     return { text: `Could not deploy ${a.subject}`, tone: v.tone };
   }
   return { text: `${v.word} ${a.subject}`, tone: v.tone };
+}
+
+// A pull request named at the start of an activity's detail: "Pull request #11. web passed …".
+const prAtStart = /^Pull request #(\d+)\.\s*/;
+
+/** Where an activity entry links to, and what the link says: the pull request by its number, when it names one. */
+export function activityLink(a: Activity): { url: string; label: string } | undefined {
+  if (!a.url) return undefined;
+  const m = a.detail?.match(prAtStart);
+  return { url: a.url, label: m ? `Pull request #${m[1]}` : "Open" };
+}
+
+/** A refusal GitHub sent as it was, "github: HTTP 422: {…}", in words. Older runs stored them raw. */
+export function githubInWords(text: string): string {
+  const m = text.match(/^github(?: [^:]*)?: HTTP (\d{3}):\s*([\s\S]*)$/);
+  if (!m) return text;
+  const status = Number(m[1]);
+  let message = "";
+  try {
+    const body: unknown = JSON.parse(m[2] ?? "");
+    if (typeof body === "object" && body !== null && typeof (body as { message?: unknown }).message === "string") {
+      message = (body as { message: string }).message.trim().replace(/\.$/, "");
+    }
+  } catch {
+    // not JSON: the status alone
+  }
+  if (status >= 500) return `GitHub had a problem on its side (HTTP ${status}). Try again in a few minutes.`;
+  if (status === 403) return "GitHub refused the change: Omnidelta's GitHub App may not change these files. If they are CI workflow files, grant it the Workflows permission.";
+  // An empty commit: every file the change touched was a workflow file, left out for want of the permission.
+  if (status === 422 && message === "Invalid tree info") {
+    return "The change was only to CI workflow files, which Omnidelta's GitHub App may change only with the Workflows permission.";
+  }
+  return message ? `GitHub refused the change: ${message} (HTTP ${status}).` : `GitHub refused the change (HTTP ${status}).`;
+}
+
+/** An activity's detail as the timeline shows it: the pull request goes to the link, test results say so, and refusals are in words. */
+export function activityDetail(a: Activity): string {
+  const d = (a.detail ?? "").replace(prAtStart, "").trim();
+  if (!d) return "";
+  if (a.kind === "failed") return githubInWords(d);
+  if (a.kind === "drafted") return `Tests: ${d}`;
+  return d;
+}
+
+/**
+ * How many upgrades of the user's own apps ask for them: orange or red in
+ * the list. An app that updates itself asks only about what it was not
+ * sure of, a pull request it held, and what failed.
+ */
+export function attentionCount(apps: { workspace: { reportOnly: boolean; autoUpdate: boolean }; updates: Update[] }[]): number {
+  let n = 0;
+  for (const g of apps) {
+    if (g.workspace.reportOnly) continue;
+    for (const it of groupUpdates(g.updates)) {
+      const st = itemState(it);
+      if (st.tone === "failure" || (st.tone === "attention" && (!g.workspace.autoUpdate || st.card.column === "needs_you"))) n++;
+    }
+  }
+  return n;
 }
 
 /** "Today", "Yesterday", or the date, for grouping a timeline by day. */

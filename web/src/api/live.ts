@@ -40,7 +40,7 @@ function apply(qc: QueryClient, e: Event): void {
     case EventTypeWorkspaceUpdated:
       void qc.invalidateQueries({ queryKey: keys.workspaces });
       void qc.invalidateQueries({ queryKey: keys.stack(e.workspaceId) });
-      void qc.invalidateQueries({ queryKey: keys.board(e.workspaceId) });
+      void qc.invalidateQueries({ queryKey: keys.workspaceBoard(e.workspaceId) });
       void qc.invalidateQueries({ queryKey: keys.apps });
       void qc.invalidateQueries({ queryKey: ["app"] });
       void qc.invalidateQueries({ queryKey: keys.updates });
@@ -52,7 +52,7 @@ function apply(qc: QueryClient, e: Event): void {
     case EventTypeCardCreated:
     case EventTypeCardUpdated:
     case EventTypeCardMoved:
-      void qc.invalidateQueries({ queryKey: keys.board(e.workspaceId) });
+      void qc.invalidateQueries({ queryKey: keys.workspaceBoard(e.workspaceId) });
       void qc.invalidateQueries({ queryKey: keys.attention });
       void qc.invalidateQueries({ queryKey: keys.workspaces });
       void qc.invalidateQueries({ queryKey: keys.updates });

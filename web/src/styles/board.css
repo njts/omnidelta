@@ -1,279 +1,257 @@
-/* The board: six columns read like a departure board. Each column has a
-   header over a heavy rule; cards are its rows, separated by hairlines. */
+/* The board: a column for each stage of an update, read left to right like
+   a departure board. Each column is a well with a heading over a heavy
+   rule; its cards sit on the well with a hairline. Dragging fades the
+   columns that would not take the card, and marks the one under it in
+   yellow, like a highlighted line. */
+
+.page-board {
+  max-width: none;
+}
 
 .board {
   display: grid;
   grid-template-columns:
-    repeat(4, minmax(var(--column-min), 1fr))
-    repeat(2, minmax(var(--column-archive-min), 0.75fr));
-  gap: var(--space-2);
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  padding-bottom: var(--space-2);
-}
-
-.column {
-  min-height: var(--column-min-height);
-  scroll-snap-align: start;
-}
-
-.column h2 {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+    repeat(4, minmax(var(--board-column), 1fr))
+    repeat(2, minmax(var(--board-column-closed), 0.8fr));
+  align-items: stretch; /* every well as tall as the longest, so a card drops anywhere in a column */
   gap: var(--space-1);
-  padding-bottom: var(--space-1);
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+  scroll-snap-type: x proximity;
+}
+
+.b-col {
+  display: grid;
+  align-content: start;
+  min-height: var(--column-min-height);
+  background: var(--color-well);
+  scroll-snap-align: start;
+  transition: opacity 120ms ease-out;
+}
+
+.b-col-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
   border-bottom: var(--line-rule) solid var(--color-ink);
+}
+
+.b-col-head h2 {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-weight: var(--weight-bold);
 }
 
-.count {
+.b-count {
   color: var(--color-grey-1);
-  font-weight: var(--weight-regular);
-}
-
-.column-hint {
-  max-width: var(--measure);
-  padding-top: var(--space-2);
-  color: var(--color-grey-1);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-}
-
-/* Where a dragged card would land: the header is highlighted, like a marked line. */
-.drop-target h2 {
-  margin-inline: calc(-1 * var(--space-1));
-  padding-inline: var(--space-1);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-.drop-target .count {
-  color: var(--color-on-accent);
-}
-
-.card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
-  padding: var(--space-2) 0;
-  border-bottom: var(--line-hairline) solid var(--color-grey-2);
-  cursor: grab;
-  touch-action: manipulation;
-}
-
-.card:focus-visible {
-  outline-offset: var(--line-hairline);
-}
-
-.card.is-dragging {
-  opacity: 0.35;
-}
-
-.card-overlay {
-  padding: var(--space-2);
-  border: var(--line-hairline) solid var(--color-ink);
-  background: var(--color-paper);
-  cursor: grabbing;
-}
-
-.card-top {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  color: var(--color-grey-1);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-}
-
-.card-kind {
-  margin-right: auto;
-}
-
-.pct {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  line-height: var(--leading-xs);
-  font-weight: var(--weight-bold);
-  cursor: help;
-}
-
-.card-title {
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
-  font-weight: var(--weight-bold);
-  text-wrap: pretty;
-}
-
-/* Sources write titles as sentences; the board shows the first three lines
-   and the card's detail the rest. */
-.card-open {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.card-open:hover {
-  text-decoration: underline;
-  text-decoration-thickness: var(--line-hairline);
-  text-underline-offset: var(--line-rule);
-}
-
-.card-compact .card-open {
-  -webkit-line-clamp: 2;
-}
-
-.card-verdict {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-1);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-}
-
-.verdict {
-  font-weight: var(--weight-bold);
-}
-
-.verdict-breaking {
-  color: var(--color-status-breaking);
-}
-
-.verdict-act_by_date {
-  color: var(--color-status-dated);
-}
-
-.verdict-worth_implementing {
-  color: var(--color-status-worth);
-}
-
-.verdict-ignore {
-  color: var(--color-status-ignore);
-}
-
-.card-note {
-  color: var(--color-grey-1);
-}
-
-.evidence {
-  display: grid;
-  gap: var(--space-1);
-  margin-top: var(--space-1);
-  padding-left: var(--space-1);
-  border-left: var(--line-hairline) solid var(--color-grey-2);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
 
-.evidence p {
+.b-hint {
+  padding: var(--space-2);
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.b-cards {
   display: grid;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  list-style: none;
 }
 
-.evidence .loc {
-  color: var(--color-grey-1);
-  overflow-wrap: anywhere;
-}
-
-.evidence code {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.evidence-more {
-  color: var(--color-grey-1);
-  font-family: var(--font-sans);
-}
-
-/* The move action sits in the top row and only shows on hover or focus;
-   it keeps its place when hidden, so nothing on the board shifts. */
-.card-move {
-  opacity: 0;
-}
-
-.card:hover .card-move,
-.card:focus-within .card-move,
-.card-move[data-state="open"] {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .card-move {
-    opacity: 1;
-  }
-}
-
-/* Done and Dismissed: titles and verdicts only. Cards move out of them by
-   dragging; the narrow column has no room for the move menu. */
-.card-compact {
-  padding: var(--space-1) 0;
-  gap: 0;
-}
-
-.card-compact .card-move {
+.b-cards:empty {
   display: none;
 }
 
-.card-move {
-  white-space: nowrap;
+.b-slot {
+  display: grid;
 }
 
-.card-compact .card-title {
+.b-card {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border: var(--line-hairline) solid var(--color-grey-2);
+  background: var(--color-card);
+  text-align: left;
+  cursor: grab;
+  touch-action: manipulation;
+}
+
+.b-card:hover {
+  border-color: var(--color-ink);
+}
+
+.b-card.is-fixed {
+  cursor: pointer;
+}
+
+.b-card.is-open {
+  border-color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-accent) 30%, var(--color-card));
+}
+
+.b-card.is-dragging {
+  opacity: 0.35;
+}
+
+.b-card:focus-visible {
+  outline-offset: calc(-1 * var(--line-focus));
+}
+
+.b-card-overlay {
+  border-color: var(--color-ink);
+  cursor: grabbing;
+}
+
+.b-app {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  overflow-wrap: anywhere;
+}
+
+.b-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-1);
+  min-width: 0;
+}
+
+.b-name {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
 }
 
-.column-archive .card-title {
+.b-what .u-change {
+  font-size: var(--text-xs);
+  line-height: var(--leading-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Sources write titles as sentences; a card shows two lines, the sheet the rest. */
+.b-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  overflow-wrap: anywhere;
 }
 
-.skeleton-card {
+.b-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1);
+  margin-top: calc(var(--space-1) / 2);
+}
+
+.b-foot .status {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.b-foot .status-mark {
+  width: calc(var(--status-mark) - var(--line-rule));
+  height: calc(var(--status-mark) - var(--line-rule));
+}
+
+.b-figure {
+  flex: none;
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.b-step {
+  overflow: hidden;
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Done and Skipped: the name, the version and the outcome. */
+.b-col-closed .b-title,
+.b-col-closed .b-app {
+  display: none;
+}
+
+.b-col-closed .b-card {
+  padding-bottom: var(--space-1);
+}
+
+.b-col-closed .b-name {
+  font-weight: var(--weight-regular);
+}
+
+.b-fold {
+  justify-self: start;
+  margin: 0 var(--space-2) var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+/* While a card moves */
+
+.board.is-dragging .b-col.is-not-target {
+  opacity: 0.4;
+}
+
+.board.is-dragging .b-col.is-target {
+  outline: var(--line-hairline) dashed var(--color-grey-1);
+  outline-offset: calc(-1 * var(--line-hairline));
+}
+
+.board.is-dragging .b-col.is-over {
+  outline: var(--line-focus) solid var(--color-ink);
+  outline-offset: calc(-1 * var(--line-focus));
+}
+
+.b-col.is-over .b-col-head {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.b-col.is-over .b-count {
+  color: var(--color-on-accent);
+}
+
+.b-card-skeleton {
   display: block;
-  height: calc(var(--space-8) * 2);
-  margin-top: var(--space-2);
+  height: calc(var(--space-8) + var(--space-3));
+  margin: var(--space-1) var(--space-1) 0;
   background: var(--color-grey-2);
   opacity: 0.6;
+  animation: pulse 1.6s ease-in-out infinite;
 }
 
-@media (max-width: 82.5rem) {
-  .board {
-    grid-template-columns:
-      repeat(4, minmax(var(--column-min-compact), 1fr))
-      repeat(2, minmax(var(--column-archive-min-compact), 0.75fr));
+@media (prefers-reduced-motion: reduce) {
+  .b-col {
+    transition: none;
   }
 }
 
+/* Phones: one column at a time, the next one peeking in. */
 @media (max-width: 40rem) {
   .board {
     grid-template-columns: repeat(6, 85%);
+    scroll-snap-type: x mandatory;
   }
-}
-
-/* Where a card's fix stands. */
-.card-work {
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--color-grey-1);
-}
-
-.card-work a {
-  color: var(--color-ink);
-  font-weight: var(--weight-bold);
-}
-
-.card-work-failed {
-  color: var(--color-status-breaking);
 }

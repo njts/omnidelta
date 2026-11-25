@@ -1,5 +1,5 @@
 import type { Workspace } from "../../api/model.gen";
-import { changeText, itemState, type UpdateItem } from "../../lib/updates";
+import { changeText, itemState, shortTitle, type UpdateItem } from "../../lib/updates";
 import { Status } from "../Status";
 import { InlineCode } from "./Evidence";
 
@@ -57,7 +57,7 @@ export function UpdateRow({
         </span>
         <span className="u-title">
           {item.more.length > 0 && <span className="u-more">{item.more.length + 1} changes. </span>}
-          <InlineCode text={u.card.title} />
+          <InlineCode text={shortTitle(u.card.title, u.name)} />
         </span>
       </button>
       <span className="u-status">

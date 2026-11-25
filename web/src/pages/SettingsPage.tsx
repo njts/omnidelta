@@ -45,33 +45,39 @@ function Connections() {
   const checked = conns.data ? new Date(conns.data.checkedAt) : undefined;
   return (
     <section className="settings-section" aria-labelledby="settings-conns">
-      <div className="settings-head">
+      <div className="settings-aside">
         <h2 id="settings-conns">Connections</h2>
-        <button type="button" className="btn-quiet" onClick={() => check.mutate()} disabled={check.isPending || conns.isPending}>
+        <p>GitHub and Claude are required. Without any other, Omnidelta does the work another way.</p>
+        <button type="button" className="btn-quiet btn-small" onClick={() => check.mutate()} disabled={check.isPending || conns.isPending}>
           {check.isPending ? "Checking…" : "Check again"}
         </button>
       </div>
-      <p>GitHub and Claude are required. Without any other, Omnidelta does the work another way, and says how below.</p>
-      {conns.isPending && <Skeleton lines={6} label="Checking each connection" />}
-      {conns.isError && <ErrorState title="The connections could not be checked" error={conns.error} onRetry={() => void conns.refetch()} />}
-      {check.isError && (
-        <p className="settings-return error" role="alert">
-          The check did not finish: {check.error.message}
-        </p>
-      )}
-      {conns.data && (
-        <>
-          <p className={conns.data.ready ? "item-note" : "settings-return error"} role="status">
-            {conns.data.ready ? "Everything required works." : "Something required is missing or failing: Omnidelta cannot watch repos until it works."}{" "}
-            Checked at {checked?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+      <div className="settings-main">
+        {conns.isPending && <Skeleton lines={6} label="Checking each connection" />}
+        {conns.isError && (
+          <ErrorState title="The connections could not be checked" error={conns.error} onRetry={() => void conns.refetch()} />
+        )}
+        {check.isError && (
+          <p className="settings-return error" role="alert">
+            The check did not finish: {check.error.message}
           </p>
-          <ul className="conns">
-            {conns.data.items.map((c) => (
-              <ConnectionRow key={c.key} c={c} />
-            ))}
-          </ul>
-        </>
-      )}
+        )}
+        {conns.data && (
+          <>
+            <p className={conns.data.ready ? "item-note" : "settings-return error"} role="status">
+              {conns.data.ready
+                ? "Everything required works."
+                : "Something required is missing or failing: Omnidelta cannot watch repos until it works."}{" "}
+              Checked at {checked?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+            </p>
+            <ul className="conns">
+              {conns.data.items.map((c) => (
+                <ConnectionRow key={c.key} c={c} />
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -89,34 +95,38 @@ function FlySettings() {
   };
   return (
     <section className="settings-section" aria-labelledby="settings-fly">
-      <h2 id="settings-fly">Fly.io</h2>
-      <p>
-        Omnidelta deploys an app after Auto-update merges an update, and when you press Deploy to Fly.io. It needs an org deploy token:
-        run <code className="inline-code">fly tokens create org</code> and paste what it prints.
-      </p>
-      {fly.data && (
-        <p className={fly.data.ready ? "settings-return" : "item-note"} role="status">
-          {fly.data.ready ? `Connected to the ${fly.data.org} organization.` : "Not connected: nothing is deployed."}
+      <div className="settings-aside">
+        <h2 id="settings-fly">Fly.io</h2>
+        <p>Omnidelta deploys an app after Auto-update merges an update, and when you press Deploy to Fly.io.</p>
+      </div>
+      <div className="settings-main">
+        <p>
+          It needs an org deploy token: run <code className="inline-code">fly tokens create org</code> and paste what it prints.
         </p>
-      )}
-      <form className="fly-form" onSubmit={submit}>
-        <label>
-          <span>Organization</span>
-          <input value={orgValue} onChange={(e) => setOrg(e.target.value)} autoComplete="off" spellCheck={false} />
-        </label>
-        <label>
-          <span>{fly.data?.ready ? "Replace the token" : "Token"}</span>
-          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" placeholder="FlyV1 fm2_…" />
-        </label>
-        <button type="submit" className="btn" disabled={save.isPending || (!token.trim() && orgValue === fly.data?.org)}>
-          {save.isPending ? "Checking" : "Save"}
-        </button>
-      </form>
-      {save.isError && (
-        <p className="settings-return error" role="alert">
-          {save.error.message}
-        </p>
-      )}
+        {fly.data && (
+          <p className={fly.data.ready ? "settings-return" : "item-note"} role="status">
+            {fly.data.ready ? `Connected to the ${fly.data.org} organization.` : "Not connected: nothing is deployed."}
+          </p>
+        )}
+        <form className="fly-form" onSubmit={submit}>
+          <label>
+            <span>Organization</span>
+            <input value={orgValue} onChange={(e) => setOrg(e.target.value)} autoComplete="off" spellCheck={false} />
+          </label>
+          <label>
+            <span>{fly.data?.ready ? "Replace the token" : "Token"}</span>
+            <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" placeholder="FlyV1 fm2_…" />
+          </label>
+          <button type="submit" className="btn" disabled={save.isPending || (!token.trim() && orgValue === fly.data?.org)}>
+            {save.isPending ? "Checking" : "Save"}
+          </button>
+        </form>
+        {save.isError && (
+          <p className="settings-return error" role="alert">
+            {save.error.message}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
@@ -130,7 +140,7 @@ export function SettingsPage() {
     <div className="page page-narrow">
       <div className="page-head">
         <h1>Settings</h1>
-        <p className="meta">How Omnidelta works on your repos.</p>
+        <p className="lead">What Omnidelta connects to, and how it works on your repos.</p>
       </div>
 
       <Connections />
@@ -138,66 +148,71 @@ export function SettingsPage() {
       <FlySettings />
 
       <section className="settings-section" aria-labelledby="settings-prs">
-        <h2 id="settings-prs">Pull requests</h2>
-        {back && (
-          <p className={back.error ? "settings-return error" : "settings-return"} role={back.error ? "alert" : "status"}>
-            {back.text}
-          </p>
-        )}
-        {app.isPending && <Skeleton lines={3} label="Loading" />}
-        {app.isError && <ErrorState title="Settings did not load" error={app.error} onRetry={() => void app.refetch()} />}
+        <div className="settings-aside">
+          <h2 id="settings-prs">Pull requests</h2>
+          <p>Who opens them on your repos.</p>
+        </div>
+        <div className="settings-main">
+          {back && (
+            <p className={back.error ? "settings-return error" : "settings-return"} role={back.error ? "alert" : "status"}>
+              {back.text}
+            </p>
+          )}
+          {app.isPending && <Skeleton lines={3} label="Loading" />}
+          {app.isError && <ErrorState title="Settings did not load" error={app.error} onRetry={() => void app.refetch()} />}
 
-        {app.data?.ready && (
-          <div className="settings-body">
-            <div className="settings-identity">
-              <img src={logo} alt="" width={48} height={48} />
+          {app.data?.ready && (
+            <div className="settings-body">
+              <div className="settings-identity">
+                <img src={logo} alt="" width={48} height={48} />
+                <p>
+                  Pull requests come from <strong>{app.data.bot}</strong>, Omnidelta's own GitHub App. It writes only to the repos you
+                  install it on, and only after checking they are yours. GitHub marks its commits as verified.
+                </p>
+              </div>
+              <ul className="settings-actions">
+                <li>
+                  <a href={app.data.installUrl} target="_blank" rel="noreferrer">
+                    Choose its repos
+                  </a>
+                </li>
+                <li>
+                  <a href={app.data.settingsUrl} target="_blank" rel="noreferrer">
+                    Change its logo and colour
+                  </a>
+                  <span className="item-note">
+                    Under Display information, upload the{" "}
+                    <a href={logo} download="omnidelta-logo.png">
+                      Omnidelta logo
+                    </a>{" "}
+                    and set the badge colour to FFD31A.
+                  </span>
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {app.data && !app.data.ready && (
+            <div className="settings-body">
               <p>
-                Pull requests come from <strong>{app.data.bot}</strong>, Omnidelta's own GitHub App. It writes only to the repos you
-                install it on, and only after checking they are yours. GitHub marks its commits as verified.
+                Pull requests are opened as you{app.data.owner ? ` (${app.data.owner})` : ""}, through the GitHub connector. Give Omnidelta
+                its own GitHub App and they come from the app's bot instead, under its own name and logo.
+              </p>
+              {app.data.createUrl && app.data.manifest && (
+                <form method="post" action={app.data.createUrl}>
+                  <input type="hidden" name="manifest" value={app.data.manifest} />
+                  <button type="submit" className="btn">
+                    Create the Omnidelta app on GitHub
+                  </button>
+                </form>
+              )}
+              <p className="item-note">
+                GitHub asks you to confirm. Omnidelta then keeps the app's private key on this Sprite, readable only by it, and takes you to
+                choose the repos the app may write to: contents, pull requests and labels, nothing else.
               </p>
             </div>
-            <ul className="settings-actions">
-              <li>
-                <a href={app.data.installUrl} target="_blank" rel="noreferrer">
-                  Choose its repos
-                </a>
-              </li>
-              <li>
-                <a href={app.data.settingsUrl} target="_blank" rel="noreferrer">
-                  Change its logo and colour
-                </a>
-                <span className="item-note">
-                  Under Display information, upload the{" "}
-                  <a href={logo} download="omnidelta-logo.png">
-                    Omnidelta logo
-                  </a>{" "}
-                  and set the badge colour to FFD31A.
-                </span>
-              </li>
-            </ul>
-          </div>
-        )}
-
-        {app.data && !app.data.ready && (
-          <div className="settings-body">
-            <p>
-              Pull requests are opened as you{app.data.owner ? ` (${app.data.owner})` : ""}, through the GitHub connector. Give Omnidelta
-              its own GitHub App and they come from the app's bot instead, under its own name and logo.
-            </p>
-            {app.data.createUrl && app.data.manifest && (
-              <form method="post" action={app.data.createUrl}>
-                <input type="hidden" name="manifest" value={app.data.manifest} />
-                <button type="submit" className="btn">
-                  Create the Omnidelta app on GitHub
-                </button>
-              </form>
-            )}
-            <p className="item-note">
-              GitHub asks you to confirm. Omnidelta then keeps the app's private key on this Sprite, readable only by it, and takes you
-              to choose the repos the app may write to: contents, pull requests and labels, nothing else.
-            </p>
-          </div>
-        )}
+          )}
+        </div>
       </section>
     </div>
   );

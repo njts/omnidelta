@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AddItemRequest, Board, Stack } from "./api.gen";
+import type { AddItemRequest, Stack, Updates } from "./api.gen";
 import type { Column, ItemState } from "./model.gen";
 import { client } from "./client";
-import { moveCardInBoard } from "../lib/board";
+import { moveInUpdates } from "../lib/board";
 
 export const keys = {
   meta: ["meta"] as const,
   workspaces: ["workspaces"] as const,
-  board: (workspaceId: number) => ["board", workspaceId] as const,
+  workspaceBoard: (workspaceId: number) => ["workspace-board", workspaceId] as const,
   attention: ["attention"] as const,
   stack: (workspaceId: number) => ["stack", workspaceId] as const,
   githubApp: ["github-app"] as const,
@@ -15,6 +15,7 @@ export const keys = {
   apps: ["apps"] as const,
   app: (owner: string, repo: string) => ["app", owner.toLowerCase(), repo.toLowerCase()] as const,
   updates: ["updates"] as const,
+  board: ["updates", "closed"] as const, // the updates with the ones closed lately, for the board
   activity: ["activity"] as const,
   fly: ["fly"] as const,
   flyApps: ["fly-apps"] as const,
@@ -25,7 +26,7 @@ export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: client.met
 export const useWorkspaces = () => useQuery({ queryKey: keys.workspaces, queryFn: client.workspaces });
 
 export const useBoard = (workspaceId: number) =>
-  useQuery({ queryKey: keys.board(workspaceId), queryFn: () => client.board(workspaceId) });
+  useQuery({ queryKey: keys.workspaceBoard(workspaceId), queryFn: () => client.board(workspaceId) });
 
 export const useAttention = () => useQuery({ queryKey: keys.attention, queryFn: client.attention });
 
@@ -34,34 +35,6 @@ export function useCreateWorkspace() {
   return useMutation({
     mutationFn: (repo: string) => client.createWorkspace({ repo }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.workspaces }),
-  });
-}
-
-export interface MoveVars {
-  cardId: number;
-  column: Column;
-}
-
-/** Moves a card at once on screen, then on the server; puts it back if the server refuses. */
-export function useMoveCard(workspaceId: number) {
-  const qc = useQueryClient();
-  const key = keys.board(workspaceId);
-  return useMutation({
-    mutationFn: ({ cardId, column }: MoveVars) => client.moveCard(cardId, { column }),
-    onMutate: async ({ cardId, column }: MoveVars) => {
-      await qc.cancelQueries({ queryKey: key });
-      const previous = qc.getQueryData<Board>(key);
-      if (previous) qc.setQueryData<Board>(key, moveCardInBoard(previous, cardId, column));
-      return { previous };
-    },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) qc.setQueryData<Board>(key, ctx.previous);
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: key });
-      void qc.invalidateQueries({ queryKey: keys.attention });
-      void qc.invalidateQueries({ queryKey: keys.workspaces });
-    },
   });
 }
 
@@ -130,7 +103,7 @@ export function useConfirmStack(workspaceId: number) {
     mutationFn: () => client.confirmStack(workspaceId),
     onSuccess: (stack) => {
       qc.setQueryData<Stack>(keys.stack(workspaceId), stack);
-      void qc.invalidateQueries({ queryKey: keys.board(workspaceId) });
+      void qc.invalidateQueries({ queryKey: keys.workspaceBoard(workspaceId) });
       void qc.invalidateQueries({ queryKey: keys.workspaces });
     },
   });
@@ -150,7 +123,7 @@ export function useFixCard(workspaceId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (cardId: number) => client.fixCard(cardId),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.board(workspaceId) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.workspaceBoard(workspaceId) }),
   });
 }
 
@@ -177,7 +150,11 @@ export const useApp = (owner: string, repo: string) =>
   useQuery({ queryKey: keys.app(owner, repo), queryFn: () => client.app(owner, repo) });
 
 /** Every watched app's open updates. */
-export const useUpdates = () => useQuery({ queryKey: keys.updates, queryFn: client.updates });
+export const useUpdates = () => useQuery({ queryKey: keys.updates, queryFn: () => client.updates() });
+
+/** Every watched app's open updates and those closed lately, for the board. */
+export const useBoardUpdates = (enabled = true) =>
+  useQuery({ queryKey: keys.board, queryFn: () => client.updates(true), enabled });
 
 export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: client.activity });
 
@@ -253,16 +230,42 @@ export function useSetFly() {
   });
 }
 
-export type CardAction = "update" | "skip" | "retry" | "restore";
+export type CardAction = "update" | "skip" | "retry" | "restore" | "done" | "move";
 
-/** Starts an update, skips it, tries it again or brings it back, and refreshes every list it shows in. */
+export interface CardActionVars {
+  cardId: number;
+  action: CardAction;
+  column?: Column; // where "restore" and "move" put it
+}
+
+const actionColumn: Record<Exclude<CardAction, "retry">, Column> = {
+  update: "do_it",
+  skip: "dismissed",
+  restore: "new",
+  done: "done",
+  move: "new",
+};
+
+/**
+ * Starts an update, skips it, marks it done, tries it again, brings it
+ * back or moves it, and refreshes every list it shows in. The board shows
+ * the move at once and puts it back if the server refuses.
+ */
 export function useCardAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ cardId, action }: { cardId: number; action: CardAction }) =>
-      action === "retry"
-        ? client.fixCard(cardId)
-        : client.moveCard(cardId, { column: action === "update" ? "do_it" : action === "skip" ? "dismissed" : "new" }),
+    mutationFn: ({ cardId, action, column }: CardActionVars) =>
+      action === "retry" ? client.fixCard(cardId) : client.moveCard(cardId, { column: column ?? actionColumn[action] }),
+    onMutate: async ({ cardId, action, column }: CardActionVars) => {
+      if (action === "retry") return { before: undefined };
+      await qc.cancelQueries({ queryKey: keys.board });
+      const before = qc.getQueryData<Updates>(keys.board);
+      if (before) qc.setQueryData<Updates>(keys.board, moveInUpdates(before, cardId, column ?? actionColumn[action]));
+      return { before };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.before) qc.setQueryData(keys.board, ctx.before);
+    },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.updates });
       void qc.invalidateQueries({ queryKey: keys.apps });

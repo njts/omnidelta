@@ -59,15 +59,15 @@ export function AppsPage() {
   const saving = (a: App, field: "watching" | "autoUpdate") =>
     change.isPending && change.variables?.repo === a.repo.name && field in (change.variables?.change ?? {});
 
+  const watchedRows = rows.filter((a) => a.workspace?.watching);
+  const restRows = rows.filter((a) => !a.workspace?.watching);
+
   return (
     <div className="page page-narrow">
       <div className="page-head page-head-row">
         <div className="page-head">
           <h1>Apps</h1>
-          <p className="lead">
-            Watch an app to see its updates. With Auto-update on, Omnidelta merges an update once its tests pass, then deploys it.
-            Off, you get a draft pull request to review.
-          </p>
+          <p className="lead">Watch an app to see its updates. Auto-update applies them once the tests pass, then deploys.</p>
         </div>
         <AddRepoDialog label="Add someone else's repo" quiet />
       </div>
@@ -86,10 +86,10 @@ export function AppsPage() {
         </label>
         <div className="segmented" role="group" aria-label="Show">
           <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>
-            All {data ? data.apps.length : ""}
+            All <span className="seg-count">{data ? data.apps.length : ""}</span>
           </button>
           <button type="button" aria-pressed={show === "watched"} onClick={() => setShow("watched")}>
-            Watched {data ? watchedCount : ""}
+            Watched <span className="seg-count">{data ? watchedCount : ""}</span>
           </button>
         </div>
       </div>
@@ -97,56 +97,84 @@ export function AppsPage() {
       {apps.isPending && <RowsSkeleton rows={6} />}
       {apps.isError && <ErrorState title="Your apps did not load" error={apps.error} onRetry={() => void apps.refetch()} />}
       {data && rows.length === 0 && <p className="empty">{query ? `No app is named like “${query}”.` : "No watched apps yet: turn on Watch for one."}</p>}
-      {data && rows.length > 0 && (
-        <table className="apps-table">
-          <thead>
-            <tr>
-              <th scope="col">App</th>
-              <th scope="col">Fly.io</th>
-              <th scope="col" className="col-switch">
-                Watch
-              </th>
-              <th scope="col" className="col-switch">
-                Auto-update
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((a) => {
-              const ws = a.workspace;
-              const watching = Boolean(ws?.watching);
-              return (
-                <tr key={`${a.repo.owner}/${a.repo.name}`} data-watched={watching}>
-                  <th scope="row">
-                    <Link className="app-name" to={`/apps/${a.repo.owner}/${a.repo.name}`}>
-                      {a.repo.name}
-                    </Link>
-                    <span className="app-line">
-                      {appLine(a)}
-                      {a.repo.private && <span className="app-tag">Private</span>}
-                      {a.repo.fork && <span className="app-tag">Fork</span>}
-                    </span>
-                  </th>
-                  <td data-label="Fly.io">
-                    {(watching || ws?.flyApp) && <DeployCell app={a} fly={data.fly} busy={deploy.isPending} onDeploy={(launch) => ship(a, launch)} />}
-                  </td>
-                  <td data-label="Watch" className="col-switch">
-                    <Switch label={`Watch ${a.repo.name}`} checked={watching} saving={saving(a, "watching")} onChange={(v) => flip(a, "watching", v)} />
-                  </td>
-                  <td data-label="Auto-update" className="col-switch">
-                    <Switch
-                      label={`Auto-update ${a.repo.name}`}
-                      checked={Boolean(ws?.autoUpdate)}
-                      saving={saving(a, "autoUpdate")}
-                      disabledReason={!watching ? "Turn on Watch first" : ws?.reportOnly ? "Not your repo" : undefined}
-                      onChange={(v) => flip(a, "autoUpdate", v)}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {data && watchedRows.length > 0 && (
+        <section className="apps-section" aria-labelledby="apps-watched">
+          <h2 id="apps-watched" className="visually-hidden">
+            Watched apps
+          </h2>
+          <table className="apps-table">
+            <thead>
+              <tr>
+                <th scope="col">Watched</th>
+                <th scope="col">Fly.io</th>
+                <th scope="col" className="col-switch">
+                  Watch
+                </th>
+                <th scope="col" className="col-switch">
+                  Auto-update
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {watchedRows.map((a) => {
+                const ws = a.workspace;
+                return (
+                  <tr key={`${a.repo.owner}/${a.repo.name}`} data-watched="true">
+                    <th scope="row">
+                      <Link className="app-name" to={`/apps/${a.repo.owner}/${a.repo.name}`}>
+                        {a.repo.name}
+                      </Link>
+                      <span className="app-line">
+                        {appLine(a)}
+                        {a.repo.private && <span className="app-tag">Private</span>}
+                        {a.repo.fork && <span className="app-tag">Fork</span>}
+                      </span>
+                    </th>
+                    <td data-label="Fly.io">
+                      <DeployCell app={a} fly={data.fly} busy={deploy.isPending} onDeploy={(launch) => ship(a, launch)} />
+                    </td>
+                    <td data-label="Watch" className="col-switch">
+                      <Switch label={`Watch ${a.repo.name}`} checked saving={saving(a, "watching")} onChange={(v) => flip(a, "watching", v)} />
+                    </td>
+                    <td data-label="Auto-update" className="col-switch">
+                      <Switch
+                        label={`Auto-update ${a.repo.name}`}
+                        checked={Boolean(ws?.autoUpdate)}
+                        saving={saving(a, "autoUpdate")}
+                        disabledReason={ws?.reportOnly ? "Not your repo" : undefined}
+                        onChange={(v) => flip(a, "autoUpdate", v)}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {data && show === "all" && restRows.length > 0 && (
+        <section className="apps-section" aria-labelledby="apps-rest">
+          <div className="apps-rest-head">
+            <h2 id="apps-rest">Not watched</h2>
+            <span className="u-count">{restRows.length}</span>
+          </div>
+          <ul className="apps-rest">
+            {restRows.map((a) => (
+              <li key={`${a.repo.owner}/${a.repo.name}`}>
+                <span className="apps-rest-name">
+                  <Link className="app-name" to={`/apps/${a.repo.owner}/${a.repo.name}`}>
+                    {a.repo.name}
+                  </Link>
+                  {a.repo.private && <span className="app-tag">Private</span>}
+                  {a.repo.fork && <span className="app-tag">Fork</span>}
+                  {a.workspace?.flyApp && <span className="app-tag">Fly.io</span>}
+                </span>
+                <Switch label={`Watch ${a.repo.name}`} checked={false} saving={saving(a, "watching")} onChange={(v) => flip(a, "watching", v)} />
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {data && data.others.length > 0 && (
