@@ -45,6 +45,12 @@ type Checker interface {
 	Start(workspaceID int64) bool
 }
 
+// Fixes drafts a fix for a card and opens a draft pull request, in the
+// background.
+type Fixes interface {
+	Start(cardID int64) bool
+}
+
 // Config is what the API needs. Mapper and Sources may be nil, and then
 // repos are not mapped or their sources not looked for.
 type Config struct {
@@ -54,6 +60,7 @@ type Config struct {
 	Sources SourceFinder
 	Ticker  Ticker  // nil: POST /api/tick answers 503
 	Checker Checker // nil: changes are not judged again on request
+	Fixes   Fixes   // nil: cards in Do it are not worked on
 	Log     *slog.Logger
 	Version string
 }
@@ -66,6 +73,7 @@ type Server struct {
 	sources SourceFinder
 	ticker  Ticker
 	checker Checker
+	fixes   Fixes
 	log     *slog.Logger
 	version string
 	mux     *http.ServeMux
@@ -73,7 +81,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -90,6 +98,7 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("POST /api/workspaces/{id}/changes/judge", s.judgeAgain)
 	s.mux.HandleFunc("POST /api/tick", s.tick)
 	s.mux.HandleFunc("POST /api/cards/{id}/move", s.moveCard)
+	s.mux.HandleFunc("POST /api/cards/{id}/fix", s.fixCard)
 	s.mux.HandleFunc("GET /api/attention", s.attention)
 	s.mux.HandleFunc("GET /api/events", s.events)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -486,7 +495,39 @@ func (s *Server) moveCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(Event{Type: EventTypeCardMoved, WorkspaceID: c.WorkspaceID, Card: &c})
+	// A card put in Do it gets its fix drafted, unless one is open already.
+	if req.Column == model.ColumnDoIt && s.fixes != nil && (c.Work == nil || c.Work.State == "failed") {
+		s.fixes.Start(c.ID)
+	}
 	writeJSON(w, http.StatusOK, c)
+}
+
+// fixCard drafts a fix for a card again, for example after a failed run.
+func (s *Server) fixCard(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "card not found")
+		return
+	}
+	c, err := s.store.Card(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "card not found")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if s.fixes == nil {
+		writeError(w, http.StatusServiceUnavailable, "drafting fixes is not available on this server")
+		return
+	}
+	if c.Work != nil && c.Work.State == "running" {
+		writeError(w, http.StatusConflict, "a fix for this card is being drafted")
+		return
+	}
+	s.fixes.Start(c.ID)
+	writeJSON(w, http.StatusAccepted, c)
 }
 
 func (s *Server) attention(w http.ResponseWriter, r *http.Request) {

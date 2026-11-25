@@ -114,6 +114,7 @@ func (w *Watcher) triage(ctx context.Context, ws model.Workspace, sources []*sou
 		card := model.Card{
 			WorkspaceID: ws.ID, Title: cc.title, Summary: cc.summary, Kind: cc.kind, Verdict: verdict, Confidence: choice.P,
 			Deadline: cc.deadline, Column: column(verdict, choice, th), Evidence: cc.evidence, SourceURL: cc.source,
+			Dependency: cc.dep.item.DepKey(),
 		}
 		j := store.Judgment{WorkspaceID: ws.ID, Matched: true, Verdict: verdict, Confidence: choice.P,
 			Probabilities: choice.Probabilities, DecidedBy: choice.Model}

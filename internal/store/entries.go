@@ -371,11 +371,11 @@ ON CONFLICT (workspace_id, change_id) DO NOTHING`,
 		ts := now()
 		res, err := tx.ExecContext(ctx, `
 INSERT INTO cards (workspace_id, title, summary, kind, verdict, confidence, deadline, severity, column_name, evidence,
-                   source_url, change_id, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   source_url, change_id, dep_key, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (workspace_id, change_id) WHERE change_id IS NOT NULL DO NOTHING`,
 			c.WorkspaceID, c.Title, c.Summary, string(c.Kind), string(c.Verdict), c.Confidence, deadline, severity,
-			string(c.Column), ev, c.SourceURL, j.ChangeID, ts, ts)
+			string(c.Column), ev, c.SourceURL, j.ChangeID, c.Dependency, ts, ts)
 		if err != nil {
 			return model.Card{}, fmt.Errorf("add card: %w", err)
 		}
@@ -412,4 +412,60 @@ DELETE FROM judgments WHERE workspace_id = ?
 		return 0, fmt.Errorf("forget judgments: %w", err)
 	}
 	return int(n), tx.Commit()
+}
+
+// StartRun records that work on a card began, unless work on it is running.
+func (s *Store) StartRun(ctx context.Context, cardID int64, step string) (int64, error) {
+	var running int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE card_id = ? AND state = 'running'`, cardID).Scan(&running); err != nil {
+		return 0, fmt.Errorf("start run: %w", err)
+	}
+	if running > 0 {
+		return 0, fmt.Errorf("work on card %d is already running", cardID)
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO runs (card_id, state, step, started_at) VALUES (?, 'running', ?, ?)`, cardID, step, now())
+	if err != nil {
+		return 0, fmt.Errorf("start run: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// RunStep records what a run is doing.
+func (s *Store) RunStep(ctx context.Context, runID int64, step string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET step = ? WHERE id = ? AND state = 'running'`, step, runID)
+	return err
+}
+
+// RunEnd is how a run ended.
+type RunEnd struct {
+	Failed   bool
+	Step     string
+	Error    string
+	PRURL    string
+	PRNumber int
+	Tests    string
+	LogKey   string
+}
+
+// FinishRun records how a run ended.
+func (s *Store) FinishRun(ctx context.Context, runID int64, e RunEnd) error {
+	state := "done"
+	if e.Failed {
+		state = "failed"
+	}
+	_, err := s.db.ExecContext(ctx, `
+UPDATE runs SET state = ?, step = ?, error = ?, pr_url = ?, pr_number = ?, tests = ?, log_key = ?, finished_at = ? WHERE id = ?`,
+		state, e.Step, e.Error, e.PRURL, e.PRNumber, e.Tests, e.LogKey, now(), runID)
+	return err
+}
+
+// InterruptedRuns marks runs a restart cut short as failed, and returns
+// how many there were.
+func (s *Store) InterruptedRuns(ctx context.Context) (int, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET state = 'failed', error = 'The service restarted during the run.', finished_at = ? WHERE state = 'running'`, now())
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
 }

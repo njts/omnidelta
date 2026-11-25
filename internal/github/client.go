@@ -287,3 +287,136 @@ func (c *Client) Discussion(ctx context.Context, owner, repo string, number int)
 	}
 	return *out.Data.Repository.Discussion, nil
 }
+
+// ErrNotOwner means the repo does not belong to the connector's account.
+// Omnidelta writes only to repos the user owns.
+var ErrNotOwner = errors.New("github: the repo is not yours, so nothing is written to it")
+
+// Login returns the account the connector acts as.
+func (c *Client) Login(ctx context.Context) (string, error) {
+	var u struct {
+		Login string `json:"login"`
+	}
+	err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, "/user", nil, &u)
+	})
+	if err == nil && u.Login == "" {
+		err = errors.New("github: the connector's account has no login")
+	}
+	return u.Login, err
+}
+
+// Writer writes to one repo the user owns. Get one from ForOwnedRepo, which
+// checks ownership first; there is no other way to write.
+type Writer struct {
+	c      *Client
+	owner  string
+	repo   string
+	Branch string // the default branch
+}
+
+// ForOwnedRepo returns a writer for owner/repo if the connector's account
+// owns it and may push to it, and ErrNotOwner otherwise.
+func (c *Client) ForOwnedRepo(ctx context.Context, owner, repo string) (*Writer, error) {
+	login, err := c.Login(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		DefaultBranch string `json:"default_branch"`
+		Owner         struct {
+			Login string `json:"login"`
+		} `json:"owner"`
+		Permissions struct {
+			Push bool `json:"push"`
+		} `json:"permissions"`
+	}
+	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo), nil, &r)
+	}); err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(r.Owner.Login, login) || !r.Permissions.Push {
+		return nil, ErrNotOwner
+	}
+	return &Writer{c: c, owner: owner, repo: repo, Branch: r.DefaultBranch}, nil
+}
+
+func (w *Writer) post(ctx context.Context, path string, in, out any, retries bool) error {
+	call := func(ctx context.Context) error {
+		return w.c.GW.JSON(ctx, provider, http.MethodPost, repoPath(w.owner, w.repo)+path, in, out)
+	}
+	if !retries {
+		ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+		defer cancel()
+		return call(ctx)
+	}
+	return retry(ctx, apiTimeout, call)
+}
+
+// CommitTree returns the tree of a commit.
+func (w *Writer) CommitTree(ctx context.Context, sha string) (string, error) {
+	var c struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return w.c.GW.JSON(ctx, provider, http.MethodGet, repoPath(w.owner, w.repo)+"/git/commits/"+url.PathEscape(sha), nil, &c)
+	})
+	return c.Tree.SHA, err
+}
+
+// CreateBlob stores a file's content and returns its SHA.
+func (w *Writer) CreateBlob(ctx context.Context, data []byte) (string, error) {
+	var out struct {
+		SHA string `json:"sha"`
+	}
+	err := w.post(ctx, "/git/blobs", map[string]string{"content": base64.StdEncoding.EncodeToString(data), "encoding": "base64"}, &out, true)
+	return out.SHA, err
+}
+
+// TreeEntry is one file of a new tree. A nil SHA deletes the file.
+type TreeEntry struct {
+	Path string  `json:"path"`
+	Mode string  `json:"mode"`
+	Type string  `json:"type"`
+	SHA  *string `json:"sha"`
+}
+
+// CreateTree makes a tree from base with entries changed, and returns its SHA.
+func (w *Writer) CreateTree(ctx context.Context, base string, entries []TreeEntry) (string, error) {
+	var out struct {
+		SHA string `json:"sha"`
+	}
+	err := w.post(ctx, "/git/trees", map[string]any{"base_tree": base, "tree": entries}, &out, true)
+	return out.SHA, err
+}
+
+// CreateCommit makes a commit of tree on parent and returns its SHA.
+func (w *Writer) CreateCommit(ctx context.Context, message, tree, parent string) (string, error) {
+	var out struct {
+		SHA string `json:"sha"`
+	}
+	err := w.post(ctx, "/git/commits", map[string]any{"message": message, "tree": tree, "parents": []string{parent}}, &out, true)
+	return out.SHA, err
+}
+
+// CreateBranch points a new branch at sha.
+func (w *Writer) CreateBranch(ctx context.Context, branch, sha string) error {
+	return w.post(ctx, "/git/refs", map[string]string{"ref": "refs/heads/" + branch, "sha": sha}, nil, false)
+}
+
+// PullRequest is an opened pull request.
+type PullRequest struct {
+	Number int    `json:"number"`
+	URL    string `json:"html_url"`
+}
+
+// CreateDraftPR opens a pull request from head into the default branch, as
+// a draft. Omnidelta never opens a ready one and never merges.
+func (w *Writer) CreateDraftPR(ctx context.Context, title, head, body string) (PullRequest, error) {
+	var out PullRequest
+	err := w.post(ctx, "/pulls", map[string]any{"title": title, "head": head, "base": w.Branch, "body": body, "draft": true}, &out, false)
+	return out, err
+}

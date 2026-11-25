@@ -26,6 +26,7 @@ import (
 	"github.com/njts/omnidelta/internal/doctor"
 	"github.com/njts/omnidelta/internal/extract"
 	"github.com/njts/omnidelta/internal/fetch"
+	"github.com/njts/omnidelta/internal/fix"
 	"github.com/njts/omnidelta/internal/gateway"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
@@ -36,13 +37,17 @@ import (
 	"github.com/njts/omnidelta/internal/store"
 	"github.com/njts/omnidelta/internal/ui"
 	"github.com/njts/omnidelta/internal/watch"
+	"github.com/njts/omnidelta/internal/workers"
 	"github.com/njts/omnidelta/internal/workspace"
+
+	sprites "github.com/superfly/sprites-go"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
 const (
+	fixModel    = "claude-opus-5-5"
 	readerModel = "claude-haiku-5-5"
 	spritesAPI  = "https://api.sprites.dev"
 	mainSprite  = "omnidelta-main"
@@ -86,6 +91,7 @@ func serve(args []string) error {
 	dataDir := fs.String("data", "data", "directory for the SQLite database and repo snapshots")
 	repos := fs.String("repos", "", "development only: read owner/repo from this folder's repo subfolder instead of GitHub")
 	claudeToken := fs.String("claude-token", "/home/sprite/omnidelta/secrets/claude_token", "file holding the Claude subscription token")
+	spritesToken := fs.String("sprites-token", "/home/sprite/omnidelta/secrets/sprites_token", "file holding the Sprites API token, for worker Sprites")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -185,10 +191,33 @@ func serve(args []string) error {
 		sources = finding
 	}
 
+	// Fixes need GitHub, a Claude token and the Sprites API for workers.
+	var fixes api.Fixes
+	var fixing *fix.Service
+	tok, tokErr := os.ReadFile(*spritesToken)
+	if ghClient != nil && hasToken(*claudeToken) && tokErr == nil {
+		factory := &workers.Sprites{Client: sprites.New(strings.TrimSpace(string(tok)))}
+		fixing = &fix.Service{Store: st, GitHub: ghClient, Fetch: fetcher, Objects: objects, Log: log,
+			Fixer:  &workers.Fixer{Factory: factory, TokenFile: *claudeToken, Model: fixModel},
+			Tester: &workers.Tester{Factory: factory},
+			HTTP:   &http.Client{Timeout: 30 * time.Second},
+			Notify: func(c model.Card) {
+				hub.Publish(api.Event{Type: api.EventTypeCardUpdated, WorkspaceID: c.WorkspaceID, Card: &c})
+			},
+		}
+		fixing.Init(base)
+		defer fixing.Wait()
+		fixes = fixing
+	} else {
+		log.Warn("fixes are not drafted: they need the GitHub connector, a Claude token and a Sprites token")
+	}
+
 	// Each tick starts what is due for every confirmed workspace and keeps
 	// the Sprite awake until that work is done.
 	var awake atomic.Bool
-	busy := func() bool { return watching.Busy() || finding != nil && finding.Busy() }
+	busy := func() bool {
+		return watching.Busy() || finding != nil && finding.Busy() || fixing != nil && fixing.Busy()
+	}
 	ticker := &sched.Ticker{Log: log, Tick: func(ctx context.Context) {
 		all, err := st.WorkspaceSummaries(ctx)
 		if err != nil {
@@ -215,7 +244,7 @@ func serve(args []string) error {
 	defer cancelBase()
 
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
-		Log: log, Version: version, App: ui.Built()})
+		Fixes: fixes, Log: log, Version: version, App: ui.Built()})
 	if err != nil {
 		return err
 	}

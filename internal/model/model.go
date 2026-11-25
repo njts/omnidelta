@@ -189,6 +189,22 @@ type Card struct {
 	// How the verdict was reached, when a decider made the card.
 	Probabilities map[string]float64 `json:"probabilities,omitempty"` // every verdict's probability
 	DecidedBy     string             `json:"decidedBy,omitempty"`     // such as jev-1.14.0
+
+	Dependency string `json:"dependency,omitempty"` // the dependency key the change belongs to, such as PyPI:openai
+	Work       *Work  `json:"work,omitempty"`       // the latest attempt to fix it
+}
+
+// Work is an attempt to draft, test and propose a fix for a card.
+type Work struct {
+	ID         int64      `json:"id"`
+	State      string     `json:"state"` // running, done or failed
+	Step       string     `json:"step"`  // what it is doing, or did last
+	Error      string     `json:"error,omitempty"`
+	PRURL      string     `json:"prUrl,omitempty"`
+	PRNumber   int        `json:"prNumber,omitempty"`
+	Tests      string     `json:"tests,omitempty"` // how the tests went, in a sentence
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
 // Open reports whether the card is still on the active part of the board.

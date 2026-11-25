@@ -261,3 +261,19 @@
     grid-template-columns: repeat(6, 85%);
   }
 }
+
+/* Where a card's fix stands. */
+.card-work {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--color-grey-1);
+}
+
+.card-work a {
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+}
+
+.card-work-failed {
+  color: var(--color-status-breaking);
+}

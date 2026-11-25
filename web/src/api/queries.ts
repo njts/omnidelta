@@ -136,3 +136,12 @@ export function useRefreshSources(workspaceId: number) {
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.stack(workspaceId) }),
   });
 }
+
+/** Drafts a card's fix again, after a run that failed. */
+export function useFixCard(workspaceId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (cardId: number) => client.fixCard(cardId),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.board(workspaceId) }),
+  });
+}

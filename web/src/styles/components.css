@@ -422,3 +422,8 @@ input[aria-invalid="true"] {
   align-items: baseline;
   gap: var(--space-3);
 }
+
+.detail-line p + .detail-cta,
+.detail-line .detail-cta {
+  margin-top: var(--space-1);
+}

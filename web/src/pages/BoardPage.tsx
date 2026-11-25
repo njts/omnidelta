@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { Column } from "../api/model.gen";
-import { useBoard, useMeta, useMoveCard } from "../api/queries";
+import { useBoard, useFixCard, useMeta, useMoveCard } from "../api/queries";
 import { Board, BoardSkeleton } from "../components/board/Board";
 import { CardDetail } from "../components/board/CardDetail";
 import type { Labels } from "../components/board/CardView";
@@ -26,6 +26,7 @@ export function BoardPage() {
   const board = useBoard(id);
   const meta = useMeta();
   const move = useMoveCard(id);
+  const fixCard = useFixCard(id);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const toastId = useRef(0);
@@ -88,7 +89,21 @@ export function BoardPage() {
             ))}
         </>
       )}
-      {open && ws && <CardDetail card={open} ws={ws} labels={labels} onClose={() => setOpenId(null)} />}
+      {open && ws && (
+        <CardDetail
+          card={open}
+          ws={ws}
+          labels={labels}
+          onClose={() => setOpenId(null)}
+          onMove={(to) => onMove(open.id, to)}
+          onRetry={() =>
+            fixCard.mutate(open.id, {
+              onSuccess: () => say(`Drafting the fix for “${open.title}” again.`),
+              onError: (err) => say(`Could not start the fix: ${err.message}`, "error"),
+            })
+          }
+        />
+      )}
       <Toast message={toast} />
     </div>
   );

@@ -164,4 +164,26 @@ CREATE TABLE judgments (
 	PRIMARY KEY (workspace_id, change_id)
 );
 `,
+
+	// 6: each card's dependency, and the runs that draft and test a fix
+	// for a card and open its pull request.
+	`
+ALTER TABLE cards ADD COLUMN dep_key TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE runs (
+	id          INTEGER PRIMARY KEY,
+	card_id     INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+	state       TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+	step        TEXT NOT NULL DEFAULT '',
+	error       TEXT NOT NULL DEFAULT '',
+	pr_url      TEXT NOT NULL DEFAULT '',
+	pr_number   INTEGER NOT NULL DEFAULT 0,
+	tests       TEXT NOT NULL DEFAULT '',
+	log_key     TEXT NOT NULL DEFAULT '',
+	started_at  TEXT NOT NULL,
+	finished_at TEXT
+);
+
+CREATE INDEX runs_by_card ON runs (card_id, id);
+`,
 }

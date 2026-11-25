@@ -192,10 +192,13 @@ func parseNullTime(s sql.NullString) *time.Time {
 
 const cardColumns = `c.id, c.workspace_id, c.title, c.summary, c.kind, c.verdict, c.confidence, c.deadline,
 c.severity, c.column_name, c.evidence, c.source_url, c.created_at, c.updated_at,
-COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, '')`
+COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, ''), c.dep_key,
+r.id, r.state, r.step, r.error, r.pr_url, r.pr_number, r.tests, r.started_at, r.finished_at`
 
-// cardJudgment joins each card to the judgment it was made from, if any.
-const cardJudgment = ` LEFT JOIN judgments j ON j.workspace_id = c.workspace_id AND j.change_id = c.change_id`
+// cardJudgment joins each card to the judgment it was made from and to its
+// latest run, if any.
+const cardJudgment = ` LEFT JOIN judgments j ON j.workspace_id = c.workspace_id AND j.change_id = c.change_id
+LEFT JOIN runs r ON r.id = (SELECT MAX(id) FROM runs WHERE card_id = c.id)`
 
 // boardOrder puts breaking items first, then the nearest deadlines.
 const boardOrder = `CASE c.verdict WHEN 'breaking' THEN 0 WHEN 'act_by_date' THEN 1 WHEN 'worth_implementing' THEN 2 ELSE 3 END,
@@ -387,8 +390,11 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	var c model.Card
 	var kind, verdict, column, evidence, created, updated, probs string
 	var deadline, severity sql.NullString
+	var runID, prNumber sql.NullInt64
+	var runState, runStep, runErr, prURL, tests, runStarted, runFinished sql.NullString
 	dest := append([]any{&c.ID, &c.WorkspaceID, &c.Title, &c.Summary, &kind, &verdict, &c.Confidence, &deadline,
-		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy}, extra...)
+		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy, &c.Dependency,
+		&runID, &runState, &runStep, &runErr, &prURL, &prNumber, &tests, &runStarted, &runFinished}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Card{}, ErrNotFound
@@ -407,6 +413,11 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	}
 	if err := json.Unmarshal([]byte(probs), &c.Probabilities); err != nil || len(c.Probabilities) == 0 {
 		c.Probabilities = nil
+	}
+	if runID.Valid {
+		c.Work = &model.Work{ID: runID.Int64, State: runState.String, Step: runStep.String, Error: runErr.String,
+			PRURL: prURL.String, PRNumber: int(prNumber.Int64), Tests: tests.String, StartedAt: parseTime(runStarted.String),
+			FinishedAt: parseNullTime(runFinished)}
 	}
 	c.CreatedAt, c.UpdatedAt = parseTime(created), parseTime(updated)
 	return c, nil

@@ -43,6 +43,26 @@ function MoveMenu({ card, labels, onMove }: { card: Card; labels: Labels; onMove
   );
 }
 
+/** Where the fix for a card stands: drafting, a draft pull request, or why it failed. */
+function WorkLine({ card }: { card: Card }) {
+  const w = card.work;
+  if (!w) return null;
+  if (w.state === "running") return <p className="card-work looking">{w.step}</p>;
+  if (w.state === "failed") return <p className="card-work card-work-failed">Could not draft the fix. {w.error}</p>;
+  return (
+    <p className="card-work">
+      {w.prUrl ? (
+        <a href={w.prUrl} target="_blank" rel="noreferrer" onKeyDown={stop} onPointerDown={stop}>
+          Draft PR #{w.prNumber}
+        </a>
+      ) : (
+        "Fix drafted"
+      )}
+      {w.tests && <span className="card-note"> {w.tests}</span>}
+    </p>
+  );
+}
+
 function CardBody({
   card,
   labels,
@@ -90,6 +110,7 @@ function CardBody({
         {!compact && card.severity && <span className="card-note">{card.severity} severity</span>}
         {!compact && card.deadline && <span className="card-note">{dueText(card.deadline)}</span>}
       </p>
+      {!compact && <WorkLine card={card} />}
       {shown.length > 0 && (
         <div className="evidence">
           {shown.map((e, i) => (

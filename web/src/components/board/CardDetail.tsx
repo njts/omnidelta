@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import type { Card, Workspace } from "../../api/model.gen";
+import type { Card, Column, Workspace } from "../../api/model.gen";
 import { dueText, location, percent } from "../../lib/format";
 import { blobURL } from "../../lib/stack";
 import { Path } from "../Path";
@@ -43,7 +43,67 @@ function Probabilities({ card, labels }: { card: Card; labels: Labels }) {
 }
 
 /** A card in full: the verdict and how sure it is, the lines of code it touches, and the source's own words. */
-export function CardDetail({ card, ws, labels, onClose }: { card: Card; ws: Workspace; labels: Labels; onClose: () => void }) {
+/** The fix: drafting it, the draft pull request and its tests, or why it failed. */
+function Fix({ card, onMove, onRetry }: { card: Card; onMove: (to: Column) => void; onRetry: () => void }) {
+  const w = card.work;
+  return (
+    <section className="detail-section" aria-labelledby="detail-fix">
+      <h3 id="detail-fix">Fix</h3>
+      {!w && (
+        <div className="detail-line">
+          <p>
+            Omnidelta drafts the change on a fix worker, runs the tests on a separate worker before and after it, and opens a draft
+            pull request. It never merges.
+          </p>
+          <button type="button" className="btn detail-cta" onClick={() => onMove("do_it")}>
+            Draft the fix
+          </button>
+        </div>
+      )}
+      {w?.state === "running" && (
+        <p className="detail-line looking" role="status">
+          {w.step}
+        </p>
+      )}
+      {w?.state === "failed" && (
+        <div className="detail-line" role="alert">
+          <p>
+            <span className="verdict verdict-breaking">Could not draft the fix.</span> {w.error}
+          </p>
+          <button type="button" className="btn-quiet detail-cta" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      )}
+      {w?.state === "done" && (
+        <p className="detail-line">
+          {w.prUrl && (
+            <a href={w.prUrl} target="_blank" rel="noreferrer">
+              Draft pull request #{w.prNumber}
+            </a>
+          )}{" "}
+          {w.tests}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function CardDetail({
+  card,
+  ws,
+  labels,
+  onClose,
+  onMove,
+  onRetry,
+}: {
+  card: Card;
+  ws: Workspace;
+  labels: Labels;
+  onClose: () => void;
+  onMove: (to: Column) => void;
+  onRetry: () => void;
+}) {
   const code = card.evidence.filter((e) => e.file);
   const quotes = card.evidence.filter((e) => e.quote);
   const judge = card.decidedBy?.startsWith("jev") ? "Jev" : "The decider";
@@ -70,6 +130,8 @@ export function CardDetail({ card, ws, labels, onClose }: { card: Card; ws: Work
             <Probabilities card={card} labels={labels} />
             {card.decidedBy && <p className="item-note">Judged by {card.decidedBy}. Below 67%, a card waits in Needs you for your call.</p>}
           </section>
+
+          <Fix card={card} onMove={onMove} onRetry={onRetry} />
 
           {code.length > 0 && (
             <section className="detail-section" aria-labelledby="detail-code">

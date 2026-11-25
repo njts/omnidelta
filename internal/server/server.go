@@ -23,6 +23,7 @@ type Config struct {
 	Sources api.SourceFinder // nil when sources are not looked for
 	Ticker  api.Ticker       // nil when no work is scheduled
 	Checker api.Checker      // nil when changes are not judged
+	Fixes   api.Fixes        // nil when fixes are not drafted
 	Log     *slog.Logger
 	Version string
 	App     fs.FS // the built web app; ui.Built() in production
@@ -35,7 +36,7 @@ func New(c Config) (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Log: c.Log,
+	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
 		Version: c.Version}))
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets.FS)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })

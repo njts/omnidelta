@@ -92,6 +92,22 @@ export interface Card {
    */
   probabilities?: { [key: string]: number /* float64 */}; // every verdict's probability
   decidedBy?: string; // such as jev-1.14.0
+  dependency?: string; // the dependency key the change belongs to, such as PyPI:openai
+  work?: Work; // the latest attempt to fix it
+}
+/**
+ * Work is an attempt to draft, test and propose a fix for a card.
+ */
+export interface Work {
+  id: number /* int64 */;
+  state: string; // running, done or failed
+  step: string; // what it is doing, or did last
+  error?: string;
+  prUrl?: string;
+  prNumber?: number /* int */;
+  tests?: string; // how the tests went, in a sentence
+  startedAt: string /* RFC 3339 */;
+  finishedAt?: string /* RFC 3339 */;
 }
 
 //////////
