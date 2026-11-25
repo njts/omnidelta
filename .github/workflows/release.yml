@@ -1,0 +1,45 @@
+# Publishes the binaries for each version tag. The web app is built first,
+# because the binary embeds it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Test
+        run: |
+          (cd web && npm ci)
+          go vet ./...
+          go test ./...
+          (cd web && npx vitest run)
+      - name: Build the web app
+        run: cd web && npm run build
+      - name: Build the binaries
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
+              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
+              -o "dist/omnidelta-linux-$arch" ./cmd/omnidelta
+          done
+          (cd dist && sha256sum omnidelta-* > SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
