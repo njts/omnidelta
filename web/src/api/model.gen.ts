@@ -103,6 +103,15 @@ export interface Workspace {
   mapState: MapState;
   mapError?: string; // why the last mapping failed
   reportOnly: boolean; // the user does not own the repo: nothing is ever written to it
+  /**
+   * As an app: whether Omnidelta looks after it, whether it applies
+   * updates on its own, and the Fly.io app it runs as.
+   */
+  watching: boolean;
+  autoUpdate: boolean;
+  flyApp?: string;
+  flyConfig?: string; // the repo's fly.toml, when it has one
+  flySource?: string; // how the link was made: fly.toml, name, chosen or launched
   commitSha?: string; // the commit the stack was mapped from
   mappedAt?: string /* RFC 3339 */; // when the stack was last mapped
   confirmedAt?: string /* RFC 3339 */; // when you last confirmed the stack
@@ -131,6 +140,7 @@ export interface Card {
   probabilities?: { [key: string]: number /* float64 */}; // every verdict's probability
   decidedBy?: string; // such as jev-1.14.0
   dependency?: string; // the dependency key the change belongs to, such as PyPI:openai
+  target?: string; // the version the change arrives in, or the upgrade goes to
   findings?: Finding[]; // a security card's advisories, most severe first
   work?: Work; // the latest attempt to fix it
 }
@@ -145,9 +155,69 @@ export interface Work {
   prUrl?: string;
   prNumber?: number /* int */;
   prState?: string; // open, merged or closed, as last seen; empty before it is checked
+  /**
+   * TestsPassed is set when tests ran: whether every job passed after
+   * the change. Auto-update merges only on true.
+   */
+  testsPassed?: boolean;
+  mergedSha?: string;
   tests?: string; // how the tests went, in a sentence
   startedAt: string /* RFC 3339 */;
   finishedAt?: string /* RFC 3339 */;
+}
+/**
+ * DeployKind is why an app was deployed.
+ */
+export const DeployKindUpdate = "update"; // after auto-update merged a change
+export const DeployKindLaunch = "launch"; // its first deploy, from Deploy to Fly.io
+export const DeployKindManual = "manual"; // the user asked for it
+export type DeployKind = typeof DeployKindUpdate | typeof DeployKindLaunch | typeof DeployKindManual;
+/**
+ * DeployState is how far a deploy got.
+ */
+export const DeployStateRunning = "running";
+export const DeployStateDone = "done";
+export const DeployStateFailed = "failed";
+export type DeployState = typeof DeployStateRunning | typeof DeployStateDone | typeof DeployStateFailed;
+/**
+ * Deploy is one release of an app to Fly.io.
+ */
+export interface Deploy {
+  id: number /* int64 */;
+  workspaceId: number /* int64 */;
+  cardId?: number /* int64 */; // the update it ships, if any
+  kind: DeployKind;
+  state: DeployState;
+  step: string;
+  error?: string;
+  flyApp: string;
+  sha?: string;
+  url?: string; // where the app answers
+  prUrl?: string; // a launch's pull request with the Fly.io files
+  startedAt: string /* RFC 3339 */;
+  finishedAt?: string /* RFC 3339 */;
+}
+/**
+ * ActivityKind is what Omnidelta did.
+ */
+export const ActivityKindFound = "found"; // it found updates for an app
+export const ActivityKindDrafted = "drafted"; // it opened a pull request
+export const ActivityKindMerged = "merged"; // a pull request was merged
+export const ActivityKindDeployed = "deployed"; // an app was deployed
+export const ActivityKindFailed = "failed"; // an update or a deploy did not go through
+export type ActivityKind = typeof ActivityKindFound | typeof ActivityKindDrafted | typeof ActivityKindMerged | typeof ActivityKindDeployed | typeof ActivityKindFailed;
+/**
+ * Activity is one thing Omnidelta did, for the activity list.
+ */
+export interface Activity {
+  at: string /* RFC 3339 */;
+  workspaceId: number /* int64 */;
+  app: string; // owner/repo
+  kind: ActivityKind;
+  subject: string; // what it was about, short: "openai 1.0.0"
+  detail?: string;
+  cardId?: number /* int64 */;
+  url?: string;
 }
 
 //////////

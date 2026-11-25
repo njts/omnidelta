@@ -97,8 +97,9 @@ function Lead({
   );
 }
 
-export function StackPage() {
-  const id = Number(useParams().id);
+export function StackPage({ workspaceId, embedded }: { workspaceId?: number; embedded?: boolean } = {}) {
+  const params = useParams();
+  const id = workspaceId ?? Number(params.id);
   const stack = useStack(id);
   const meta = useMeta();
   const map = useMapStack(id);
@@ -162,8 +163,8 @@ export function StackPage() {
   }
 
   return (
-    <div className="page page-narrow">
-      <WorkspaceHead id={id} ws={ws} action={action} />
+    <div className={embedded ? "embedded" : "page page-narrow"}>
+      {embedded ? action && <div className="embedded-actions">{action}</div> : <WorkspaceHead id={id} ws={ws} action={action} />}
       {stack.isPending && <StackSkeleton />}
       {stack.isError && <ErrorState title="The stack did not load" error={stack.error} onRetry={() => void stack.refetch()} />}
 

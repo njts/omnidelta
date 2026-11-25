@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate } from "react-router";
 import { useCreateWorkspace } from "../api/queries";
 
-export function AddRepoDialog({ label = "Watch a repo" }: { label?: string }) {
+export function AddRepoDialog({ label = "Watch a repo", quiet = false }: { label?: string; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
   const [repo, setRepo] = useState("");
   const create = useCreateWorkspace();
@@ -29,7 +29,9 @@ export function AddRepoDialog({ label = "Watch a repo" }: { label?: string }) {
       }}
     >
       <Dialog.Trigger asChild>
-        <button type="button" className="btn">{label}</button>
+        <button type="button" className={quiet ? "btn-quiet" : "btn"}>
+          {label}
+        </button>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />

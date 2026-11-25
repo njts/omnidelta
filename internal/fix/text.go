@@ -12,7 +12,7 @@ import (
 // Prompt is the fix worker's task: the change as its source announced it,
 // the lines it touches, and how to fix them. Everything from the repo and
 // the source is marked as data.
-func Prompt(card model.Card, ws model.Workspace, target string) string {
+func Prompt(card model.Card, ws model.Workspace, target string, also ...model.Card) string {
 	var b strings.Builder
 	b.WriteString("You are updating the repository in the current directory for an upstream change. ")
 	b.WriteString("Work only with the files here. You cannot run commands.\n\n")
@@ -30,6 +30,20 @@ func Prompt(card model.Card, ws model.Workspace, target string) string {
 	for _, e := range card.Evidence {
 		if e.File != "" {
 			fmt.Fprintf(&b, "- %s: %s\n", e.Location(), e.Snippet)
+		}
+	}
+	if len(also) > 0 {
+		b.WriteString("\nThe same upgrade brings these changes too. Handle them in the same change:\n")
+		for _, c := range also {
+			fmt.Fprintf(&b, "\n- %s\n", c.Title)
+			for _, e := range c.Evidence {
+				switch {
+				case e.Quote != "":
+					fmt.Fprintf(&b, "  Quoted from %s:\n%s\n", e.URL, indent(indent(e.Quote)))
+				case e.File != "":
+					fmt.Fprintf(&b, "  Affected: %s: %s\n", e.Location(), e.Snippet)
+				}
+			}
 		}
 	}
 	if target != "" {

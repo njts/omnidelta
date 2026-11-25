@@ -1,13 +1,25 @@
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { useLiveEvents } from "./api/live";
+import { useWorkspaces } from "./api/queries";
 import { Masthead } from "./components/Masthead";
-import { AllReposPage } from "./pages/AllReposPage";
-import { BoardPage } from "./pages/BoardPage";
+import { ActivityPage } from "./pages/ActivityPage";
+import { AppPage } from "./pages/AppPage";
+import { AppsPage } from "./pages/AppsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { ReposPage } from "./pages/ReposPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { ReportPage } from "./pages/ReportPage";
-import { StackPage } from "./pages/StackPage";
+import { UpdatesPage } from "./pages/UpdatesPage";
+
+/** Old addresses by workspace number lead to the app's page. */
+function OldAddress() {
+  const { id } = useParams();
+  const { pathname } = useLocation();
+  const list = useWorkspaces();
+  if (!list.data) return null;
+  const ws = list.data.find((w) => w.workspace.id === Number(id))?.workspace;
+  if (!ws) return <NotFoundPage />;
+  const tab = pathname.endsWith("/stack") ? "/dependencies" : pathname.endsWith("/report") ? "/report" : "";
+  return <Navigate replace to={`/apps/${ws.owner}/${ws.repo}${tab}`} />;
+}
 
 export function App() {
   const live = useLiveEvents();
@@ -19,12 +31,15 @@ export function App() {
       <Masthead live={live} />
       <main id="main" tabIndex={-1}>
         <Routes>
-          <Route path="/" element={<ReposPage />} />
-          <Route path="/w/:id" element={<BoardPage />} />
-          <Route path="/w/:id/stack" element={<StackPage />} />
-          <Route path="/w/:id/report" element={<ReportPage />} />
-          <Route path="/all" element={<AllReposPage />} />
+          <Route path="/" element={<UpdatesPage />} />
+          <Route path="/apps" element={<AppsPage />} />
+          <Route path="/apps/:owner/:repo" element={<AppPage tab="updates" />} />
+          <Route path="/apps/:owner/:repo/dependencies" element={<AppPage tab="dependencies" />} />
+          <Route path="/apps/:owner/:repo/report" element={<AppPage tab="report" />} />
+          <Route path="/activity" element={<ActivityPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/w/:id/*" element={<OldAddress />} />
+          <Route path="/w/:id" element={<OldAddress />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

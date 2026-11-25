@@ -18,9 +18,10 @@ export function Masthead({ live }: { live: LiveState }) {
       </Link>
       <nav aria-label="Main">
         <NavLink to="/" end>
-          Repos
+          Updates
         </NavLink>
-        <NavLink to="/all">All repos</NavLink>
+        <NavLink to="/apps">Apps</NavLink>
+        <NavLink to="/activity">Activity</NavLink>
         <NavLink to="/settings">Settings</NavLink>
       </nav>
       <p className="live" data-state={live} role="status">

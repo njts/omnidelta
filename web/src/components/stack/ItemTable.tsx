@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { StackItem, Workspace } from "../../api/model.gen";
 import { location, percent } from "../../lib/format";
 import { blobURL, itemNote, sourceLabel, versionText, type ItemGroup } from "../../lib/stack";
-import { Highlight } from "../board/Highlight";
+import { Highlight } from "../Highlight";
 import { Path } from "../Path";
 
 function Evidence({ it, ws }: { it: StackItem; ws: Workspace }) {

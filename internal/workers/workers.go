@@ -9,6 +9,9 @@
 //   - The test worker gets the repo's files and no secrets at all. Its
 //     network reaches package registries only. It runs the repo's tests
 //     before and after the change.
+//   - The deploy worker gets the repo's files and the Fly.io token, over
+//     stdin to each command. It runs only a pinned, checked flyctl, which
+//     builds on Fly's builders; see Deployer for why its network is open.
 //
 // Each worker is deleted when its run ends, however it ends.
 package workers
@@ -45,7 +48,8 @@ type Output struct {
 	Code           int
 }
 
-// Factory makes worker Sprites whose network reaches only allow.
+// Factory makes worker Sprites whose network reaches only allow; a nil
+// allow leaves the network open, for deploy workers only.
 type Factory interface {
 	New(ctx context.Context, name string, allow []string) (Machine, error)
 }
@@ -72,6 +76,9 @@ func (s *Sprites) New(ctx context.Context, name string, allow []string) (Machine
 		return nil, fmt.Errorf("create worker %s: %w", name, err)
 	}
 	m := &spriteMachine{s: sp, client: s.Client, name: name}
+	if allow == nil {
+		return m, nil // a deploy worker: see Deployer
+	}
 	rules := make([]sprites.NetworkPolicyRule, 0, len(allow))
 	for _, d := range allow {
 		rules = append(rules, sprites.NetworkPolicyRule{Action: "allow", Domain: d})

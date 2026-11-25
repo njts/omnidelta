@@ -438,11 +438,11 @@ ON CONFLICT (workspace_id, change_id) DO NOTHING`,
 		ts := now()
 		res, err := tx.ExecContext(ctx, `
 INSERT INTO cards (workspace_id, title, summary, kind, verdict, confidence, deadline, severity, column_name, evidence,
-                   source_url, change_id, dep_key, findings, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   source_url, change_id, dep_key, findings, target, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (workspace_id, change_id) WHERE change_id IS NOT NULL DO NOTHING`,
 			c.WorkspaceID, c.Title, c.Summary, string(c.Kind), string(c.Verdict), c.Confidence, deadline, severity,
-			string(c.Column), ev, c.SourceURL, j.ChangeID, c.Dependency, string(fs), ts, ts)
+			string(c.Column), ev, c.SourceURL, j.ChangeID, c.Dependency, string(fs), c.Target, ts, ts)
 		if err != nil {
 			return model.Card{}, fmt.Errorf("add card: %w", err)
 		}
@@ -542,13 +542,16 @@ func (s *Store) RunStep(ctx context.Context, runID int64, step string) error {
 
 // RunEnd is how a run ended.
 type RunEnd struct {
-	Failed   bool
-	Step     string
-	Error    string
-	PRURL    string
-	PRNumber int
-	Tests    string
-	LogKey   string
+	Failed      bool
+	Step        string
+	Error       string
+	PRURL       string
+	PRNumber    int
+	PRNodeID    string // GitHub's id for the pull request, to take it out of draft
+	HeadSHA     string // the commit that was tested, the only one auto-update merges
+	Tests       string
+	TestsPassed *bool // nil when no tests ran
+	LogKey      string
 }
 
 // FinishRun records how a run ended.
@@ -557,9 +560,27 @@ func (s *Store) FinishRun(ctx context.Context, runID int64, e RunEnd) error {
 	if e.Failed {
 		state = "failed"
 	}
+	var passed any
+	if e.TestsPassed != nil {
+		passed = *e.TestsPassed
+	}
 	_, err := s.db.ExecContext(ctx, `
-UPDATE runs SET state = ?, step = ?, error = ?, pr_url = ?, pr_number = ?, tests = ?, log_key = ?, finished_at = ? WHERE id = ?`,
-		state, e.Step, e.Error, e.PRURL, e.PRNumber, e.Tests, e.LogKey, now(), runID)
+UPDATE runs SET state = ?, step = ?, error = ?, pr_url = ?, pr_number = ?, pr_node_id = ?, head_sha = ?, tests = ?, tests_passed = ?,
+       log_key = ?, finished_at = ? WHERE id = ?`,
+		state, e.Step, e.Error, e.PRURL, e.PRNumber, e.PRNodeID, e.HeadSHA, e.Tests, passed, e.LogKey, now(), runID)
+	return err
+}
+
+// NoteRun replaces a finished run's last step, to say what happened after
+// it, such as why its pull request was not merged.
+func (s *Store) NoteRun(ctx context.Context, runID int64, step string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET step = ? WHERE id = ?`, step, runID)
+	return err
+}
+
+// SetMerged records that a run's pull request was merged, as sha.
+func (s *Store) SetMerged(ctx context.Context, runID int64, sha, step string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET pr_state = 'merged', merged_sha = ?, merged_at = ?, step = ? WHERE id = ?`, sha, now(), step, runID)
 	return err
 }
 

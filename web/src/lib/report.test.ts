@@ -11,7 +11,7 @@ const card = (id: number, over: Partial<Card> = {}): Card => ({
 const finding = (id: string, reach: Finding["reach"]): Finding => ({ id, summary: id, url: "", reach, reachP: 0.9 });
 
 const board = (cards: Card[]): Board => ({
-  workspace: { id: 1, owner: "pallets", repo: "flask", createdAt: "", mapState: "mapped", reportOnly: true },
+  workspace: { id: 1, owner: "pallets", repo: "flask", createdAt: "", mapState: "mapped", reportOnly: true, watching: true, autoUpdate: false },
   columns: (["new", "needs_you", "do_it", "in_review", "done", "dismissed"] as const).map((key) => ({
     key, label: key, cards: cards.filter((c) => c.column === key),
   })),

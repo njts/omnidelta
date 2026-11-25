@@ -21,6 +21,8 @@ packages:
       model.ItemKind: "model.ItemKind"
       model.ItemState: "model.ItemState"
       model.Kind: "model.Kind"
+      model.Deploy: "model.Deploy"
+      model.Activity: "model.Activity"
     frontmatter: |
       // Generated from internal/api by tygo. Do not edit: change the Go structs and run `make types`.
       import type * as model from "./model.gen";

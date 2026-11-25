@@ -214,4 +214,49 @@ WHERE source_url LIKE 'https://endoflife.date/api/v1/products/%/releases/%';
 	`
 ALTER TABLE runs ADD COLUMN pr_state TEXT NOT NULL DEFAULT '';
 `,
+
+	// 10: apps. Each repo is watched or not, updated on its own or not, and
+	// may be linked to the Fly.io app it runs as. Runs keep what auto-update
+	// needs to merge what was tested; deploys are kept on their own.
+	`
+ALTER TABLE workspaces ADD COLUMN watching INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE workspaces ADD COLUMN auto_update INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE workspaces ADD COLUMN fly_app TEXT NOT NULL DEFAULT '';
+ALTER TABLE workspaces ADD COLUMN fly_config TEXT NOT NULL DEFAULT '';
+ALTER TABLE workspaces ADD COLUMN fly_source TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE cards ADD COLUMN target TEXT NOT NULL DEFAULT '';
+UPDATE cards SET target = COALESCE((SELECT e.version FROM changes c JOIN entries e ON e.id = c.entry_id WHERE c.id = cards.change_id), '')
+WHERE kind <> 'security';
+UPDATE cards SET target = trim(substr(title, instr(title, ' to ') + 4, instr(title, ':') - instr(title, ' to ') - 4))
+WHERE kind = 'security' AND title LIKE 'Upgrade % to %:%';
+
+ALTER TABLE runs ADD COLUMN tests_passed INTEGER;
+ALTER TABLE runs ADD COLUMN head_sha TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN pr_node_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN merged_sha TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN merged_at TEXT;
+
+CREATE TABLE deploys (
+	id           INTEGER PRIMARY KEY,
+	workspace_id INTEGER NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+	card_id      INTEGER REFERENCES cards (id) ON DELETE SET NULL,
+	kind         TEXT NOT NULL CHECK (kind IN ('update', 'launch', 'manual')),
+	state        TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+	step         TEXT NOT NULL DEFAULT '',
+	error        TEXT NOT NULL DEFAULT '',
+	fly_app      TEXT NOT NULL DEFAULT '',
+	sha          TEXT NOT NULL DEFAULT '',
+	url          TEXT NOT NULL DEFAULT '',
+	pr_url       TEXT NOT NULL DEFAULT '',
+	started_at   TEXT NOT NULL,
+	finished_at  TEXT
+);
+CREATE INDEX deploys_by_workspace ON deploys (workspace_id, id);
+
+CREATE TABLE settings (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
+`,
 }

@@ -194,13 +194,21 @@ func (e Evidence) Location() string {
 
 // Workspace is one watched GitHub repo with its own board.
 type Workspace struct {
-	ID          int64      `json:"id"`
-	Owner       string     `json:"owner"`
-	Repo        string     `json:"repo"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	MapState    MapState   `json:"mapState"`
-	MapError    string     `json:"mapError,omitempty"`    // why the last mapping failed
-	ReportOnly  bool       `json:"reportOnly"`            // the user does not own the repo: nothing is ever written to it
+	ID         int64     `json:"id"`
+	Owner      string    `json:"owner"`
+	Repo       string    `json:"repo"`
+	CreatedAt  time.Time `json:"createdAt"`
+	MapState   MapState  `json:"mapState"`
+	MapError   string    `json:"mapError,omitempty"` // why the last mapping failed
+	ReportOnly bool      `json:"reportOnly"`         // the user does not own the repo: nothing is ever written to it
+
+	// As an app: whether Omnidelta looks after it, whether it applies
+	// updates on its own, and the Fly.io app it runs as.
+	Watching    bool       `json:"watching"`
+	AutoUpdate  bool       `json:"autoUpdate"`
+	FlyApp      string     `json:"flyApp,omitempty"`
+	FlyConfig   string     `json:"flyConfig,omitempty"`   // the repo's fly.toml, when it has one
+	FlySource   string     `json:"flySource,omitempty"`   // how the link was made: fly.toml, name, chosen or launched
 	CommitSHA   string     `json:"commitSha,omitempty"`   // the commit the stack was mapped from
 	MappedAt    *time.Time `json:"mappedAt,omitempty"`    // when the stack was last mapped
 	ConfirmedAt *time.Time `json:"confirmedAt,omitempty"` // when you last confirmed the stack
@@ -234,22 +242,85 @@ type Card struct {
 	DecidedBy     string             `json:"decidedBy,omitempty"`     // such as jev-1.14.0
 
 	Dependency string    `json:"dependency,omitempty"` // the dependency key the change belongs to, such as PyPI:openai
+	Target     string    `json:"target,omitempty"`     // the version the change arrives in, or the upgrade goes to
 	Findings   []Finding `json:"findings,omitempty"`   // a security card's advisories, most severe first
 	Work       *Work     `json:"work,omitempty"`       // the latest attempt to fix it
 }
 
 // Work is an attempt to draft, test and propose a fix for a card.
 type Work struct {
-	ID         int64      `json:"id"`
-	State      string     `json:"state"` // running, done or failed
-	Step       string     `json:"step"`  // what it is doing, or did last
-	Error      string     `json:"error,omitempty"`
-	PRURL      string     `json:"prUrl,omitempty"`
-	PRNumber   int        `json:"prNumber,omitempty"`
-	PRState    string     `json:"prState,omitempty"` // open, merged or closed, as last seen; empty before it is checked
-	Tests      string     `json:"tests,omitempty"`   // how the tests went, in a sentence
-	StartedAt  time.Time  `json:"startedAt"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	ID       int64  `json:"id"`
+	State    string `json:"state"` // running, done or failed
+	Step     string `json:"step"`  // what it is doing, or did last
+	Error    string `json:"error,omitempty"`
+	PRURL    string `json:"prUrl,omitempty"`
+	PRNumber int    `json:"prNumber,omitempty"`
+	PRState  string `json:"prState,omitempty"` // open, merged or closed, as last seen; empty before it is checked
+	// TestsPassed is set when tests ran: whether every job passed after
+	// the change. Auto-update merges only on true.
+	TestsPassed *bool      `json:"testsPassed,omitempty"`
+	MergedSHA   string     `json:"mergedSha,omitempty"`
+	Tests       string     `json:"tests,omitempty"` // how the tests went, in a sentence
+	StartedAt   time.Time  `json:"startedAt"`
+	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
+}
+
+// DeployKind is why an app was deployed.
+type DeployKind string
+
+const (
+	DeployKindUpdate DeployKind = "update" // after auto-update merged a change
+	DeployKindLaunch DeployKind = "launch" // its first deploy, from Deploy to Fly.io
+	DeployKindManual DeployKind = "manual" // the user asked for it
+)
+
+// DeployState is how far a deploy got.
+type DeployState string
+
+const (
+	DeployStateRunning DeployState = "running"
+	DeployStateDone    DeployState = "done"
+	DeployStateFailed  DeployState = "failed"
+)
+
+// Deploy is one release of an app to Fly.io.
+type Deploy struct {
+	ID          int64       `json:"id"`
+	WorkspaceID int64       `json:"workspaceId"`
+	CardID      int64       `json:"cardId,omitempty"` // the update it ships, if any
+	Kind        DeployKind  `json:"kind"`
+	State       DeployState `json:"state"`
+	Step        string      `json:"step"`
+	Error       string      `json:"error,omitempty"`
+	FlyApp      string      `json:"flyApp"`
+	SHA         string      `json:"sha,omitempty"`
+	URL         string      `json:"url,omitempty"`   // where the app answers
+	PRURL       string      `json:"prUrl,omitempty"` // a launch's pull request with the Fly.io files
+	StartedAt   time.Time   `json:"startedAt"`
+	FinishedAt  *time.Time  `json:"finishedAt,omitempty"`
+}
+
+// ActivityKind is what Omnidelta did.
+type ActivityKind string
+
+const (
+	ActivityKindFound    ActivityKind = "found"    // it found updates for an app
+	ActivityKindDrafted  ActivityKind = "drafted"  // it opened a pull request
+	ActivityKindMerged   ActivityKind = "merged"   // a pull request was merged
+	ActivityKindDeployed ActivityKind = "deployed" // an app was deployed
+	ActivityKindFailed   ActivityKind = "failed"   // an update or a deploy did not go through
+)
+
+// Activity is one thing Omnidelta did, for the activity list.
+type Activity struct {
+	At          time.Time    `json:"at"`
+	WorkspaceID int64        `json:"workspaceId"`
+	App         string       `json:"app"` // owner/repo
+	Kind        ActivityKind `json:"kind"`
+	Subject     string       `json:"subject"` // what it was about, short: "openai 1.0.0"
+	Detail      string       `json:"detail,omitempty"`
+	CardID      int64        `json:"cardId,omitempty"`
+	URL         string       `json:"url,omitempty"`
 }
 
 // Open reports whether the card is still on the active part of the board.

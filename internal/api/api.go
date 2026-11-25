@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/njts/omnidelta/internal/discover"
+	"github.com/njts/omnidelta/internal/fly"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/store"
@@ -69,6 +70,12 @@ type Config struct {
 	Fixes   Fixes           // nil: cards in Do it are not worked on
 	Busy    func() []string // the work in progress, which a restart would cut short; may be nil
 	Owners  Owners          // nil: every new repo is report-only
+
+	// Apps: the user's own repos (nil without GitHub), what applies
+	// updates and deploys (nil when fixes are not drafted), and Fly.io.
+	Repos   func(ctx context.Context) ([]github.UserRepo, error)
+	Ship    Shipper
+	Fly     *fly.Client
 	Log     *slog.Logger
 	Version string
 }
@@ -84,14 +91,19 @@ type Server struct {
 	fixes   Fixes
 	busy    func() []string
 	owners  Owners
-	log     *slog.Logger
-	version string
-	mux     *http.ServeMux
+	repos   func(ctx context.Context) ([]github.UserRepo, error)
+	ship    Shipper
+	fly     *fly.Client
+
+	repoCache repoCache
+	log       *slog.Logger
+	version   string
+	mux       *http.ServeMux
 }
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -110,6 +122,16 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("POST /api/cards/{id}/move", s.moveCard)
 	s.mux.HandleFunc("POST /api/cards/{id}/fix", s.fixCard)
 	s.mux.HandleFunc("GET /api/attention", s.attention)
+	s.mux.HandleFunc("GET /api/apps", s.listApps)
+	s.mux.HandleFunc("GET /api/apps/{owner}/{repo}", s.getApp)
+	s.mux.HandleFunc("PATCH /api/apps/{owner}/{repo}", s.changeApp)
+	s.mux.HandleFunc("POST /api/apps/{owner}/{repo}/deploy", s.deployApp)
+	s.mux.HandleFunc("POST /api/apps/{owner}/{repo}/launch", s.launchApp)
+	s.mux.HandleFunc("GET /api/updates", s.updates)
+	s.mux.HandleFunc("GET /api/activity", s.activity)
+	s.mux.HandleFunc("GET /api/fly/apps", s.flyApps)
+	s.mux.HandleFunc("GET /api/settings/fly", s.getFly)
+	s.mux.HandleFunc("PUT /api/settings/fly", s.setFly)
 	s.mux.HandleFunc("GET /api/events", s.events)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such endpoint")
@@ -168,17 +190,26 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ws, err := s.store.CreateWorkspace(r.Context(), owner, repo)
+	ws, err := s.addWorkspace(r.Context(), owner, repo)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	// A repo the user does not own, or whose owner cannot be told, is
-	// watched in report-only mode. A repo seen before keeps its mode when
-	// the check fails.
+	writeJSON(w, http.StatusCreated, ws)
+}
+
+// addWorkspace adds owner/repo, or returns it when it is known, checks who
+// owns it, and maps it. A repo the user does not own, or whose owner cannot
+// be told, is watched in report-only mode; a repo seen before keeps its
+// mode when the check fails.
+func (s *Server) addWorkspace(ctx context.Context, owner, repo string) (model.Workspace, error) {
+	ws, err := s.store.CreateWorkspace(ctx, owner, repo)
+	if err != nil {
+		return ws, err
+	}
 	reportOnly, known := true, false
 	if s.owners != nil {
-		owned, err := s.owners.Owns(r.Context(), owner, repo)
+		owned, err := s.owners.Owns(ctx, owner, repo)
 		if err != nil {
 			s.log.Warn("could not tell who owns the repo", "repo", owner+"/"+repo, "err", err)
 		} else {
@@ -186,9 +217,8 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if (known || ws.MapState == model.MapStateNone) && reportOnly != ws.ReportOnly {
-		if ws, err = s.store.SetReportOnly(r.Context(), ws.ID, reportOnly); err != nil {
-			s.fail(w, r, err)
-			return
+		if ws, err = s.store.SetReportOnly(ctx, ws.ID, reportOnly); err != nil {
+			return ws, err
 		}
 	}
 	s.hub.Publish(Event{Type: EventTypeWorkspaceCreated, WorkspaceID: ws.ID, Workspace: &ws})
@@ -196,7 +226,7 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	if s.mapper != nil && (ws.MapState == model.MapStateNone || ws.MapState == model.MapStateFailed) {
 		s.mapper.Start(ws)
 	}
-	writeJSON(w, http.StatusCreated, ws)
+	return ws, nil
 }
 
 func (s *Server) stack(w http.ResponseWriter, r *http.Request) {

@@ -9,6 +9,8 @@ const ws: Workspace = {
   createdAt: "2026-11-25T00:00:00Z",
   mapState: "mapped",
   reportOnly: false,
+  watching: true,
+  autoUpdate: false,
   commitSha: "48970936f09b3357b85d77d886993b2de22951e3",
 };
 

@@ -180,3 +180,84 @@ type Connections struct {
 	Ready     bool         `json:"ready"` // every required connection works
 	CheckedAt time.Time    `json:"checkedAt"`
 }
+
+// Repo is one of the user's GitHub repos.
+type Repo struct {
+	Owner         string    `json:"owner"`
+	Name          string    `json:"name"`
+	Private       bool      `json:"private"`
+	Fork          bool      `json:"fork"`
+	Archived      bool      `json:"archived"`
+	Description   string    `json:"description,omitempty"`
+	Language      string    `json:"language,omitempty"`
+	DefaultBranch string    `json:"defaultBranch"`
+	PushedAt      time.Time `json:"pushedAt"`
+	URL           string    `json:"url"`
+}
+
+// App is a repo as an app Omnidelta can look after.
+type App struct {
+	Repo      Repo             `json:"repo"`
+	Workspace *model.Workspace `json:"workspace,omitempty"` // set once it was ever watched
+	Updates   int              `json:"updates"`             // open updates: to apply, to decide on, or in progress
+	NeedsYou  int              `json:"needsYou"`            // those waiting for the user's call
+	Working   bool             `json:"working"`             // an update or a deploy is running now
+	Deploy    *model.Deploy    `json:"deploy,omitempty"`    // the latest deploy
+}
+
+// FlyStatus says whether Omnidelta can deploy to Fly.io.
+type FlyStatus struct {
+	Ready bool   `json:"ready"` // a token is set up
+	Org   string `json:"org"`
+}
+
+// Apps is the answer of GET /api/apps.
+type Apps struct {
+	Apps    []App     `json:"apps"`              // the user's own repos, most recently pushed first
+	Others  []App     `json:"others"`            // repos of others, watched in report-only mode
+	Problem string    `json:"problem,omitempty"` // why the repo list could not be read
+	Fly     FlyStatus `json:"fly"`
+}
+
+// AppChange is the body of PATCH /api/apps/{owner}/{repo}. Fields left out
+// are not changed.
+type AppChange struct {
+	Watching   *bool   `json:"watching,omitempty"`
+	AutoUpdate *bool   `json:"autoUpdate,omitempty"`
+	FlyApp     *string `json:"flyApp,omitempty"` // "" unlinks
+}
+
+// Update is one open card, with what a list row shows of it.
+type Update struct {
+	Card    model.Card `json:"card"`
+	Name    string     `json:"name"`              // the dependency, as the stack names it
+	Current string     `json:"current,omitempty"` // the version in use
+}
+
+// AppUpdates is one app's open updates.
+type AppUpdates struct {
+	Workspace model.Workspace `json:"workspace"`
+	Updates   []Update        `json:"updates"`
+	Working   bool            `json:"working"`
+	Deploy    *model.Deploy   `json:"deploy,omitempty"`
+}
+
+// Updates is the answer of GET /api/updates.
+type Updates struct {
+	Apps     []AppUpdates `json:"apps"`     // watched apps with open updates, the most urgent first
+	UpToDate []string     `json:"upToDate"` // watched apps with none, as owner/repo
+	Watching int          `json:"watching"`
+}
+
+// FlyApp is one of the user's Fly.io apps.
+type FlyApp struct {
+	Name     string `json:"name"`
+	Machines int    `json:"machines"`
+}
+
+// FlySettings is the body of PUT /api/settings/fly. The token is never sent
+// back.
+type FlySettings struct {
+	Org   string `json:"org"`
+	Token string `json:"token,omitempty"`
+}

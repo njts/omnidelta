@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 import type { Connection } from "../api/api.gen";
-import { useCheckConnections, useConnections, useGitHubApp } from "../api/queries";
+import { useState, type FormEvent } from "react";
+import { useCheckConnections, useConnections, useFly, useGitHubApp, useSetFly } from "../api/queries";
 import { ErrorState, Skeleton } from "../components/States";
 
 const logo = "/assets/slack-avatar-light.png";
@@ -69,6 +70,51 @@ function Connections() {
   );
 }
 
+/** The Fly.io organization and token Omnidelta deploys with. The token is checked, then kept on the Sprite; it is never shown again. */
+function FlySettings() {
+  const fly = useFly();
+  const save = useSetFly();
+  const [org, setOrg] = useState<string | null>(null);
+  const [token, setToken] = useState("");
+  const orgValue = org ?? fly.data?.org ?? "personal";
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate({ org: orgValue, token: token.trim() }, { onSuccess: () => setToken("") });
+  };
+  return (
+    <section className="settings-section" aria-labelledby="settings-fly">
+      <h2 id="settings-fly">Fly.io</h2>
+      <p>
+        Omnidelta deploys an app after Auto-update merges an update, and when you press Deploy to Fly.io. It needs an org deploy token:
+        run <code className="inline-code">fly tokens create org</code> and paste what it prints.
+      </p>
+      {fly.data && (
+        <p className={fly.data.ready ? "settings-return" : "item-note"} role="status">
+          {fly.data.ready ? `Connected to the ${fly.data.org} organization.` : "Not connected: nothing is deployed."}
+        </p>
+      )}
+      <form className="fly-form" onSubmit={submit}>
+        <label>
+          <span>Organization</span>
+          <input value={orgValue} onChange={(e) => setOrg(e.target.value)} autoComplete="off" spellCheck={false} />
+        </label>
+        <label>
+          <span>{fly.data?.ready ? "Replace the token" : "Token"}</span>
+          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" placeholder="FlyV1 fm2_…" />
+        </label>
+        <button type="submit" className="btn" disabled={save.isPending || (!token.trim() && orgValue === fly.data?.org)}>
+          {save.isPending ? "Checking" : "Save"}
+        </button>
+      </form>
+      {save.isError && (
+        <p className="settings-return error" role="alert">
+          {save.error.message}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const app = useGitHubApp();
   const [params] = useSearchParams();
@@ -82,6 +128,8 @@ export function SettingsPage() {
       </div>
 
       <Connections />
+
+      <FlySettings />
 
       <section className="settings-section" aria-labelledby="settings-prs">
         <h2 id="settings-prs">Pull requests</h2>

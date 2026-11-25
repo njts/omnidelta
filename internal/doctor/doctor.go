@@ -47,6 +47,11 @@ type Config struct {
 	SpritesAPI       string // "https://api.sprites.dev"
 	MainSprite       string // the main Sprite's name, which connectors are granted to by prefix
 	HTTP             *http.Client
+
+	// Fly.io: whether a token is set up, and one call with it. Nil means
+	// it is not checked.
+	FlyReady func() bool
+	FlyCheck func(ctx context.Context) (string, error)
 }
 
 // Checks are what is checked, in order.
@@ -60,6 +65,8 @@ var Checks = []Result{
 		Fallback: "Sources come from registries, repos and known pages only."},
 	{Key: "sprites", Name: "Sprites API token", Role: "Creates the worker Sprites that draft fixes and run tests.",
 		Fallback: "Changes are judged, but no fix is drafted."},
+	{Key: "fly", Name: "Fly.io token", Role: "Deploys apps to Fly.io, after an auto-update merges and with Deploy to Fly.io.",
+		Fallback: "Nothing is deployed: auto-update stops at the merge."},
 }
 
 // Failed counts the required checks that did not pass, and the optional
@@ -86,6 +93,11 @@ func Run(ctx context.Context, cfg Config) []Result {
 			r.Status, r.Detail = checkClaude(ctx, cfg.Claude)
 		case "sprites":
 			r.Status, r.Detail = checkSprites(ctx, cfg)
+		case "fly":
+			if cfg.FlyReady == nil {
+				continue
+			}
+			r.Status, r.Detail = checkFly(ctx, cfg)
 		default:
 			r.Status, r.Detail = connector(ctx, conns, connErr, c.Key, cfg.MainSprite, calls(g)[c.Key])
 		}
@@ -174,6 +186,17 @@ func checkClaude(ctx context.Context, r claude.Runner) (Status, string) {
 		kind = "API key"
 	}
 	return OK, fmt.Sprintf("%s answered in %.1fs, with the %s.", strings.Join(res.Models, ", "), res.Duration.Seconds(), kind)
+}
+
+func checkFly(ctx context.Context, cfg Config) (Status, string) {
+	if !cfg.FlyReady() {
+		return Missing, "No token. Create one with fly tokens create org, and add it here."
+	}
+	detail, err := cfg.FlyCheck(ctx)
+	if err != nil {
+		return Fail, err.Error()
+	}
+	return OK, detail
 }
 
 func checkSprites(ctx context.Context, cfg Config) (Status, string) {

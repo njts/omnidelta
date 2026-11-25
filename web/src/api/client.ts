@@ -60,4 +60,18 @@ export const client = {
   setItemState: (itemId: number, body: api.ItemStateRequest) => request<model.StackItem>(`/api/items/${itemId}`, patch(body)),
   confirmStack: (workspaceId: number) => request<api.Stack>(`/api/workspaces/${workspaceId}/stack/confirm`, post()),
   refreshSources: (workspaceId: number) => request<model.Workspace>(`/api/workspaces/${workspaceId}/sources/refresh`, post()),
+  apps: (refresh = false) => request<api.Apps>(`/api/apps${refresh ? "?refresh=1" : ""}`),
+  app: (owner: string, repo: string) => request<api.App>(appPath(owner, repo)),
+  changeApp: (owner: string, repo: string, body: api.AppChange) => request<api.App>(appPath(owner, repo), patch(body)),
+  deployApp: (owner: string, repo: string) => request<api.App>(`${appPath(owner, repo)}/deploy`, post()),
+  launchApp: (owner: string, repo: string) => request<api.App>(`${appPath(owner, repo)}/launch`, post()),
+  updates: () => request<api.Updates>("/api/updates"),
+  activity: () => request<model.Activity[]>("/api/activity"),
+  flyApps: () => request<api.FlyApp[]>("/api/fly/apps"),
+  fly: () => request<api.FlyStatus>("/api/settings/fly"),
+  setFly: (body: api.FlySettings) => request<api.FlyStatus>("/api/settings/fly", { method: "PUT", body: JSON.stringify(body) }),
 };
+
+function appPath(owner: string, repo: string): string {
+  return `/api/apps/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}

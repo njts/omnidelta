@@ -12,6 +12,12 @@ export const keys = {
   stack: (workspaceId: number) => ["stack", workspaceId] as const,
   githubApp: ["github-app"] as const,
   connections: ["connections"] as const,
+  apps: ["apps"] as const,
+  app: (owner: string, repo: string) => ["app", owner.toLowerCase(), repo.toLowerCase()] as const,
+  updates: ["updates"] as const,
+  activity: ["activity"] as const,
+  fly: ["fly"] as const,
+  flyApps: ["fly-apps"] as const,
 };
 
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: client.meta, staleTime: Infinity });
@@ -161,5 +167,107 @@ export function useCheckConnections() {
   return useMutation({
     mutationFn: client.checkConnections,
     onSuccess: (data) => qc.setQueryData(keys.connections, data),
+  });
+}
+
+/** The user's repos as apps, with whether each is watched, updates itself, and runs on Fly.io. */
+export const useApps = () => useQuery({ queryKey: keys.apps, queryFn: () => client.apps() });
+
+export const useApp = (owner: string, repo: string) =>
+  useQuery({ queryKey: keys.app(owner, repo), queryFn: () => client.app(owner, repo) });
+
+/** Every watched app's open updates. */
+export const useUpdates = () => useQuery({ queryKey: keys.updates, queryFn: client.updates });
+
+export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: client.activity });
+
+export const useFly = () => useQuery({ queryKey: keys.fly, queryFn: client.fly });
+
+export const useFlyApps = (enabled: boolean) =>
+  useQuery({ queryKey: keys.flyApps, queryFn: client.flyApps, enabled, staleTime: 60_000, retry: false });
+
+export interface AppChangeVars {
+  owner: string;
+  repo: string;
+  change: import("./api.gen").AppChange;
+}
+
+/** Flips Watch or Auto-update, or links a Fly.io app, at once on screen; puts it back if the server refuses. */
+export function useChangeApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ owner, repo, change }: AppChangeVars) => client.changeApp(owner, repo, change),
+    onMutate: async ({ owner, repo, change }) => {
+      await qc.cancelQueries({ queryKey: keys.apps });
+      const before = qc.getQueryData<import("./api.gen").Apps>(keys.apps);
+      if (before) {
+        qc.setQueryData<import("./api.gen").Apps>(keys.apps, {
+          ...before,
+          apps: before.apps.map((a) => (a.repo.owner === owner && a.repo.name === repo ? applyChange(a, change) : a)),
+        });
+      }
+      return { before };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.before) qc.setQueryData(keys.apps, ctx.before);
+    },
+    onSuccess: (app, { owner, repo }) => {
+      qc.setQueryData(keys.app(owner, repo), app);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.apps });
+      void qc.invalidateQueries({ queryKey: keys.updates });
+    },
+  });
+}
+
+function applyChange(a: import("./api.gen").App, c: import("./api.gen").AppChange): import("./api.gen").App {
+  const ws = a.workspace;
+  const watching = c.watching ?? (c.autoUpdate ? true : ws?.watching ?? false);
+  const autoUpdate = c.autoUpdate ?? (c.watching === false ? false : ws?.autoUpdate ?? false);
+  if (!ws) return a;
+  return { ...a, workspace: { ...ws, watching, autoUpdate, flyApp: c.flyApp ?? ws.flyApp } };
+}
+
+export function useDeployApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ owner, repo, launch }: { owner: string; repo: string; launch: boolean }) =>
+      launch ? client.launchApp(owner, repo) : client.deployApp(owner, repo),
+    onSettled: (_d, _e, { owner, repo }) => {
+      void qc.invalidateQueries({ queryKey: keys.apps });
+      void qc.invalidateQueries({ queryKey: keys.app(owner, repo) });
+    },
+  });
+}
+
+export function useSetFly() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: client.setFly,
+    onSuccess: (st) => {
+      qc.setQueryData(keys.fly, st);
+      void qc.invalidateQueries({ queryKey: keys.apps });
+      void qc.invalidateQueries({ queryKey: keys.connections });
+    },
+  });
+}
+
+export type CardAction = "update" | "skip" | "retry" | "restore";
+
+/** Starts an update, skips it, tries it again or brings it back, and refreshes every list it shows in. */
+export function useCardAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ cardId, action }: { cardId: number; action: CardAction }) =>
+      action === "retry"
+        ? client.fixCard(cardId)
+        : client.moveCard(cardId, { column: action === "update" ? "do_it" : action === "skip" ? "dismissed" : "new" }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.updates });
+      void qc.invalidateQueries({ queryKey: keys.apps });
+      void qc.invalidateQueries({ queryKey: ["app"] });
+      void qc.invalidateQueries({ queryKey: keys.activity });
+    },
   });
 }

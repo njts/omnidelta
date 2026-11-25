@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/njts/omnidelta/internal/fly"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/objstore"
@@ -40,10 +41,17 @@ type Service struct {
 	Log     *slog.Logger
 	Notify  func(model.Card)
 
-	ctx     context.Context
-	mu      sync.Mutex
-	running map[int64]bool
-	wg      sync.WaitGroup
+	// Deploying to Fly.io: nil Deployer or a Fly client without a token
+	// means nothing is deployed. NotifyApp hears of deploys.
+	Deployer  *workers.Deployer
+	Fly       *fly.Client
+	NotifyApp func(model.Workspace)
+
+	ctx       context.Context
+	mu        sync.Mutex
+	running   map[int64]bool
+	deploying map[int64]bool // by workspace
+	wg        sync.WaitGroup
 }
 
 // Init readies the service; runs stop when ctx ends. Runs a restart cut
@@ -51,8 +59,12 @@ type Service struct {
 func (s *Service) Init(ctx context.Context) {
 	s.ctx = ctx
 	s.running = map[int64]bool{}
+	s.deploying = map[int64]bool{}
 	if n, err := s.Store.InterruptedRuns(ctx); err == nil && n > 0 {
 		s.Log.Warn("runs cut short by a restart were marked failed", "runs", n)
+	}
+	if n, err := s.Store.InterruptedDeploys(ctx); err == nil && n > 0 {
+		s.Log.Warn("deploys cut short by a restart were marked failed", "deploys", n)
 	}
 }
 
@@ -68,21 +80,23 @@ func (s *Service) Start(cardID int64) bool {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer func() {
-			s.mu.Lock()
-			delete(s.running, cardID)
-			s.mu.Unlock()
-		}()
 		s.run(cardID)
+		s.mu.Lock()
+		delete(s.running, cardID)
+		s.mu.Unlock()
+		// An app that updates itself goes on to its next update.
+		if s.ctx.Err() == nil {
+			s.AutoUpdate(s.ctx)
+		}
 	}()
 	return true
 }
 
-// Busy reports whether any run is going.
+// Busy reports whether any run or deploy is going.
 func (s *Service) Busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.running) > 0
+	return len(s.running) > 0 || len(s.deploying) > 0
 }
 
 // Wait blocks until every run has stopped.
@@ -142,7 +156,10 @@ func (s *Service) run(cardID int64) {
 	}
 	items, _ := s.Store.StackItems(ctx, ws.ID)
 	target := s.target(ctx, card, items)
-	prompt := Prompt(card, ws, target)
+	// One upgrade, one pull request: the other changes the same upgrade
+	// brings are handled in the same run, and move along with this card.
+	siblings := s.siblings(ctx, card)
+	prompt := Prompt(card, ws, target, siblings...)
 
 	id := strconv.FormatInt(card.ID, 10)
 	patch, err := s.Fixer.Fix(ctx, id, snap.Dir, prompt, step)
@@ -153,16 +170,20 @@ func (s *Service) run(cardID int64) {
 	jobs := workers.PlanFromCI(snap.Dir, patch.Changed())
 	var res workers.TestResult
 	var testErr error
+	var passed *bool
 	if len(jobs) > 0 {
 		res, testErr = s.Tester.Test(ctx, id, snap.Dir, patch, jobs, step)
 		if testErr != nil {
 			s.Log.Warn("fix: tests did not run", "card", card.ID, "err", testErr)
+		} else {
+			ok := res.Passed()
+			passed = &ok
 		}
 	}
 	logKey := s.keepLogs(ctx, runID, patch, res)
 
 	step("Opening a draft pull request")
-	pr, err := s.openPR(ctx, w, card, ws, snap.SHA, snap.Dir, patch, res, testErr)
+	pr, head, err := s.openPR(ctx, w, card, ws, snap.SHA, snap.Dir, patch, res, testErr)
 	if err != nil {
 		fail("Opening a draft pull request", err)
 		return
@@ -174,15 +195,44 @@ func (s *Service) run(cardID int64) {
 	if w.Note != "" {
 		opened = w.Note
 	}
-	end := store.RunEnd{Step: opened, PRURL: pr.URL, PRNumber: pr.Number, Tests: TestSummary(res, testErr), LogKey: logKey}
+	end := store.RunEnd{Step: opened, PRURL: pr.URL, PRNumber: pr.Number, PRNodeID: pr.NodeID, HeadSHA: head,
+		Tests: TestSummary(res, testErr), TestsPassed: passed, LogKey: logKey}
 	if err := s.Store.FinishRun(ctx, runID, end); err != nil {
 		s.Log.Error("fix: finish run", "err", err)
 	}
 	if _, err := s.Store.MoveCard(ctx, card.ID, model.ColumnInReview); err != nil {
 		s.Log.Error("fix: move card", "err", err)
 	}
+	for _, sib := range siblings {
+		if _, ok, _ := s.Store.MoveCardIf(ctx, sib.ID, sib.Column, model.ColumnInReview); ok {
+			s.notify(sib.ID)
+		}
+	}
 	s.Log.Info("draft pull request opened", "card", card.ID, "pr", pr.URL, "as", w.As, "tests", end.Tests, "took", time.Since(start).Round(time.Second))
 	s.notify(card.ID)
+	if ws.AutoUpdate && ws.Watching && !ws.ReportOnly {
+		s.ship(ctx, w, card, ws, runID, pr, head, passed)
+	}
+}
+
+// siblings are the other open changes of the same dependency that arrive
+// in the same version: one upgrade, handled in one pull request.
+func (s *Service) siblings(ctx context.Context, card model.Card) []model.Card {
+	if card.Dependency == "" || card.Target == "" {
+		return nil
+	}
+	open, err := s.Store.OpenUpdates(ctx, card.WorkspaceID)
+	if err != nil {
+		return nil
+	}
+	var out []model.Card
+	for _, c := range open {
+		if c.ID != card.ID && c.Dependency == card.Dependency && c.Target == card.Target && c.Work == nil &&
+			(c.Column == model.ColumnNew || c.Column == model.ColumnNeedsYou) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // keepLogs stores the run's diff and every job's output under runs/<id>/.
@@ -216,12 +266,28 @@ func safe(s string) string {
 }
 
 // openPR commits the patch on a new branch from the commit it was made on,
-// and opens a draft pull request for it.
+// and opens a draft pull request for it. It returns the pull request and
+// its commit, the one the tests ran on.
 func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card, ws model.Workspace, base, dir string,
-	patch workers.Patch, res workers.TestResult, testErr error) (github.PullRequest, error) {
+	patch workers.Patch, res workers.TestResult, testErr error) (github.PullRequest, string, error) {
+	title, notes := TitleAndNotes(patch.Notes, card.Title)
+	commit, err := s.commit(ctx, w, base, dir, patch, title+"\n\n"+notes)
+	if err != nil {
+		return github.PullRequest{}, "", err
+	}
+	branch := fmt.Sprintf("omnidelta/card-%d-%s", card.ID, commit[:7])
+	if err := w.CreateBranch(ctx, branch, commit); err != nil {
+		return github.PullRequest{}, "", err
+	}
+	pr, err := w.CreateDraftPR(ctx, title, branch, Body(card, ws, base, notes, patch, res, testErr))
+	return pr, commit, err
+}
+
+// commit writes the patch as a commit on top of base and returns it.
+func (s *Service) commit(ctx context.Context, w *github.Writer, base, dir string, patch workers.Patch, message string) (string, error) {
 	tree, err := w.CommitTree(ctx, base)
 	if err != nil {
-		return github.PullRequest{}, err
+		return "", err
 	}
 	var entries []github.TreeEntry
 	names := make([]string, 0, len(patch.Files))
@@ -232,7 +298,7 @@ func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card,
 	for _, name := range names {
 		sha, err := w.CreateBlob(ctx, patch.Files[name])
 		if err != nil {
-			return github.PullRequest{}, err
+			return "", err
 		}
 		mode := "100644"
 		if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err == nil && fi.Mode()&0o111 != 0 {
@@ -245,18 +311,9 @@ func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card,
 	}
 	newTree, err := w.CreateTree(ctx, tree, entries)
 	if err != nil {
-		return github.PullRequest{}, err
+		return "", err
 	}
-	title, notes := TitleAndNotes(patch.Notes, card.Title)
-	commit, err := w.CreateCommit(ctx, title+"\n\n"+notes, newTree, base)
-	if err != nil {
-		return github.PullRequest{}, err
-	}
-	branch := fmt.Sprintf("omnidelta/card-%d-%s", card.ID, commit[:7])
-	if err := w.CreateBranch(ctx, branch, commit); err != nil {
-		return github.PullRequest{}, err
-	}
-	return w.CreateDraftPR(ctx, title, branch, Body(card, ws, base, notes, patch, res, testErr))
+	return w.CreateCommit(ctx, message, newTree, base)
 }
 
 // explain turns a run's error into a sentence for the card.

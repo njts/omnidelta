@@ -28,6 +28,7 @@ import (
 	"github.com/njts/omnidelta/internal/extract"
 	"github.com/njts/omnidelta/internal/fetch"
 	"github.com/njts/omnidelta/internal/fix"
+	"github.com/njts/omnidelta/internal/fly"
 	"github.com/njts/omnidelta/internal/gateway"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
@@ -131,7 +132,14 @@ func serve(args []string) error {
 	if *repos != "" {
 		fetcher = workspace.Dir{Root: *repos}
 	}
-	runner := stack.New(base, st, fetcher, log, func(ws model.Workspace) { hub.Publish(api.WorkspaceUpdated(ws)) })
+	// After each mapping: set once the services it hands work to exist.
+	var afterMap func(model.Workspace)
+	runner := stack.New(base, st, fetcher, log, func(ws model.Workspace) {
+		hub.Publish(api.WorkspaceUpdated(ws))
+		if afterMap != nil && ws.MapState == model.MapStateMapped {
+			afterMap(ws)
+		}
+	})
 	defer runner.Wait() // after cancelBase below, before the store closes
 
 	// Connectors only exist inside a Sprite; elsewhere everything that needs
@@ -165,6 +173,7 @@ func serve(args []string) error {
 		reading.Pages = exa
 	}
 	decider := chooseDecider(conns, gw, tokenFile, keyFile, log)
+	var onCard func(model.Card) // set once fixes can be drafted
 	watcher := &watch.Watcher{Store: st, Fetch: reading, Objects: objects, Log: log, Decider: decider,
 		RepoDir: func(ws model.Workspace) string {
 			if *repos != "" {
@@ -177,6 +186,9 @@ func serve(args []string) error {
 		},
 		OnCard: func(c model.Card) {
 			hub.Publish(api.Event{Type: api.EventTypeCardCreated, WorkspaceID: c.WorkspaceID, Card: &c})
+			if onCard != nil {
+				onCard(c)
+			}
 		},
 		// Known vulnerabilities and end-of-life dates are public records
 		// read directly; neither needs a credential.
@@ -228,6 +240,9 @@ func serve(args []string) error {
 		appSetup = &setup.GitHubApp{Dir: *secrets, Holder: apps, HTTP: &http.Client{Timeout: 30 * time.Second}, Owner: ghClient.Login, Log: log}
 	}
 
+	// Deploys to Fly.io need an org deploy token in the secrets folder.
+	flyClient := &fly.Client{HTTP: &http.Client{Timeout: 30 * time.Second}, TokenFile: filepath.Join(*secrets, "fly_token")}
+
 	// Fixes need GitHub, a Claude token and the Sprites API for workers.
 	var fixes api.Fixes
 	var fixing *fix.Service
@@ -241,8 +256,13 @@ func serve(args []string) error {
 			Notify: func(c model.Card) {
 				hub.Publish(api.Event{Type: api.EventTypeCardUpdated, WorkspaceID: c.WorkspaceID, Card: &c})
 			},
+			Deployer:  &workers.Deployer{Factory: factory, TokenFile: flyClient.TokenFile},
+			Fly:       flyClient,
+			NotifyApp: func(ws model.Workspace) { hub.Publish(api.WorkspaceUpdated(ws)) },
 		}
 		fixing.Init(base)
+		// A new card may be the next update of an app that updates itself.
+		onCard = func(model.Card) { go fixing.AutoUpdate(base) }
 		defer fixing.Wait()
 		fixes = fixing
 	} else {
@@ -294,13 +314,16 @@ func serve(args []string) error {
 			return
 		}
 		for _, ws := range all {
-			if ws.ConfirmedAt == nil {
+			if ws.ConfirmedAt == nil || !ws.Watching {
 				continue
 			}
 			if finding != nil {
 				finding.Start(ws.ID)
 			}
 			watching.Start(ws.ID)
+		}
+		if fixing != nil {
+			go fixing.AutoUpdate(base)
 		}
 		if awake.CompareAndSwap(false, true) {
 			go func() {
@@ -332,10 +355,47 @@ func serve(args []string) error {
 	}
 	checks := &setup.Connections{Run: func(ctx context.Context) []doctor.Result {
 		return doctor.Run(ctx, doctor.Config{Gateway: gw, Claude: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel},
-			SpritesTokenFile: *spritesToken, SpritesAPI: spritesAPI, MainSprite: spriteName(), HTTP: &http.Client{Timeout: 30 * time.Second}})
+			SpritesTokenFile: *spritesToken, SpritesAPI: spritesAPI, MainSprite: spriteName(), HTTP: &http.Client{Timeout: 30 * time.Second},
+			FlyReady: flyClient.Ready,
+			FlyCheck: func(ctx context.Context) (string, error) {
+				org, _ := st.Setting(ctx, "fly_org")
+				if org == "" {
+					org = "personal"
+				}
+				apps, err := flyClient.Apps(ctx, org)
+				if err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("%d apps in the %s organization.", len(apps), org), nil
+			}})
 	}}
+	// A watched app is confirmed as mapped, and linked to its Fly.io app:
+	// the one its fly.toml names, or the one named like the repo.
+	afterMap = func(ws model.Workspace) {
+		ctx := context.WithoutCancel(base)
+		if ws.Watching && ws.ConfirmedAt == nil {
+			if confirmed, err := st.ConfirmStack(ctx, ws.ID); err == nil {
+				hub.Publish(api.WorkspaceUpdated(confirmed))
+				if finding != nil {
+					finding.Start(ws.ID)
+				}
+			}
+		}
+		if ws.FlyApp == "" {
+			linkFly(ctx, st, flyClient, ws, filepath.Join(*dataDir, "repos", strings.ToLower(ws.Owner), strings.ToLower(ws.Repo), ws.CommitSHA), *repos, log)
+		}
+	}
+	var repoList func(context.Context) ([]github.UserRepo, error)
+	var ship api.Shipper
+	if ghClient != nil {
+		repoList = ghClient.Repos
+	}
+	if fixing != nil {
+		ship = fixing
+	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
-		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners})
+		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners,
+		Repos: repoList, Ship: ship, Fly: flyClient})
 	if err != nil {
 		return err
 	}
@@ -433,6 +493,41 @@ func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, toke
 	}
 	log.Warn("no decider: connect TypeSafeAI or provide a Claude credential; sources are not looked for")
 	return nil
+}
+
+// linkFly links a workspace to its Fly.io app: the one a fly.toml in the
+// repo names, else an app in the user's org named like the repo.
+func linkFly(ctx context.Context, st *store.Store, fc *fly.Client, ws model.Workspace, snapshot, localRepos string, log *slog.Logger) {
+	dir := snapshot
+	if localRepos != "" {
+		dir = filepath.Join(localRepos, ws.Repo)
+	}
+	if cfgs := fly.FindConfigs(os.DirFS(dir)); len(cfgs) > 0 {
+		if _, err := st.SetFlyApp(ctx, ws.ID, cfgs[0].App, cfgs[0].Path, "fly.toml"); err == nil {
+			log.Info("linked to Fly.io", "repo", ws.FullName(), "app", cfgs[0].App, "from", cfgs[0].Path)
+		}
+		return
+	}
+	if !fc.Ready() {
+		return
+	}
+	org, _ := st.Setting(ctx, "fly_org")
+	if org == "" {
+		org = "personal"
+	}
+	apps, err := fc.Apps(ctx, org)
+	if err != nil {
+		return
+	}
+	want := fly.Name(ws.Repo)
+	for _, a := range apps {
+		if a.Name == want {
+			if _, err := st.SetFlyApp(ctx, ws.ID, a.Name, "", "name"); err == nil {
+				log.Info("linked to Fly.io", "repo", ws.FullName(), "app", a.Name, "by", "name")
+			}
+			return
+		}
+	}
 }
 
 // spriteName is this Sprite's name, the prefix its connectors are granted

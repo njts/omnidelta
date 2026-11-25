@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import type { Card, Evidence, StackItem, Workspace } from "../api/model.gen";
 import { useBoard, useMeta, useStack } from "../api/queries";
 import { ErrorState, Skeleton } from "../components/States";
-import { Highlight } from "../components/board/Highlight";
+import { Highlight } from "../components/Highlight";
 import { Path } from "../components/Path";
 import { WorkspaceHead } from "../components/WorkspaceHead";
 import { dueText, formatDate, location, percent, sourceName } from "../lib/format";
@@ -144,8 +144,9 @@ function Dependencies({ items, kinds }: { items: StackItem[]; kinds: Map<string,
   );
 }
 
-export function ReportPage() {
-  const id = Number(useParams().id);
+export function ReportPage({ workspaceId, embedded }: { workspaceId?: number; embedded?: boolean } = {}) {
+  const params = useParams();
+  const id = workspaceId ?? Number(params.id);
   const board = useBoard(id);
   const stack = useStack(id);
   const meta = useMeta();
@@ -160,8 +161,8 @@ export function ReportPage() {
   );
 
   return (
-    <div className="page report">
-      <WorkspaceHead id={id} ws={ws} action={ws && board.data ? print : undefined} />
+    <div className={embedded ? "embedded report" : "page report"}>
+      {embedded ? ws && board.data && <div className="embedded-actions">{print}</div> : <WorkspaceHead id={id} ws={ws} action={ws && board.data ? print : undefined} />}
       {(board.isPending || stack.isPending) && <Skeleton lines={8} label="Loading the report" />}
       {board.isError && <ErrorState title="The report did not load" error={board.error} onRetry={() => void board.refetch()} />}
       {ws && board.data && stack.data && <Report ws={ws} {...{ verdicts, kinds, itemKinds }} board={board.data} items={stack.data.items} />}

@@ -3,6 +3,14 @@
 import type * as model from "./model.gen";
 
 //////////
+// source: apps.go
+
+/**
+ * Shipper applies updates on its own and deploys apps.
+ */
+export type Shipper = any;
+
+//////////
 // source: types.go
 
 /**
@@ -191,4 +199,95 @@ export interface Connections {
   items: Connection[];
   ready: boolean; // every required connection works
   checkedAt: string /* RFC 3339 */;
+}
+/**
+ * Repo is one of the user's GitHub repos.
+ */
+export interface Repo {
+  owner: string;
+  name: string;
+  private: boolean;
+  fork: boolean;
+  archived: boolean;
+  description?: string;
+  language?: string;
+  defaultBranch: string;
+  pushedAt: string /* RFC 3339 */;
+  url: string;
+}
+/**
+ * App is a repo as an app Omnidelta can look after.
+ */
+export interface App {
+  repo: Repo;
+  workspace?: model.Workspace; // set once it was ever watched
+  updates: number /* int */; // open updates: to apply, to decide on, or in progress
+  needsYou: number /* int */; // those waiting for the user's call
+  working: boolean; // an update or a deploy is running now
+  deploy?: model.Deploy; // the latest deploy
+}
+/**
+ * FlyStatus says whether Omnidelta can deploy to Fly.io.
+ */
+export interface FlyStatus {
+  ready: boolean; // a token is set up
+  org: string;
+}
+/**
+ * Apps is the answer of GET /api/apps.
+ */
+export interface Apps {
+  apps: App[]; // the user's own repos, most recently pushed first
+  others: App[]; // repos of others, watched in report-only mode
+  problem?: string; // why the repo list could not be read
+  fly: FlyStatus;
+}
+/**
+ * AppChange is the body of PATCH /api/apps/{owner}/{repo}. Fields left out
+ * are not changed.
+ */
+export interface AppChange {
+  watching?: boolean;
+  autoUpdate?: boolean;
+  flyApp?: string; // "" unlinks
+}
+/**
+ * Update is one open card, with what a list row shows of it.
+ */
+export interface Update {
+  card: model.Card;
+  name: string; // the dependency, as the stack names it
+  current?: string; // the version in use
+}
+/**
+ * AppUpdates is one app's open updates.
+ */
+export interface AppUpdates {
+  workspace: model.Workspace;
+  updates: Update[];
+  working: boolean;
+  deploy?: model.Deploy;
+}
+/**
+ * Updates is the answer of GET /api/updates.
+ */
+export interface Updates {
+  apps: AppUpdates[]; // watched apps with open updates, the most urgent first
+  upToDate: string[]; // watched apps with none, as owner/repo
+  watching: number /* int */;
+}
+/**
+ * FlyApp is one of the user's Fly.io apps.
+ */
+export interface FlyApp {
+  name: string;
+  machines: number /* int */;
+}
+/**
+ * FlySettings is the body of PUT /api/settings/fly. The token is never sent
+ * back.
+ */
+export interface FlySettings {
+  org: string;
+  token?: string;
 }

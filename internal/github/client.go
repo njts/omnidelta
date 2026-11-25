@@ -313,6 +313,56 @@ func (c *Client) PullState(ctx context.Context, owner, repo string, number int) 
 	return "open", nil
 }
 
+// UserRepo is one of the user's repos: an app Omnidelta can look after.
+type UserRepo struct {
+	Owner         string    `json:"owner"`
+	Name          string    `json:"name"`
+	Private       bool      `json:"private"`
+	Fork          bool      `json:"fork"`
+	Archived      bool      `json:"archived"`
+	Description   string    `json:"description,omitempty"`
+	Language      string    `json:"language,omitempty"`
+	DefaultBranch string    `json:"defaultBranch"`
+	PushedAt      time.Time `json:"pushedAt"`
+	URL           string    `json:"url"`
+}
+
+// Repos lists the repos the connector's account owns, most recently pushed
+// first, up to 500.
+func (c *Client) Repos(ctx context.Context) ([]UserRepo, error) {
+	var out []UserRepo
+	for page := 1; page <= 5; page++ {
+		var raw []struct {
+			Name  string `json:"name"`
+			Owner struct {
+				Login string `json:"login"`
+			} `json:"owner"`
+			Private       bool      `json:"private"`
+			Fork          bool      `json:"fork"`
+			Archived      bool      `json:"archived"`
+			Description   string    `json:"description"`
+			Language      string    `json:"language"`
+			DefaultBranch string    `json:"default_branch"`
+			PushedAt      time.Time `json:"pushed_at"`
+			HTMLURL       string    `json:"html_url"`
+		}
+		path := fmt.Sprintf("/user/repos?affiliation=owner&sort=pushed&per_page=100&page=%d", page)
+		if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+			return c.GW.JSON(ctx, provider, http.MethodGet, path, nil, &raw)
+		}); err != nil {
+			return nil, err
+		}
+		for _, r := range raw {
+			out = append(out, UserRepo{Owner: r.Owner.Login, Name: r.Name, Private: r.Private, Fork: r.Fork, Archived: r.Archived,
+				Description: r.Description, Language: r.Language, DefaultBranch: r.DefaultBranch, PushedAt: r.PushedAt, URL: r.HTMLURL})
+		}
+		if len(raw) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
 // Owns reports whether the repo belongs to the connector's account, which
 // may push to it: the only repos Omnidelta ever writes to.
 func (c *Client) Owns(ctx context.Context, owner, repo string) (bool, error) {
@@ -475,14 +525,74 @@ func (w *Writer) CreateBranch(ctx context.Context, branch, sha string) error {
 type PullRequest struct {
 	Number int    `json:"number"`
 	URL    string `json:"html_url"`
+	NodeID string `json:"node_id"` // GitHub's id for it, for GraphQL
 }
 
 // CreateDraftPR opens a pull request from head into the default branch, as
-// a draft. Omnidelta never opens a ready one and never merges.
+// a draft. Only auto-update, which the user turns on per app, takes one out
+// of draft and merges it, and only after its tests pass.
 func (w *Writer) CreateDraftPR(ctx context.Context, title, head, body string) (PullRequest, error) {
 	var out PullRequest
 	err := w.call(ctx, http.MethodPost, "/pulls", map[string]any{"title": title, "head": head, "base": w.Branch, "body": body, "draft": true}, &out, false)
 	return out, err
+}
+
+// MarkReady takes a draft pull request out of draft, which GitHub requires
+// before it can be merged.
+func (w *Writer) MarkReady(ctx context.Context, nodeID string) error {
+	in := map[string]any{
+		"query":     `mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`,
+		"variables": map[string]string{"id": nodeID},
+	}
+	var out struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	if err := w.do(ctx, http.MethodPost, "/graphql", in, &out); err != nil {
+		return err
+	}
+	if len(out.Errors) > 0 {
+		return fmt.Errorf("github: take the pull request out of draft: %s", out.Errors[0].Message)
+	}
+	return nil
+}
+
+// ErrNotMergeable means GitHub would not merge: branch protection, a
+// required review or check, a conflict, or a head that moved since it was
+// tested.
+var ErrNotMergeable = errors.New("github would not merge the pull request")
+
+// Merge squashes a pull request into the default branch, but only while its
+// head is still sha, the commit that was tested. An empty title keeps
+// GitHub's own: the pull request's title and number. It returns the merge
+// commit.
+func (w *Writer) Merge(ctx context.Context, number int, sha, title string) (string, error) {
+	var out struct {
+		SHA     string `json:"sha"`
+		Merged  bool   `json:"merged"`
+		Message string `json:"message"`
+	}
+	in := map[string]any{"merge_method": "squash", "sha": sha}
+	if title != "" {
+		in["commit_title"] = title
+	}
+	err := w.call(ctx, http.MethodPut, fmt.Sprintf("/pulls/%d/merge", number), in, &out, false)
+	if err != nil {
+		var se *StatusError
+		var ge *gateway.StatusError
+		if errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusConflict) ||
+			errors.As(err, &ge) && (ge.Status == http.StatusMethodNotAllowed || ge.Status == http.StatusConflict) {
+			return "", fmt.Errorf("%w: %v", ErrNotMergeable, err)
+		}
+		return "", err
+	}
+	if !out.Merged {
+		return "", fmt.Errorf("%w: %s", ErrNotMergeable, out.Message)
+	}
+	return out.SHA, nil
 }
 
 // Label is the label every pull request Omnidelta opens carries, in the

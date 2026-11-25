@@ -18,18 +18,24 @@ type fakeMachine struct {
 	mu      sync.Mutex
 	cmds    []string
 	envs    [][]string
+	stdins  []string // what small inputs carried, such as a token
 	deleted int
 	answer  func(cmd string) Output
 }
 
 func (f *fakeMachine) Run(_ context.Context, env []string, dir string, stdin io.Reader, name string, args ...string) (Output, error) {
+	in := ""
 	if stdin != nil {
-		io.Copy(io.Discard, stdin)
+		b, _ := io.ReadAll(stdin)
+		if len(b) < 1024 {
+			in = string(b)
+		}
 	}
 	cmd := strings.TrimSpace(dir + "$ " + name + " " + strings.Join(args, " "))
 	f.mu.Lock()
 	f.cmds = append(f.cmds, cmd)
 	f.envs = append(f.envs, env)
+	f.stdins = append(f.stdins, in)
 	f.mu.Unlock()
 	if f.answer != nil {
 		return f.answer(cmd), nil

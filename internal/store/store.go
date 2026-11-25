@@ -87,7 +87,7 @@ type scanner interface{ Scan(dest ...any) error }
 // ---- workspaces ----
 
 const workspaceColumns = `w.id, w.owner, w.repo, w.created_at, w.map_state, w.map_error, w.commit_sha, w.mapped_at, w.confirmed_at,
-w.report_only`
+w.report_only, w.watching, w.auto_update, w.fly_app, w.fly_config, w.fly_source`
 
 // CreateWorkspace adds owner/repo, or returns the existing workspace for it.
 // Names compare case-insensitively, as on GitHub.
@@ -198,7 +198,8 @@ func scanWorkspace(row scanner, extra ...any) (model.Workspace, error) {
 	var w model.Workspace
 	var created, state string
 	var mapped, confirmed sql.NullString
-	dest := append([]any{&w.ID, &w.Owner, &w.Repo, &created, &state, &w.MapError, &w.CommitSHA, &mapped, &confirmed, &w.ReportOnly}, extra...)
+	dest := append([]any{&w.ID, &w.Owner, &w.Repo, &created, &state, &w.MapError, &w.CommitSHA, &mapped, &confirmed, &w.ReportOnly,
+		&w.Watching, &w.AutoUpdate, &w.FlyApp, &w.FlyConfig, &w.FlySource}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Workspace{}, ErrNotFound
@@ -224,8 +225,8 @@ func parseNullTime(s sql.NullString) *time.Time {
 
 const cardColumns = `c.id, c.workspace_id, c.title, c.summary, c.kind, c.verdict, c.confidence, c.deadline,
 c.severity, c.column_name, c.evidence, c.source_url, c.created_at, c.updated_at,
-COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, ''), c.dep_key, c.findings,
-r.id, r.state, r.step, r.error, r.pr_url, r.pr_number, r.tests, r.started_at, r.finished_at, r.pr_state`
+COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, ''), c.dep_key, c.findings, c.target,
+r.id, r.state, r.step, r.error, r.pr_url, r.pr_number, r.tests, r.started_at, r.finished_at, r.pr_state, r.tests_passed, r.merged_sha`
 
 // cardJudgment joins each card to the judgment it was made from and to its
 // latest run, if any.
@@ -284,10 +285,10 @@ func (s *Store) InsertCard(ctx context.Context, c model.Card) (model.Card, error
 	ts := now()
 	res, err := s.db.ExecContext(ctx, `
 INSERT INTO cards (workspace_id, title, summary, kind, verdict, confidence, deadline, severity,
-                   column_name, evidence, source_url, dep_key, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   column_name, evidence, source_url, dep_key, target, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.WorkspaceID, c.Title, c.Summary, string(c.Kind), string(c.Verdict), c.Confidence, deadline, severity,
-		string(c.Column), string(ev), c.SourceURL, c.Dependency, ts, ts)
+		string(c.Column), string(ev), c.SourceURL, c.Dependency, c.Target, ts, ts)
 	if err != nil {
 		return model.Card{}, fmt.Errorf("insert card: %w", err)
 	}
@@ -453,10 +454,11 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	var kind, verdict, column, evidence, created, updated, probs, findings string
 	var deadline, severity sql.NullString
 	var runID, prNumber sql.NullInt64
-	var runState, runStep, runErr, prURL, tests, runStarted, runFinished, prState sql.NullString
+	var runState, runStep, runErr, prURL, tests, runStarted, runFinished, prState, mergedSHA sql.NullString
+	var testsPassed sql.NullBool
 	dest := append([]any{&c.ID, &c.WorkspaceID, &c.Title, &c.Summary, &kind, &verdict, &c.Confidence, &deadline,
-		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy, &c.Dependency, &findings,
-		&runID, &runState, &runStep, &runErr, &prURL, &prNumber, &tests, &runStarted, &runFinished, &prState}, extra...)
+		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy, &c.Dependency, &findings, &c.Target,
+		&runID, &runState, &runStep, &runErr, &prURL, &prNumber, &tests, &runStarted, &runFinished, &prState, &testsPassed, &mergedSHA}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Card{}, ErrNotFound
@@ -482,7 +484,11 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	if runID.Valid {
 		c.Work = &model.Work{ID: runID.Int64, State: runState.String, Step: runStep.String, Error: runErr.String,
 			PRURL: prURL.String, PRNumber: int(prNumber.Int64), PRState: prState.String, Tests: tests.String,
-			StartedAt: parseTime(runStarted.String), FinishedAt: parseNullTime(runFinished)}
+			StartedAt: parseTime(runStarted.String), FinishedAt: parseNullTime(runFinished), MergedSHA: mergedSHA.String}
+		if testsPassed.Valid {
+			ok := testsPassed.Bool
+			c.Work.TestsPassed = &ok
+		}
 	}
 	c.CreatedAt, c.UpdatedAt = parseTime(created), parseTime(updated)
 	return c, nil

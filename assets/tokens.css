@@ -84,6 +84,14 @@
   --bar-height: 4px;
   --menu-width: 192px;
   --tooltip-width: 240px;
+  --switch-width: 48px;         /* a square-cornered switch: track, knob and how far it travels */
+  --switch-height: 24px;
+  --switch-knob: 16px;
+  --switch-travel: 24px;
+  --sheet-width: 600px;         /* an update's details, beside the list */
+  --row-height: 48px;           /* the least height of a list row: room for a 24 px control */
+  --status-mark: 8px;           /* the square before a status word */
+  --name-width: 264px;          /* the first column of an update row */
 }
 
 @media (prefers-color-scheme: dark) {

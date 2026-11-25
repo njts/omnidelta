@@ -64,6 +64,7 @@ func (r *Reviews) Check(ctx context.Context) int {
 			if ok {
 				card, err = c, nil
 				moved++
+				r.Store.MoveSiblingsDone(ctx, c)
 			}
 		}
 		r.Log.Info("pull request "+state, "repo", pr.Owner+"/"+pr.Repo, "pr", pr.PRNumber, "card", pr.CardID)

@@ -1,0 +1,151 @@
+import type { App, Update } from "../api/api.gen";
+import type { Activity, Card, Deploy } from "../api/model.gen";
+import { dueText, percent } from "./format";
+
+/**
+ * What a status means, which decides its colour: attention (orange) for
+ * what asks for action, failure (red) for what went wrong, done (green)
+ * for what worked, working for what is under way, quiet (grey) for the
+ * rest. The word always says it too; colour is never the only signal.
+ */
+export type Tone = "attention" | "failure" | "done" | "working" | "quiet";
+
+/** The one thing a row offers. */
+export type RowAction = "update" | "review" | "retry" | "none";
+
+export interface RowState {
+  tone: Tone;
+  label: string;
+  action: RowAction;
+  step?: string; // what a running update is doing
+}
+
+const kindWords: Record<string, string> = {
+  api_change: "API change",
+  deprecation: "Deprecated",
+  end_of_life: "End of life",
+  security: "Security fix",
+  pricing: "Pricing change",
+  feature: "New feature",
+};
+
+/** What a row shows of an update: its status, in a word or two, and its action. */
+export function rowState(card: Card, now: Date = new Date()): RowState {
+  const w = card.work;
+  if (w?.state === "running") return { tone: "working", label: "Updating", action: "none", step: w.step };
+  if (w?.state === "failed") return { tone: "failure", label: "Update failed", action: "retry" };
+  if (w?.state === "done" && w.prUrl && w.prState !== "merged" && w.prState !== "closed") {
+    if (card.column === "needs_you") return { tone: "attention", label: "Needs your review", action: "review" };
+    return { tone: "quiet", label: "Pull request open", action: "review" };
+  }
+  if (w?.prState === "closed") return { tone: "quiet", label: "Pull request closed", action: "update" };
+  if (card.column === "needs_you") return { tone: "attention", label: "Not sure", action: "update" };
+  if (card.kind === "security" && card.findings?.length) {
+    const n = card.findings.filter((f) => f.reach === "reachable").length;
+    return n > 0
+      ? { tone: "attention", label: n === 1 ? "1 vulnerability in use" : `${n} vulnerabilities in use`, action: "update" }
+      : { tone: "quiet", label: "Vulnerable version", action: "update" };
+  }
+  if (card.verdict === "breaking") return { tone: "attention", label: "Breaking change", action: "update" };
+  if (card.verdict === "act_by_date") {
+    const due = card.deadline ? dueText(card.deadline, now) : "Act soon";
+    return { tone: "attention", label: due.charAt(0).toUpperCase() + due.slice(1), action: "update" };
+  }
+  return { tone: "quiet", label: kindWords[card.kind] ?? "Update", action: "update" };
+}
+
+/** The version change a row shows: "0.28.1 → 1.0.0", or the version in use alone. */
+export function changeText(u: Update): string {
+  const from = u.current?.replace(/^v/, "") ?? "";
+  const to = u.card.target?.replace(/^v/, "") ?? "";
+  if (from && to && from !== to) return `${from} → ${to}`;
+  if (to) return `→ ${to}`;
+  return from;
+}
+
+/** How sure a judgment is, as a word with its number: people cannot tell whether a bare 80% is high. */
+export function sureText(p: number): string {
+  const word = p >= 0.85 ? "Very likely" : p >= 0.67 ? "Likely" : "Not sure";
+  return `${word} (${percent(p)})`;
+}
+
+/** What an app's deploy line says. */
+export function deployState(d: Deploy | undefined): { tone: Tone; label: string } | undefined {
+  if (!d) return undefined;
+  switch (d.state) {
+    case "running":
+      return { tone: "working", label: d.step || "Deploying" };
+    case "failed":
+      return { tone: "failure", label: "Deploy failed" };
+  }
+  return { tone: "done", label: "Live" };
+}
+
+/** What an app's row says about it in a few words. */
+export function appLine(a: App): string {
+  const ws = a.workspace;
+  if (!ws?.watching) return "Not watched";
+  if (ws.mapState === "mapping" || ws.mapState === "none") return "Reading the repo";
+  if (ws.mapState === "failed") return "Could not read the repo";
+  if (!ws.confirmedAt) return "Reading the repo";
+  if (a.working) return "Updating";
+  if (a.updates === 0) return "Up to date";
+  const n = a.updates === 1 ? "1 update" : `${a.updates} updates`;
+  return a.needsYou > 0 ? `${n}, ${a.needsYou} for you to decide` : n;
+}
+
+const verbs: Record<Activity["kind"], { word: string; tone: Tone }> = {
+  found: { word: "Found", tone: "quiet" },
+  drafted: { word: "Opened a pull request for", tone: "quiet" },
+  merged: { word: "Merged", tone: "done" },
+  deployed: { word: "Deployed", tone: "done" },
+  failed: { word: "Could not update", tone: "failure" },
+};
+
+/** One activity entry as a past-tense sentence and a tone. */
+export function activityText(a: Activity): { text: string; tone: Tone } {
+  const v = verbs[a.kind];
+  if (a.kind === "failed" && a.subject.endsWith(" on Fly.io")) {
+    return { text: `Could not deploy ${a.subject}`, tone: v.tone };
+  }
+  return { text: `${v.word} ${a.subject}`, tone: v.tone };
+}
+
+/** "Today", "Yesterday", or the date, for grouping a timeline by day. */
+export function dayLabel(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  const day = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+  if (day(d) === day(now)) return "Today";
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (day(d) === day(y)) return "Yesterday";
+  return d.toLocaleDateString([], { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
+/** One upgrade of a dependency: every open change that arrives in the same version, the most urgent first. */
+export interface UpdateItem {
+  key: string;
+  lead: Update;
+  more: Update[];
+}
+
+/** Groups updates by dependency and version: one row per upgrade, in the order given. */
+export function groupUpdates(list: Update[]): UpdateItem[] {
+  const byKey = new Map<string, UpdateItem>();
+  for (const u of list) {
+    const target = u.card.target ?? "";
+    const key = target ? `${u.card.dependency ?? u.name}|${target}` : `card|${u.card.id}`;
+    const it = byKey.get(key);
+    if (it) it.more.push(u);
+    else byKey.set(key, { key, lead: u, more: [] });
+  }
+  return [...byKey.values()];
+}
+
+/** An upgrade's status: the first of its changes that is being worked on, or the most urgent. */
+export function itemState(it: UpdateItem, now: Date = new Date()): RowState & { card: Card } {
+  const all = [it.lead, ...it.more];
+  const working = all.find((u) => u.card.work && (u.card.work.state === "running" || u.card.work.prUrl));
+  const pick = working ?? it.lead;
+  return { ...rowState(pick.card, now), card: pick.card };
+}

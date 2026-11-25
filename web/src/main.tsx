@@ -11,6 +11,7 @@ import "./styles/board.css";
 import "./styles/components.css";
 import "./styles/stack.css";
 import "./styles/report.css";
+import "./styles/apps.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
