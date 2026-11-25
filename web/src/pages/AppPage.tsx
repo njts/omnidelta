@@ -130,7 +130,9 @@ export function AppPage({ tab }: { tab: AppTab }) {
           {tab === "updates" && (
             <>
               {!group && updates.data && <p className="empty">{ws.confirmedAt ? "Up to date: nothing waits." : "Omnidelta is reading this app. Its updates show here."}</p>}
-              {group && <UpdateGroup g={group} titled={false} busyCard={actions.busyCard} onOpen={actions.open} onAct={actions.run} />}
+              {group && (
+                <UpdateGroup g={group} titled={false} busyCard={actions.busyCard} openId={actions.openId} onOpen={actions.open} onAct={actions.run} />
+              )}
               {history.length > 0 && (
                 <section className="history" aria-labelledby="history-title">
                   <h2 id="history-title">History</h2>
@@ -163,6 +165,7 @@ export function AppPage({ tab }: { tab: AppTab }) {
         <UpdateSheet
           item={selected.item}
           ws={ws}
+          deploy={a?.deploy}
           verdicts={verdicts}
           busy={[selected.item.lead, ...selected.item.more].some((x) => x.card.id === actions.busyCard)}
           onClose={actions.close}

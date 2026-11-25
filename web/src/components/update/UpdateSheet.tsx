@@ -1,7 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import type { Workspace } from "../../api/model.gen";
+import { useEffect } from "react";
+import type { Deploy, Workspace } from "../../api/model.gen";
 import { location, sourceName } from "../../lib/format";
-import { changeText, itemState, sureText, type UpdateItem } from "../../lib/updates";
+import { changeText, itemState, runSteps, sureText, type UpdateItem } from "../../lib/updates";
 import { Path } from "../Path";
 import { Status } from "../Status";
 import { CodeLines, Findings, InlineCode, Probabilities } from "./Evidence";
@@ -25,6 +26,7 @@ const maxQuotes = 3;
 export function UpdateSheet({
   item,
   ws,
+  deploy,
   verdicts,
   busy,
   onClose,
@@ -32,6 +34,7 @@ export function UpdateSheet({
 }: {
   item: UpdateItem;
   ws: Workspace;
+  deploy?: Deploy | undefined;
   verdicts: Map<string, string>;
   busy: boolean;
   onClose: () => void;
@@ -47,11 +50,16 @@ export function UpdateSheet({
   const sure = c.confidence >= 0.67;
   const w = c.work;
   const canAct = !ws.reportOnly;
+  const steps = runSteps(c, ws.autoUpdate, ws.flyApp ? (deploy?.cardId === c.id ? deploy : undefined) : undefined);
+  // Beside the list, not over it: the page makes room while it is open.
+  useEffect(() => {
+    document.body.classList.add("sheet-open");
+    return () => document.body.classList.remove("sheet-open");
+  }, []);
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+    <Dialog.Root open modal={false} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="sheet-overlay" />
-        <Dialog.Content className="sheet" aria-describedby={undefined}>
+        <Dialog.Content className="sheet" aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()}>
           <header className="sheet-head">
             <p className="sheet-app">
               {ws.owner}/{ws.repo}
@@ -68,7 +76,7 @@ export function UpdateSheet({
             <p className="sheet-sure">
               {sure
                 ? `Jev judged that this ${verdict}: ${sureText(c.confidence).toLowerCase()}.`
-                : `Jev leans to this ${verdict}, but is not sure (${Math.round(c.confidence * 100)}%), so it waits for you.`}
+                : `Jev thinks this ${verdict}, but is not sure (${Math.round(c.confidence * 100)}%), so it ${w ? "waited" : "waits"} for you.`}
             </p>
             {canAct && (
               <div className="sheet-actions">
@@ -105,19 +113,28 @@ export function UpdateSheet({
           {w && (
             <section className="sheet-section" aria-labelledby="sheet-fix">
               <h3 id="sheet-fix">The fix</h3>
-              {w.state === "running" && <p className="looking">{w.step}</p>}
-              {w.state === "failed" && <p className="sheet-error">{w.error}</p>}
-              {w.state === "done" && (
-                <p>
-                  {w.prUrl && (
-                    <a href={w.prUrl} target="_blank" rel="noreferrer">
-                      Pull request #{w.prNumber}
-                    </a>
-                  )}{" "}
-                  {w.prState === "merged" ? "was merged." : w.prState === "closed" ? "was closed without merging." : "is open."} {w.step}{" "}
-                  {w.tests}
-                </p>
-              )}
+              <ol className="steps" aria-live="polite">
+                {steps.map((s) => (
+                  <li key={s.name} className={`step step-${s.state}`}>
+                    <span className="step-mark" aria-hidden="true" />
+                    <span className="step-name">
+                      {s.name}
+                      <span className="visually-hidden">: {s.state}</span>
+                    </span>
+                    {s.detail && (
+                      <span className="step-detail">
+                        {s.href ? (
+                          <a href={s.href} target="_blank" rel="noreferrer">
+                            {s.detail}
+                          </a>
+                        ) : (
+                          s.detail
+                        )}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
             </section>
           )}
 

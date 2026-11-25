@@ -2,7 +2,6 @@ import { Link } from "react-router";
 import type { Activity } from "../api/model.gen";
 import { useActivity } from "../api/queries";
 import { EmptyState, ErrorState } from "../components/States";
-import { Status } from "../components/Status";
 import { activityText, dayLabel } from "../lib/updates";
 import { RowsSkeleton } from "./UpdatesPage";
 
@@ -38,26 +37,33 @@ export function ActivityPage() {
       {days.map((d) => (
         <section key={d.label} className="act-day" aria-label={d.label}>
           <h2>{d.label}</h2>
-          <ol className="act-list">
+          <ol className="timeline">
             {d.items.map((a, i) => {
               const t = activityText(a);
               const [owner, repo] = a.app.split("/");
               return (
-                <li key={i} className="act">
-                  <time dateTime={a.at} title={new Date(a.at).toLocaleString()}>
+                <li key={i} className={`tl-item tl-${t.tone}`}>
+                  <time className="tl-time" dateTime={a.at} title={new Date(a.at).toLocaleString()}>
                     {time(a.at)}
                   </time>
-                  <Status tone={t.tone}>
-                    <Link to={`/apps/${owner}/${repo}`} className="act-app">
-                      {repo}
-                    </Link>{" "}
-                    {t.text}
-                  </Status>
-                  {a.detail && <span className="act-detail">{a.detail}</span>}
-                  {a.url && (
-                    <a href={a.url} target="_blank" rel="noreferrer" className="act-link">
+                  <span className="tl-badge" aria-hidden="true">
+                    <span className="status-mark" />
+                  </span>
+                  <span className="tl-body">
+                    <span className="tl-text">
+                      <Link to={`/apps/${owner}/${repo}`} className="act-app">
+                        {repo}
+                      </Link>{" "}
+                      {t.text}
+                    </span>
+                    {a.detail && <span className="tl-detail">{a.detail}</span>}
+                  </span>
+                  {a.url ? (
+                    <a href={a.url} target="_blank" rel="noreferrer" className="tl-link">
                       Open
                     </a>
+                  ) : (
+                    <span />
                   )}
                 </li>
               );

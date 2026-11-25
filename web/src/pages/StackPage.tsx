@@ -58,8 +58,7 @@ function coverageSentence(items: StackItem[]): string {
   if (c.missing) parts.push(`none found for ${c.missing}`);
   if (!parts.length) return "";
   const s = parts.join(", ");
-  const byJev = items.some((it) => it.sources?.some((src) => src.decidedBy.startsWith("jev")));
-  return ` ${s.charAt(0).toUpperCase()}${s.slice(1)}. The percentage beside a source is how sure ${byJev ? "Jev" : "the model"} is that it is official.`;
+  return ` ${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
 }
 
 function Lead({
@@ -85,8 +84,8 @@ function Lead({
     );
   }
   return (
-    <p className="lead">
-      Omnidelta watches {watched} {things} this code depends on, read from <Commit ws={ws} />
+    <p className="stack-facts">
+      {watched} {things} this code depends on, from <Commit ws={ws} />
       {ws.mappedAt ? ` on ${formatDate(ws.mappedAt)}` : ""}.
       {proposed > 0 && ` ${proposed} ${proposed === 1 ? "is" : "are"} new since you confirmed.`}
       {coverageSentence(items)}{" "}
@@ -155,7 +154,7 @@ export function StackPage({ workspaceId, embedded }: { workspaceId?: number; emb
       );
     } else {
       action = (
-        <button type="button" className="btn-quiet" onClick={readAgain} disabled={map.isPending}>
+        <button type="button" className="btn-link" onClick={readAgain} disabled={map.isPending}>
           Read the repo again
         </button>
       );

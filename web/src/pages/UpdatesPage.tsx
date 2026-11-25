@@ -9,11 +9,12 @@ import { UpdateRow } from "../components/update/UpdateRow";
 import { UpdateSheet } from "../components/update/UpdateSheet";
 import { groupUpdates, type UpdateItem } from "../lib/updates";
 
+// "{Noun} {past participle}": what the user's action did.
 const doneWords: Record<CardAction, string> = {
-  update: "Updating",
-  retry: "Trying again:",
-  skip: "Skipped",
-  restore: "Brought back",
+  update: "update started",
+  retry: "update started again",
+  skip: "update skipped",
+  restore: "update brought back",
 };
 
 /** Placeholder rows that take the room the list will take. */
@@ -37,12 +38,14 @@ export function UpdateGroup({
   g,
   titled,
   busyCard,
+  openId,
   onOpen,
   onAct,
 }: {
   g: AppUpdates;
   titled: boolean;
   busyCard: number | undefined;
+  openId?: number;
   onOpen: (u: Update) => void;
   onAct: (u: Update, action: CardAction) => void;
 }) {
@@ -72,6 +75,7 @@ export function UpdateGroup({
             item={it}
             ws={ws}
             busy={[it.lead, ...it.more].some((x) => x.card.id === busyCard)}
+            open={[it.lead, ...it.more].some((x) => x.card.id === openId)}
             onOpen={() => onOpen(it.lead)}
             onAct={(cardId, a) => onAct(byId.get(cardId) ?? it.lead, a)}
           />
@@ -107,7 +111,13 @@ export function useUpdateActions() {
     act.mutate(
       { cardId: u.card.id, action },
       {
-        onSuccess: () => setToast({ id: ++toastId.current, text: `${doneWords[action]} ${u.name}.`, tone: "info" }),
+        onSuccess: () =>
+          setToast({
+            id: ++toastId.current,
+            text: `${u.name} ${doneWords[action]}`,
+            tone: "info",
+            action: action === "skip" ? { label: "Undo", run: () => run(u, "restore") } : undefined,
+          }),
         onError: (err) => setToast({ id: ++toastId.current, text: `Could not change ${u.name}: ${err.message}`, tone: "error" }),
       },
     );
@@ -167,7 +177,7 @@ export function UpdatesPage() {
         </EmptyState>
       )}
       {data?.apps.map((g) => (
-        <UpdateGroup key={g.workspace.id} g={g} titled busyCard={busyCard} onOpen={open} onAct={run} />
+        <UpdateGroup key={g.workspace.id} g={g} titled busyCard={busyCard} openId={openId} onOpen={open} onAct={run} />
       ))}
       {data && total > 0 && data.upToDate.length > 0 && (
         <p className="u-uptodate">Up to date: {data.upToDate.map((n) => n.split("/")[1]).join(", ")}.</p>
@@ -176,6 +186,7 @@ export function UpdatesPage() {
         <UpdateSheet
           item={selected.item}
           ws={selected.g.workspace}
+          deploy={selected.g.deploy}
           verdicts={verdicts}
           busy={[selected.item.lead, ...selected.item.more].some((x) => x.card.id === busyCard)}
           onClose={close}

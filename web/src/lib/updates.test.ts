@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App, Update } from "../api/api.gen";
 import type { Card, Work } from "../api/model.gen";
-import { activityText, appLine, changeText, dayLabel, groupUpdates, itemState, rowState, sureText } from "./updates";
+import { activityText, appLine, changeText, dayLabel, groupUpdates, itemState, rowState, runSteps, sureText } from "./updates";
 
 const card = (over: Partial<Card> = {}): Card => ({
   id: 1, workspaceId: 1, title: "t", summary: "", kind: "api_change", verdict: "breaking", confidence: 0.8,
@@ -81,5 +81,30 @@ describe("groupUpdates", () => {
   it("shows the change that is being worked on", () => {
     const [it] = groupUpdates([u(1, "npm:x", "2.0"), u(2, "npm:x", "2.0", { work: { id: 1, state: "running", step: "Testing", startedAt: "" } })]);
     expect(itemState(it!)).toMatchObject({ label: "Updating", step: "Testing" });
+  });
+});
+
+describe("runSteps", () => {
+  const w = (over: Partial<Work>): Work => ({ id: 1, state: "running", step: "", startedAt: "", ...over });
+  const names = (c: Card, auto = false) => runSteps(c, auto).map((s) => `${s.state}`);
+  it("follows a run from drafting to the pull request", () => {
+    expect(names(card({ work: w({ step: "Claude is drafting the change" }) }))).toEqual(["running", "waiting", "waiting"]);
+    expect(names(card({ work: w({ step: "Running api after the change" }) }))).toEqual(["done", "running", "waiting"]);
+    expect(names(card({ work: w({ step: "Opening a draft pull request" }) }))).toEqual(["done", "done", "running"]);
+    expect(names(card({ work: w({ state: "failed", step: "Drafting the change", error: "boom" }) }))).toEqual(["failed", "waiting", "waiting"]);
+  });
+  it("adds the merge and the deploy for an app that updates itself", () => {
+    const merged = card({ work: w({ state: "done", step: "Merged after the tests passed.", prState: "merged", prNumber: 6 }) });
+    const deploy = { id: 1, workspaceId: 1, kind: "update" as const, state: "done" as const, step: "Live", flyApp: "shop", url: "https://shop.fly.dev", startedAt: "" };
+    expect(runSteps(merged, true, deploy).map((s) => s.state)).toEqual(["done", "done", "done", "done", "done"]);
+    const opened = runSteps(card({ work: w({ state: "done", prNumber: 5, prUrl: "https://github.com/o/r/pull/5" }) }), false)[2];
+    expect(opened).toMatchObject({ detail: "Pull request #5", href: "https://github.com/o/r/pull/5" });
+    const held = card({ work: w({ state: "done", step: "Not merged: the tests failed after the change.", prState: "open" }) });
+    expect(runSteps(held, true).map((s) => s.state)).toEqual(["done", "done", "done", "held"]);
+    expect(names(card({ work: w({ step: "Claude is drafting the change" }) }), true)).toEqual(["running", "waiting", "waiting", "waiting"]);
+  });
+  it("shows no merge for a draft opened before Auto-update was on", () => {
+    const draft = card({ work: w({ state: "done", step: "Opened by omnideltabot[bot].", prState: "open", prNumber: 5 }) });
+    expect(runSteps(draft, true).map((s) => s.name)).toEqual(["Draft the change", "Run the tests", "Open a pull request"]);
   });
 });

@@ -149,3 +149,66 @@ export function itemState(it: UpdateItem, now: Date = new Date()): RowState & { 
   const pick = working ?? it.lead;
   return { ...rowState(pick.card, now), card: pick.card };
 }
+
+export type StepState = "done" | "running" | "failed" | "held" | "waiting";
+
+export interface RunStep {
+  name: string;
+  state: StepState;
+  detail?: string;
+  href?: string; // where the detail links to, such as the pull request
+}
+
+/** Which stage a run's step text belongs to: drafting, testing or the pull request. */
+function stageOf(step: string): number {
+  const s = step.toLowerCase();
+  if (s.includes("pull request")) return 2;
+  if (s.includes("test worker") || s.includes("before the change") || s.includes("after the change") || s.includes("tests")) return 1;
+  return 0;
+}
+
+/**
+ * What an update has done and is doing, as steps: draft, test, pull
+ * request, and for an app that updates itself, merge and deploy.
+ */
+export function runSteps(card: Card, auto: boolean, deploy?: Deploy): RunStep[] {
+  const w = card.work;
+  if (!w) return [];
+  // A run that finished as a draft for review, such as one from before
+  // Auto-update was on, has nothing to merge.
+  const merged = w.prState === "merged" || w.step.startsWith("Merged");
+  const merges = auto && (w.state !== "done" || merged || w.step.startsWith("Not merged"));
+  const steps: RunStep[] = [
+    { name: "Draft the change", state: "waiting" },
+    { name: "Run the tests", state: "waiting" },
+    { name: "Open a pull request", state: "waiting" },
+  ];
+  if (merges) steps.push({ name: "Merge when the tests pass", state: "waiting" });
+  if (merges && deploy !== undefined) steps.push({ name: "Deploy to Fly.io", state: "waiting" });
+  const at = stageOf(w.step);
+  const upTo = (n: number) => steps.slice(0, n).forEach((s) => (s.state = "done"));
+  if (w.state === "running") {
+    upTo(at);
+    steps[at] = { ...steps[at]!, state: "running", detail: w.step };
+    return steps;
+  }
+  if (w.state === "failed") {
+    upTo(at);
+    steps[at] = { ...steps[at]!, state: "failed", detail: w.error };
+    return steps;
+  }
+  upTo(3);
+  steps[1] = { ...steps[1]!, detail: w.tests || undefined };
+  steps[2] = { ...steps[2]!, detail: w.prNumber ? `Pull request #${w.prNumber}` : undefined, href: w.prUrl || undefined };
+  if (!merges) return steps;
+  if (merged) {
+    steps[3] = { ...steps[3]!, state: "done" };
+    if (steps[4] && deploy) {
+      const s: StepState = deploy.state === "running" ? "running" : deploy.state === "failed" ? "failed" : "done";
+      steps[4] = { ...steps[4], state: s, detail: deploy.state === "failed" ? deploy.error : deploy.state === "running" ? deploy.step : deploy.url };
+    }
+  } else {
+    steps[3] = { ...steps[3]!, state: "held", detail: w.step };
+  }
+  return steps;
+}

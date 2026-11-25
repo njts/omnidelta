@@ -84,14 +84,20 @@
   --bar-height: 4px;
   --menu-width: 192px;
   --tooltip-width: 240px;
-  --switch-width: 48px;         /* a square-cornered switch: track, knob and how far it travels */
+  --switch-width: 48px;         /* a square-cornered switch: its knob covers half the track, inset by a hairline */
   --switch-height: 24px;
-  --switch-knob: 16px;
-  --switch-travel: 24px;
-  --sheet-width: 600px;         /* an update's details, beside the list */
-  --row-height: 48px;           /* the least height of a list row: room for a 24 px control */
+  --switch-knob-width: 22px;
+  --switch-knob-height: 20px;
+  --switch-travel: 22px;
+  --sheet-width: 512px;         /* an update's details, beside the list */
+  --row-height: 56px;           /* the least height of a list row: two lines and a 32 px control */
+  --control-height: 40px;       /* buttons and inputs */
+  --control-height-small: 32px; /* buttons in rows, filters */
   --status-mark: 8px;           /* the square before a status word */
   --name-width: 264px;          /* the first column of an update row */
+  --timeline-badge: 24px;       /* a square on the activity line */
+  --code-gutter: 48px;          /* line numbers beside cited code */
+  --toast-width: 320px;
 }
 
 @media (prefers-color-scheme: dark) {

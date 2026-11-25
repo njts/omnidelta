@@ -40,21 +40,26 @@ const reachLabels: Record<Finding["reach"], string> = {
 
 const severityLabels: Record<string, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 
-/** Lines of code, each linked to the repo at that line. */
+/** Lines of code as blocks: the file, linked to the repo at that line, then the line itself, numbered. */
 export function CodeLines({ ws, lines }: { ws: Workspace; lines: Evidence[] }) {
   return (
-    <div className="evidence detail-evidence">
+    <div className="code-list">
       {lines.map((e) => (
-        <p key={`${e.file ?? ""}:${e.line ?? 0}`}>
-          <a className="loc" href={blobURL(ws, e.file ?? "", e.line)} target="_blank" rel="noreferrer">
-            <Path text={location(e)} />
-          </a>
+        <figure key={`${e.file ?? ""}:${e.line ?? 0}`} className="code-block">
+          <figcaption className="code-head">
+            <a href={blobURL(ws, e.file ?? "", e.line)} target="_blank" rel="noreferrer" title="Open on GitHub">
+              <Path text={location(e)} />
+            </a>
+          </figcaption>
           {e.snippet && (
-            <code>
-              <Highlight text={e.snippet} match={e.highlight} />
-            </code>
+            <div className="code-line">
+              <span className="code-gutter">{e.line ?? ""}</span>
+              <code className="code-text">
+                <Highlight text={e.snippet} match={e.highlight} />
+              </code>
+            </div>
           )}
-        </p>
+        </figure>
       ))}
     </div>
   );

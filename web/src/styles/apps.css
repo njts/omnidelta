@@ -5,15 +5,25 @@
 
 /* Small buttons and link buttons */
 
+.btn,
+.btn-quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding-block: 0;
+}
+
 .btn-small {
-  padding: calc(var(--space-1) / 2) var(--space-1);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+  min-height: var(--control-height-small);
+  padding-inline: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 a.btn,
 a.btn-quiet {
-  display: inline-block;
+  display: inline-flex;
   text-decoration: none;
 }
 
@@ -64,23 +74,24 @@ a.btn-quiet {
   display: inline-block;
   width: var(--switch-width);
   height: var(--switch-height);
-  border: var(--line-hairline) solid var(--color-ink);
+  border: var(--line-hairline) solid var(--color-grey-1);
   border-radius: var(--radius);
   background: var(--color-paper);
-  transition: background-color 120ms ease-out;
+  transition: background-color 80ms ease-out, border-color 80ms ease-out;
 }
 
 .switch-knob {
   position: absolute;
-  top: calc((var(--switch-height) - var(--switch-knob)) / 2 - var(--line-hairline));
-  left: calc((var(--switch-height) - var(--switch-knob)) / 2 - var(--line-hairline));
-  width: var(--switch-knob);
-  height: var(--switch-knob);
-  background: var(--color-ink);
-  transition: transform 120ms ease-out;
+  top: var(--line-hairline);
+  left: var(--line-hairline);
+  width: var(--switch-knob-width);
+  height: var(--switch-knob-height);
+  background: var(--color-grey-1);
+  transition: transform 80ms ease-out, background-color 80ms ease-out;
 }
 
 .switch[data-on="true"] .switch-track {
+  border-color: var(--color-ink);
   background: var(--color-ink);
 }
 
@@ -98,11 +109,15 @@ a.btn-quiet {
 }
 
 .switch:hover .switch-track {
-  background: var(--color-grey-2);
+  border-color: var(--color-ink);
 }
 
-.switch[data-on="true"]:hover .switch-track {
+.switch:hover .switch-knob {
   background: var(--color-ink);
+}
+
+.switch[data-on="true"]:hover .switch-knob {
+  background: var(--color-paper);
 }
 
 .switch[aria-disabled="true"] {
@@ -206,6 +221,11 @@ a.btn-quiet {
 }
 
 .u-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-paper);
+  padding-top: var(--space-1);
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -534,7 +554,8 @@ a.btn-quiet {
 
 .search input {
   width: min(100%, var(--input-width));
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--control-height-small);
+  padding: 0 var(--space-2);
   border: var(--line-hairline) solid var(--color-ink);
   border-radius: var(--radius);
   background: var(--color-paper);
@@ -542,12 +563,18 @@ a.btn-quiet {
   line-height: var(--leading-sm);
 }
 
+/* The browser's own clear button is blue and unstyled; Escape clears the field. */
+.search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
 .segmented {
   display: inline-flex;
 }
 
 .segmented button {
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--control-height-small);
+  padding: 0 var(--space-2);
   border: var(--line-hairline) solid var(--color-ink);
   background: var(--color-paper);
   font-size: var(--text-sm);
@@ -560,8 +587,8 @@ a.btn-quiet {
 }
 
 .segmented button[aria-pressed="true"] {
-  background: var(--color-ink);
-  color: var(--color-paper);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
   font-weight: var(--weight-bold);
 }
 
@@ -895,4 +922,272 @@ a.btn-quiet {
     grid-template-columns: minmax(0, 1fr);
     justify-items: start;
   }
+}
+
+.stack-facts {
+  max-width: var(--measure);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.u-row.is-open {
+  background: color-mix(in srgb, var(--color-accent) 35%, var(--color-paper));
+}
+
+/* The sheet sits beside the list, not over it: on wide screens the page
+   makes room, the list stays usable, and another row opens in its place. */
+@media (min-width: 75rem) {
+  body.sheet-open #main {
+    padding-right: calc(var(--sheet-width) + var(--space-4));
+  }
+}
+
+/* Run steps: what an update has done and is doing */
+
+.steps {
+  display: grid;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: var(--status-mark) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.step-mark {
+  width: var(--status-mark);
+  height: var(--status-mark);
+  border: var(--line-hairline) solid var(--color-grey-1);
+}
+
+.step-done .step-mark {
+  border-color: var(--color-status-worth);
+  background: var(--color-status-worth);
+}
+
+.step-running .step-mark {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.step-failed .step-mark {
+  border-color: var(--color-status-breaking);
+  background: var(--color-status-breaking);
+}
+
+.step-held .step-mark {
+  border-color: var(--color-status-dated);
+  background: var(--color-status-dated);
+}
+
+.step-name {
+  font-weight: var(--weight-bold);
+}
+
+.step-waiting .step-name {
+  color: var(--color-grey-1);
+  font-weight: var(--weight-regular);
+}
+
+.step-detail {
+  grid-column: 2;
+  color: var(--color-grey-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-running .step-mark {
+    animation: none;
+  }
+}
+
+/* Cited code: a file header, the line number, the line on the yellow ground */
+
+.code-block {
+  margin: 0;
+  border: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.sheet .quote {
+  margin: 0;
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height-small);
+  padding: 0 var(--space-1);
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.code-head a {
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.code-line {
+  display: grid;
+  grid-template-columns: var(--code-gutter) minmax(0, 1fr);
+  background: color-mix(in srgb, var(--color-accent) 25%, var(--color-paper));
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-sm);
+}
+
+.code-gutter {
+  padding-right: var(--space-1);
+  border-right: var(--line-hairline) solid var(--color-grey-2);
+  color: var(--color-grey-1);
+  text-align: right;
+  user-select: none;
+}
+
+.code-text {
+  padding: 0 var(--space-1);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.code-list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* Activity as a timeline: a hairline down the day, a square for each
+   thing done; routine entries take a small square, the ones that matter
+   a full one. */
+
+.timeline {
+  list-style: none;
+}
+
+.tl-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--space-8) var(--timeline-badge) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.tl-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--space-8) + var(--space-2) + var(--timeline-badge) / 2);
+  border-left: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.tl-time {
+  padding-top: calc((var(--timeline-badge) - var(--leading-xs)) / 2);
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.tl-badge {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--timeline-badge);
+  height: var(--timeline-badge);
+  border: var(--line-hairline) solid currentColor;
+  background: var(--color-paper);
+}
+
+.tl-badge .status-mark {
+  background: currentColor;
+}
+
+.tl-quiet .tl-badge {
+  border-color: transparent;
+  color: var(--color-grey-1);
+}
+
+.tl-done .tl-badge {
+  color: var(--color-status-worth);
+  background: var(--color-status-worth);
+}
+
+.tl-failure .tl-badge {
+  color: var(--color-status-breaking);
+  background: var(--color-status-breaking);
+}
+
+.tl-done .tl-badge .status-mark,
+.tl-failure .tl-badge .status-mark {
+  background: var(--color-paper);
+}
+
+.tl-body {
+  display: grid;
+  padding-top: calc((var(--timeline-badge) - var(--leading-sm)) / 2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.tl-quiet .tl-body {
+  color: var(--color-grey-1);
+}
+
+.tl-failure .tl-text {
+  color: var(--color-status-breaking);
+}
+
+.tl-detail {
+  color: var(--color-grey-1);
+}
+
+.tl-link {
+  padding-top: calc((var(--timeline-badge) - var(--leading-sm)) / 2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+/* Toast: paper and a hairline, bottom right; only for what you did */
+
+.toast-region {
+  right: var(--space-4);
+  left: auto;
+  max-width: min(calc(100% - 2 * var(--space-4)), var(--toast-width));
+}
+
+.toast {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: var(--toast-width);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: var(--line-hairline) solid var(--color-ink);
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.toast-error {
+  border-left: var(--bar-height) solid var(--color-status-breaking);
+}
+
+.toast-action {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: var(--weight-bold);
+  text-decoration: underline;
+  cursor: pointer;
 }
