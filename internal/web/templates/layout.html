@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{template "title" .}} · Omnidelta</title>
+<link rel="icon" href="/assets/favicon-light.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="/assets/fonts/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/tokens.css">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header class="masthead">
-  <a class="brand" href="/">OΔ <span>Omnidelta</span></a>
+  <a class="brand" href="/">{{mark}}<span>Omnidelta</span></a>
   <nav aria-label="Main">
     <a href="/" {{if eq .Nav "repos"}}aria-current="page"{{end}}>Repos</a>
     <a href="/all" {{if eq .Nav "all"}}aria-current="page"{{end}}>All repos</a>

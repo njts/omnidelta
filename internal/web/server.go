@@ -10,7 +10,9 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +28,7 @@ var files embed.FS
 
 var funcs = template.FuncMap{
 	"pct": func(f float64) string { return fmt.Sprintf("%.0f%%", f*100) },
+	"hl":  highlight,
 	"date": func(v any) string {
 		switch t := v.(type) {
 		case time.Time:
@@ -54,8 +57,18 @@ type Server struct {
 // New builds the handler.
 func New(st *store.Store, log *slog.Logger) (*Server, error) {
 	s := &Server{store: st, log: log, pages: map[string]*template.Template{}}
+	raw, err := fs.ReadFile(assets.FS, "mark-mono.svg")
+	if err != nil {
+		return nil, fmt.Errorf("read mark: %w", err)
+	}
+	mark := inlineMark(string(raw))
+	// Go's built-in MIME table lacks .woff2; fonts must not be served as octet-stream with nosniff on.
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
+		return nil, err
+	}
 	for _, page := range []string{"repos", "board", "all", "error"} {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(files, "templates/layout.html", "templates/"+page+".html")
+		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"mark": func() template.HTML { return mark }}).
+			ParseFS(files, "templates/layout.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", page, err)
 		}
@@ -242,6 +255,32 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, data any
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	buf.WriteTo(w)
+}
+
+var (
+	svgAttr  = regexp.MustCompile(`\s(width|height|role|aria-label)="[^"]*"`)
+	svgTitle = regexp.MustCompile(`<title>[^<]*</title>`)
+)
+
+// inlineMark turns the single-colour mark file into an inline, decorative
+// SVG that takes the text colour and is sized by CSS.
+func inlineMark(svg string) template.HTML {
+	svg = svgTitle.ReplaceAllString(svgAttr.ReplaceAllString(svg, ""), "")
+	svg = strings.Replace(svg, "<svg ", `<svg class="mark" aria-hidden="true" focusable="false" `, 1)
+	return template.HTML(strings.TrimSpace(svg))
+}
+
+// highlight escapes s and wraps the first occurrence of match in <mark>.
+func highlight(s, match string) template.HTML {
+	i := -1
+	if match != "" {
+		i = strings.Index(s, match)
+	}
+	if i < 0 {
+		return template.HTML(template.HTMLEscapeString(s))
+	}
+	return template.HTML(template.HTMLEscapeString(s[:i]) + "<mark>" + template.HTMLEscapeString(match) + "</mark>" +
+		template.HTMLEscapeString(s[i+len(match):]))
 }
 
 func pathID(r *http.Request) (int64, bool) {

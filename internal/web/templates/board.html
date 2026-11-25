@@ -1,7 +1,9 @@
 {{define "title"}}{{.Workspace.FullName}}{{end}}
 {{define "content"}}
-<h1>{{.Workspace.FullName}}</h1>
-<p class="meta"><a href="{{.Workspace.URL}}">{{.Workspace.URL}}</a></p>
+<div>
+  <h1>{{.Workspace.FullName}}</h1>
+  <p class="meta"><a href="{{.Workspace.URL}}">{{.Workspace.URL}}</a></p>
+</div>
 <p class="status" role="status" data-status></p>
 <div class="board" data-board>
 {{range .Columns}}
@@ -16,8 +18,8 @@
           <span class="num">{{pct .Confidence}}</span>
         </p>
         <h3 class="card-title">{{.Title}}</h3>
-        {{with .Deadline}}<p class="deadline">By {{date .}}</p>{{end}}
-        {{range .Evidence}}{{with .Location}}<p class="evidence"><code>{{.}}</code></p>{{end}}{{end}}
+        {{with .Deadline}}<p class="card-line">By {{date .}}</p>{{end}}
+        {{range .Evidence}}{{$ev := .}}{{if .File}}<p class="evidence"><span class="loc">{{.Location}}</span>{{with .Snippet}}<code>{{hl . $ev.Highlight}}</code>{{end}}</p>{{end}}{{end}}
         <form class="move" method="post" action="/cards/{{.ID}}/move">
           <label class="visually-hidden" for="move-{{.ID}}">Move to</label>
           <select id="move-{{.ID}}" name="column">

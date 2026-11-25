@@ -130,11 +130,12 @@ func (s Severity) Valid() bool {
 
 // Evidence ties a card to the code and to the source that justify it.
 type Evidence struct {
-	File    string `json:"file,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Snippet string `json:"snippet,omitempty"`
-	Quote   string `json:"quote,omitempty"` // verbatim text from the source
-	URL     string `json:"url,omitempty"`   // the source the quote comes from
+	File      string `json:"file,omitempty"`
+	Line      int    `json:"line,omitempty"`
+	Snippet   string `json:"snippet,omitempty"`
+	Quote     string `json:"quote,omitempty"`     // verbatim text from the source
+	URL       string `json:"url,omitempty"`       // the source the quote comes from
+	Highlight string `json:"highlight,omitempty"` // the part of Snippet to mark, such as the matched symbol
 }
 
 // Location is "file:line", "file", or "" when the evidence has no file.

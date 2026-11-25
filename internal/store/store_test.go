@@ -194,8 +194,8 @@ func TestAttentionCards(t *testing.T) {
 	add(a.ID, "breaking api", model.KindAPIChange, model.VerdictBreaking, nil, "")
 	add(b.ID, "dated deprecation", model.KindDeprecation, model.VerdictActByDate, date("2026-12-15"), "")
 	add(b.ID, "security", model.KindSecurity, model.VerdictWorthImplementing, nil, "")
-	add(a.ID, "feature", model.KindFeature, model.VerdictWorthImplementing, nil, "")             // not attention
-	add(a.ID, "ignored security", model.KindSecurity, model.VerdictIgnore, nil, "")             // ignored
+	add(a.ID, "feature", model.KindFeature, model.VerdictWorthImplementing, nil, "")              // not attention
+	add(a.ID, "ignored security", model.KindSecurity, model.VerdictIgnore, nil, "")               // ignored
 	add(a.ID, "done breaking", model.KindAPIChange, model.VerdictBreaking, nil, model.ColumnDone) // closed
 	add(a.ID, "dated soonest", model.KindEndOfLife, model.VerdictActByDate, date("2026-12-01"), "")
 
