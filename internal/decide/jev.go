@@ -83,6 +83,22 @@ func (j *Jev) ask(ctx context.Context, req jevRequest) (jevResponse, error) {
 // jevBackoff is the base wait between retries.
 var jevBackoff = 500 * time.Millisecond
 
+// Verdict asks Jev's choice question. The card's confidence is the top
+// probability, which is what the threshold is set on.
+func (j *Jev) Verdict(ctx context.Context, c Case) (Choice, error) {
+	resp, err := j.ask(ctx, jevRequest{State: c, Questions: map[string]jevQuestion{
+		"verdict": {Type: "choice", Instructions: verdictInstructions, Criteria: verdictCriteria},
+	}})
+	if err != nil {
+		return Choice{}, err
+	}
+	a, ok := resp.Answers["verdict"]
+	if !ok || a.Choice == "" {
+		return Choice{}, fmt.Errorf("jev: no verdict")
+	}
+	return Choice{Answer: a.Choice, P: a.Probabilities[a.Choice], Probabilities: a.Probabilities, Model: resp.Model}, nil
+}
+
 func (j *Jev) OfficialSources(ctx context.Context, dep Dependency, cands []Candidate) (map[string]Answer, error) {
 	cands = candidateIDs(cands)
 	state := struct {

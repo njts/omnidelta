@@ -52,9 +52,16 @@ func TestTigris(t *testing.T) {
 		defer mu.Unlock()
 		switch r.Method {
 		case http.MethodPut:
+			if _, exists := objects[key]; exists && !strings.Contains(key, "/") {
+				http.Error(w, "<Error><Code>BucketAlreadyExists</Code></Error>", http.StatusConflict)
+				return
+			}
 			b, _ := io.ReadAll(r.Body)
 			objects[key] = string(b)
 		case http.MethodGet:
+			if r.URL.Query().Has("max-keys") {
+				return // listing the bucket: 200
+			}
 			v, ok := objects[key]
 			if !ok {
 				http.NotFound(w, r)
@@ -67,6 +74,9 @@ func TestTigris(t *testing.T) {
 	tg := &Tigris{GW: &gateway.Client{HTTP: srv.Client(), ListURL: srv.URL + "/list"}, Bucket: "omnidelta-test"}
 	if err := tg.EnsureBucket(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if err := tg.EnsureBucket(context.Background()); err != nil {
+		t.Errorf("a bucket created before was refused: %v", err)
 	}
 	testStore(t, tg)
 	if _, ok := objects["omnidelta-test/snapshots/a/1.txt"]; !ok {

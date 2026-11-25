@@ -143,4 +143,25 @@ CREATE TABLE changes (
 
 CREATE INDEX changes_by_entry ON changes (entry_id);
 `,
+
+	// 5: what each change means for each workspace. Every change is judged
+	// once per workspace; those that touch the code become cards.
+	`
+UPDATE changes SET symbols = '[]' WHERE symbols = 'null';
+
+ALTER TABLE cards ADD COLUMN change_id INTEGER REFERENCES changes (id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX cards_by_change ON cards (workspace_id, change_id) WHERE change_id IS NOT NULL;
+
+CREATE TABLE judgments (
+	workspace_id  INTEGER NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+	change_id     INTEGER NOT NULL REFERENCES changes (id) ON DELETE CASCADE,
+	matched       INTEGER NOT NULL,
+	verdict       TEXT NOT NULL DEFAULT '',
+	confidence    REAL,
+	probabilities TEXT NOT NULL DEFAULT '{}',
+	decided_by    TEXT NOT NULL DEFAULT '',
+	judged_at     TEXT NOT NULL,
+	PRIMARY KEY (workspace_id, change_id)
+);
+`,
 }

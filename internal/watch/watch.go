@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/njts/omnidelta/internal/decide"
 	"github.com/njts/omnidelta/internal/diff"
 	"github.com/njts/omnidelta/internal/extract"
 	"github.com/njts/omnidelta/internal/fetch"
@@ -31,11 +32,20 @@ type Watcher struct {
 	Objects objstore.Store
 	Log     *slog.Logger
 	Every   time.Duration // how often a source is read; 20 hours when zero
+
+	// Judging changes: the decider, its thresholds, where a workspace's
+	// code is on disk, and who hears of new cards. Without a decider no
+	// cards are made.
+	Decider    decide.Decider
+	Thresholds decide.Thresholds
+	RepoDir    func(ws model.Workspace) string
+	OnCard     func(model.Card)
 }
 
 // Report counts what one check did.
 type Report struct {
 	Sources, Fetched, Failed, NewEntries, Read, Skipped, Changes, Dropped int
+	Judged, Matched, Cards                                                int
 }
 
 // dep is a dependency the workspace watches.
@@ -92,6 +102,7 @@ func (w *Watcher) Check(ctx context.Context, workspaceID int64) (Report, error) 
 	})
 
 	if w.Reader == nil {
+		w.judge(ctx, workspaceID, sources, &rep)
 		return rep, nil
 	}
 	byURL := map[string]*source{}
@@ -134,7 +145,17 @@ func (w *Watcher) Check(ctx context.Context, workspaceID int64) (Report, error) 
 		rep.Dropped += res.Dropped
 		mu.Unlock()
 	})
+	w.judge(ctx, workspaceID, sources, &rep)
 	return rep, nil
+}
+
+func (w *Watcher) judge(ctx context.Context, workspaceID int64, sources []*source, rep *Report) {
+	ws, err := w.Store.Workspace(ctx, workspaceID)
+	if err != nil {
+		w.Log.Error("triage: read workspace", "err", err)
+		return
+	}
+	w.triage(ctx, ws, sources, rep)
 }
 
 // dedupe keeps one entry per dependency and version: a release and the
@@ -213,8 +234,18 @@ func (w *Watcher) sources(ctx context.Context, workspaceID int64) ([]*source, er
 	}
 	byURL := map[string]*source{}
 	for _, k := range keys {
+		versioned := false
+		for _, src := range found[k].Sources {
+			versioned = versioned || src.Status == model.SourceStatusOfficial && (src.Kind == "releases" || src.Kind == "changelog")
+		}
 		for _, src := range found[k].Sources {
 			if src.Status != model.SourceStatusOfficial {
+				continue
+			}
+			// A library's docs page of changes renders the changelog it
+			// already has as releases or a file: reading both doubles every
+			// change.
+			if versioned && src.Kind == "page" && deps[k].item.Kind == model.ItemKindLibrary {
 				continue
 			}
 			s, ok := byURL[src.URL]

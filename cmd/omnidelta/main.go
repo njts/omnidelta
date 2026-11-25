@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
@@ -138,9 +139,24 @@ func serve(args []string) error {
 	if exa != nil {
 		reading.Pages = exa
 	}
-	watcher := &watch.Watcher{Store: st, Fetch: reading, Objects: objects, Log: log}
+	decider := chooseDecider(conns, gw, *claudeToken, log)
+	watcher := &watch.Watcher{Store: st, Fetch: reading, Objects: objects, Log: log, Decider: decider,
+		RepoDir: func(ws model.Workspace) string {
+			if *repos != "" {
+				return filepath.Join(*repos, ws.Repo)
+			}
+			if ws.CommitSHA == "" {
+				return ""
+			}
+			return filepath.Join(*dataDir, "repos", strings.ToLower(ws.Owner), strings.ToLower(ws.Repo), ws.CommitSHA)
+		},
+		OnCard: func(c model.Card) {
+			hub.Publish(api.Event{Type: api.EventTypeCardCreated, WorkspaceID: c.WorkspaceID, Card: &c})
+		},
+	}
 	if hasToken(*claudeToken) {
-		watcher.Reader = &extract.Reader{Runner: claude.Runner{TokenFile: *claudeToken, Model: readerModel}}
+		// Long release notes take a while to read; six minutes covers the largest.
+		watcher.Reader = &extract.Reader{Runner: claude.Runner{TokenFile: *claudeToken, Model: readerModel, Timeout: 6 * time.Minute}}
 	} else {
 		log.Warn("no Claude token: sources are fetched but not read")
 	}
@@ -151,7 +167,7 @@ func serve(args []string) error {
 
 	var sources api.SourceFinder
 	var finding *discover.Runner
-	if decider := chooseDecider(conns, gw, *claudeToken, log); decider != nil {
+	if decider != nil {
 		var repoAPI discover.RepoAPI
 		if ghClient != nil {
 			repoAPI = ghClient
@@ -198,8 +214,8 @@ func serve(args []string) error {
 	}}
 	defer cancelBase()
 
-	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Log: log,
-		Version: version, App: ui.Built()})
+	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
+		Log: log, Version: version, App: ui.Built()})
 	if err != nil {
 		return err
 	}

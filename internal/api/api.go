@@ -39,6 +39,12 @@ type Ticker interface {
 	Now(ctx context.Context) bool
 }
 
+// Checker reads a workspace's sources and judges its changes in the
+// background.
+type Checker interface {
+	Start(workspaceID int64) bool
+}
+
 // Config is what the API needs. Mapper and Sources may be nil, and then
 // repos are not mapped or their sources not looked for.
 type Config struct {
@@ -46,7 +52,8 @@ type Config struct {
 	Hub     *Hub
 	Mapper  Mapper
 	Sources SourceFinder
-	Ticker  Ticker // nil: POST /api/tick answers 503
+	Ticker  Ticker  // nil: POST /api/tick answers 503
+	Checker Checker // nil: changes are not judged again on request
 	Log     *slog.Logger
 	Version string
 }
@@ -58,6 +65,7 @@ type Server struct {
 	mapper  Mapper
 	sources SourceFinder
 	ticker  Ticker
+	checker Checker
 	log     *slog.Logger
 	version string
 	mux     *http.ServeMux
@@ -65,7 +73,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -79,6 +87,7 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("PATCH /api/items/{id}", s.setItemState)
 	s.mux.HandleFunc("POST /api/workspaces/{id}/sources/refresh", s.refreshSources)
 	s.mux.HandleFunc("GET /api/workspaces/{id}/changes", s.changes)
+	s.mux.HandleFunc("POST /api/workspaces/{id}/changes/judge", s.judgeAgain)
 	s.mux.HandleFunc("POST /api/tick", s.tick)
 	s.mux.HandleFunc("POST /api/cards/{id}/move", s.moveCard)
 	s.mux.HandleFunc("GET /api/attention", s.attention)
@@ -248,6 +257,26 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 		out = append(out, ch)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// judgeAgain drops the cards made from changes that nobody has moved, and
+// judges the workspace's changes again.
+func (s *Server) judgeAgain(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	if s.checker == nil {
+		writeError(w, http.StatusServiceUnavailable, "judging changes is not available on this server")
+		return
+	}
+	if _, err := s.store.ForgetJudgments(r.Context(), ws.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.checker.Start(ws.ID)
+	s.hub.Publish(Event{Type: EventTypeCardUpdated, WorkspaceID: ws.ID})
+	writeJSON(w, http.StatusAccepted, ws)
 }
 
 // tick starts whatever work is due. The outside waker calls it every hour,

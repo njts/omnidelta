@@ -82,6 +82,7 @@ func (r *Runner) check(id int64) {
 	}
 	r.log.Info("checked sources", "workspace", id, "sources", rep.Sources, "fetched", rep.Fetched, "failed", rep.Failed,
 		"new_entries", rep.NewEntries, "read", rep.Read, "skipped", rep.Skipped, "changes", rep.Changes, "dropped", rep.Dropped,
+		"judged", rep.Judged, "matched", rep.Matched, "cards", rep.Cards,
 		"took", time.Since(start).Round(time.Millisecond))
 	r.notify(id, rep)
 }

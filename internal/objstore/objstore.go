@@ -102,8 +102,19 @@ func (t *Tigris) EnsureBucket(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusConflict && bytes.Contains(body, []byte("BucketAlreadyOwnedByYou")) {
+	if resp.StatusCode/100 == 2 {
 		return nil
+	}
+	if resp.StatusCode == http.StatusConflict {
+		// The bucket exists. It is ours if we can read from it.
+		check, err := t.GW.Do(ctx, tigrisProvider, http.MethodGet, "/"+t.Bucket+"?max-keys=1", nil, "")
+		if err != nil {
+			return err
+		}
+		check.Body.Close()
+		if check.StatusCode/100 == 2 {
+			return nil
+		}
 	}
 	return &gateway.StatusError{Provider: tigrisProvider, Path: "/" + t.Bucket, Status: resp.StatusCode, Body: strings.TrimSpace(string(body))}
 }

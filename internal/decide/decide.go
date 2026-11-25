@@ -9,6 +9,7 @@ package decide
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/njts/omnidelta/internal/model"
 )
@@ -44,17 +45,71 @@ type Decider interface {
 	// OfficialSources returns, by candidate ID, the probability that each
 	// candidate is an official source of changes for dep.
 	OfficialSources(ctx context.Context, dep Dependency, cands []Candidate) (map[string]Answer, error)
+	// Verdict judges what an upstream change means for the code shown.
+	Verdict(ctx context.Context, c Case) (Choice, error)
 }
+
+// Case is an upstream change with the code it may touch.
+type Case struct {
+	Today      string     `json:"today"` // YYYY-MM-DD
+	Change     CaseChange `json:"change"`
+	Dependency Dependency `json:"dependency"`
+	InUse      []CodeLine `json:"version_in_use,omitempty"` // where the repo pins the dependency
+	Code       []CodeLine `json:"code_evidence,omitempty"`  // lines that use what changed
+	Search     string     `json:"search,omitempty"`         // what was searched for, and how much was found
+}
+
+// CaseChange is the change itself, as its source announced it.
+type CaseChange struct {
+	Kind     string   `json:"kind"`
+	Title    string   `json:"title"`
+	Summary  string   `json:"summary,omitempty"`
+	Quote    string   `json:"quote"` // verbatim from the source
+	Source   string   `json:"source"`
+	Deadline string   `json:"deadline,omitempty"`
+	Versions string   `json:"versions,omitempty"`
+	Symbols  []string `json:"symbols,omitempty"`
+}
+
+// CodeLine is one line of the repo.
+type CodeLine struct {
+	Location string `json:"location"` // file:line
+	Code     string `json:"code"`
+}
+
+// Choice is a judged choice among options.
+type Choice struct {
+	Answer        string             // the most probable option
+	P             float64            // its probability: below the threshold, a person decides
+	Probabilities map[string]float64 // every option's probability
+	Model         string
+}
+
+// Verdict options and what each means.
+var verdictCriteria = map[string]string{
+	"breaking":           "The repository's code fails now, or will fail once this change applies to the version it uses.",
+	"act_by_date":        "The code works today but must change before a stated date, or a stated date has already passed.",
+	"worth_implementing": "Nothing breaks and no date applies, but acting removes a real risk or gives the code something it would use.",
+	"ignore":             "The change does not affect the code shown.",
+}
+
+const verdictInstructions = "How should the team that owns this repository treat this upstream change? " +
+	"Judge only from the change and the code evidence given."
+
+// VerdictNeedsYou reports whether a choice is too unsure to act on alone.
+func (t Thresholds) VerdictNeedsYou(c Choice) bool { return c.P < t.Verdict }
 
 // Thresholds turn probabilities into decisions. They are starting values,
 // to be tuned on our own data: Jev's confidence is not calibrated.
 type Thresholds struct {
 	OfficialYes float64 // at or above: the source is watched
 	OfficialNo  float64 // at or below: the source is rejected
+	Verdict     float64 // below: the card waits in Needs you
 }
 
-// DefaultThresholds follow Jev's documentation for yes-or-no questions.
-var DefaultThresholds = Thresholds{OfficialYes: 0.7, OfficialNo: 0.3}
+// DefaultThresholds follow Jev's documentation: 0.7 and 0.3 for yes-or-no
+// questions, and about 0.67 for routing a choice to a person.
+var DefaultThresholds = Thresholds{OfficialYes: 0.7, OfficialNo: 0.3, Verdict: 0.67}
 
 // Official classifies a probability that a source is official.
 func (t Thresholds) Official(p float64) model.SourceStatus {
@@ -87,17 +142,38 @@ func candidateIDs(cands []Candidate) []Candidate {
 	return out
 }
 
-// Fake answers from a table, for tests. Unknown URLs get P.
+// Fake answers from a table, for tests. Unknown URLs get P; verdicts are
+// Choice, or ignore at 0.9.
 type Fake struct {
-	ByURL map[string]float64
-	P     float64
-	Err   error
-	Calls int
+	ByURL  map[string]float64
+	P      float64
+	Choice *Choice
+	Err    error
+	Calls  int
+	Cases  []Case
+
+	mu sync.Mutex
+}
+
+func (f *Fake) Verdict(_ context.Context, c Case) (Choice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Calls++
+	f.Cases = append(f.Cases, c)
+	if f.Err != nil {
+		return Choice{}, f.Err
+	}
+	if f.Choice != nil {
+		return *f.Choice, nil
+	}
+	return Choice{Answer: "ignore", P: 0.9, Probabilities: map[string]float64{"ignore": 0.9}, Model: "fake"}, nil
 }
 
 func (f *Fake) Name() string { return "fake" }
 
 func (f *Fake) OfficialSources(_ context.Context, _ Dependency, cands []Candidate) (map[string]Answer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.Calls++
 	if f.Err != nil {
 		return nil, f.Err

@@ -202,6 +202,9 @@ func (s *Store) SaveRead(ctx context.Context, entryID int64, changes []Change, r
 		if !c.Kind.Valid() {
 			return fmt.Errorf("save read: unknown kind %q", c.Kind)
 		}
+		if c.Symbols == nil {
+			c.Symbols = []string{}
+		}
 		symbols, err := json.Marshal(c.Symbols)
 		if err != nil {
 			return err
@@ -278,4 +281,135 @@ ORDER BY e.published_at DESC, c.id`, args...)
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// Judgment is what a change means for one workspace.
+type Judgment struct {
+	WorkspaceID   int64
+	ChangeID      int64
+	Matched       bool // the change touches the code
+	Verdict       model.Verdict
+	Confidence    float64
+	Probabilities map[string]float64
+	DecidedBy     string
+}
+
+// Unjudged lists the changes from the given sources that the workspace has
+// no judgment for yet.
+func (s *Store) Unjudged(ctx context.Context, workspaceID int64, urls []string) ([]Change, error) {
+	all, err := s.Changes(ctx, urls)
+	if err != nil {
+		return nil, err
+	}
+	judged := map[int64]bool{}
+	rows, err := s.db.QueryContext(ctx, `SELECT change_id FROM judgments WHERE workspace_id = ?`, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list judgments: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		judged[id] = true
+	}
+	var out []Change
+	for _, c := range all {
+		if !judged[c.ID] {
+			out = append(out, c)
+		}
+	}
+	return out, rows.Err()
+}
+
+// SaveJudgment records what a change means for a workspace and, when card
+// is not nil, adds the card for it, both at once.
+func (s *Store) SaveJudgment(ctx context.Context, j Judgment, card *model.Card) (model.Card, error) {
+	if card != nil {
+		if err := validateCard(*card); err != nil {
+			return model.Card{}, err
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.Card{}, fmt.Errorf("save judgment: %w", err)
+	}
+	defer tx.Rollback()
+	probs, err := json.Marshal(j.Probabilities)
+	if err != nil {
+		return model.Card{}, err
+	}
+	var confidence any
+	if j.Verdict != "" {
+		confidence = j.Confidence
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO judgments (workspace_id, change_id, matched, verdict, confidence, probabilities, decided_by, judged_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (workspace_id, change_id) DO NOTHING`,
+		j.WorkspaceID, j.ChangeID, j.Matched, string(j.Verdict), confidence, string(probs), j.DecidedBy, now()); err != nil {
+		return model.Card{}, fmt.Errorf("save judgment: %w", err)
+	}
+	var id int64
+	if card != nil {
+		c := *card
+		if c.Column == "" {
+			c.Column = model.ColumnNew
+		}
+		ev, err := encodeEvidence(c.Evidence)
+		if err != nil {
+			return model.Card{}, err
+		}
+		var deadline, severity any
+		if c.Deadline != nil {
+			deadline = c.Deadline.UTC().Format(dateLayout)
+		}
+		if c.Severity != "" {
+			severity = string(c.Severity)
+		}
+		ts := now()
+		res, err := tx.ExecContext(ctx, `
+INSERT INTO cards (workspace_id, title, summary, kind, verdict, confidence, deadline, severity, column_name, evidence,
+                   source_url, change_id, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (workspace_id, change_id) WHERE change_id IS NOT NULL DO NOTHING`,
+			c.WorkspaceID, c.Title, c.Summary, string(c.Kind), string(c.Verdict), c.Confidence, deadline, severity,
+			string(c.Column), ev, c.SourceURL, j.ChangeID, ts, ts)
+		if err != nil {
+			return model.Card{}, fmt.Errorf("add card: %w", err)
+		}
+		id, _ = res.LastInsertId()
+	}
+	if err := tx.Commit(); err != nil {
+		return model.Card{}, fmt.Errorf("save judgment: %w", err)
+	}
+	if id == 0 {
+		return model.Card{}, nil
+	}
+	return s.Card(ctx, id)
+}
+
+// ForgetJudgments drops a workspace's judgments and the cards made from
+// them that nobody has moved, so its changes are judged again, for example
+// after the thresholds change. Cards a person moved stay as they are.
+func (s *Store) ForgetJudgments(ctx context.Context, workspaceID int64) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("forget judgments: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `
+DELETE FROM cards WHERE workspace_id = ? AND change_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM card_moves m WHERE m.card_id = cards.id)`, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("forget cards: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM judgments WHERE workspace_id = ?
+  AND change_id NOT IN (SELECT change_id FROM cards WHERE workspace_id = ? AND change_id IS NOT NULL)`, workspaceID, workspaceID); err != nil {
+		return 0, fmt.Errorf("forget judgments: %w", err)
+	}
+	return int(n), tx.Commit()
 }
