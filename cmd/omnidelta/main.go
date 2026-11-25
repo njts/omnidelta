@@ -250,6 +250,9 @@ func serve(args []string) error {
 			hub.Publish(api.Event{Type: api.EventTypeCardUpdated, WorkspaceID: c.WorkspaceID, Card: &c})
 		}}
 		go func() {
+			// Pull requests are followed only on repos known to be the
+			// user's, so ownership is settled first.
+			checkOwnership(base, st, ghClient, hub, log)
 			reviews.Check(base)
 			t := time.NewTicker(30 * time.Second)
 			defer t.Stop()
@@ -317,7 +320,6 @@ func serve(args []string) error {
 	var owners api.Owners // without the GitHub connector, every new repo is report-only
 	if ghClient != nil {
 		owners = ghClient
-		go checkOwnership(base, st, ghClient, hub, log)
 	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
 		Fixes: fixes, Setup: appSetup, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners})
