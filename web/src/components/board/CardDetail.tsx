@@ -287,7 +287,9 @@ export function CardDetail({
               <h3 id="detail-source">What the source says</h3>
               {quotes.map((e, i) => (
                 <blockquote key={i} className="quote">
-                  <p>{e.quote}</p>
+                  <p>
+                    <InlineCode text={e.quote ?? ""} />
+                  </p>
                   {e.url && (
                     <cite>
                       <a href={e.url} target="_blank" rel="noreferrer">
