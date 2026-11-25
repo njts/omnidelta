@@ -92,6 +92,23 @@
   width: 10%;
 }
 
+/* With the Sources column, the others give up some room. */
+.has-sources .c-name {
+  width: 20%;
+}
+
+.has-sources .c-version {
+  width: 13%;
+}
+
+.has-sources .c-sources {
+  width: 23%;
+}
+
+.has-sources .c-action {
+  width: 8%;
+}
+
 .stack-table th,
 .stack-table td {
   padding: var(--space-2) var(--space-2) var(--space-2) 0;
@@ -158,6 +175,50 @@
 .stack-table .item-action {
   padding-right: 0;
   text-align: right;
+}
+
+.sources {
+  display: grid;
+  list-style: none;
+}
+
+.sources li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-1);
+}
+
+.sources a {
+  text-decoration: none;
+}
+
+.sources a:hover {
+  text-decoration: underline;
+}
+
+.src-p {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.looking {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.src-eol {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.src-eol a {
+  text-decoration: none;
+}
+
+.src-eol a:hover {
+  text-decoration: underline;
 }
 
 .muted {
@@ -290,8 +351,13 @@ select:disabled {
   }
 
   .stack-table .item-version,
-  .stack-table .item-evidence {
+  .stack-table .item-evidence,
+  .stack-table .item-sources {
     grid-column: 1 / -1;
+  }
+
+  .stack-table .item-sources {
+    margin-top: var(--space-1);
   }
 
   .stack-table .no-version {

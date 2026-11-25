@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/njts/omnidelta/internal/model"
+	"github.com/njts/omnidelta/internal/store"
 )
 
 func TestCreatingAWorkspaceStartsMapping(t *testing.T) {
@@ -105,5 +106,71 @@ func TestMetaListsItemKinds(t *testing.T) {
 	m := decode[Meta](t, call(t, srv, http.MethodGet, "/api/meta", ""))
 	if len(m.ItemKinds) != 6 || m.ItemKinds[0].Key != "runtime" || m.ItemKinds[4].Label != "Container images" || m.ItemKinds[4].One != "Container image" {
 		t.Errorf("item kinds = %+v", m.ItemKinds)
+	}
+}
+
+func TestStackShowsSourcesOfConfirmedItems(t *testing.T) {
+	srv, st, _ := newAPI(t)
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "njts", "omnidelta-demo")
+	st.SaveMappedStack(ctx, ws.ID, "abc", []model.StackItem{
+		{Kind: model.ItemKindRuntime, Ecosystem: "runtime", Name: "python", Version: "3.8", Direct: true},
+		{Kind: model.ItemKindLibrary, Ecosystem: "npm", Name: "lodash", Version: "4.17.20", Direct: true},
+		{Kind: model.ItemKindLibrary, Ecosystem: "npm", Name: "follow-redirects", Version: "1.16.3"},
+	})
+	st.SaveDiscovery(ctx, "runtime:python", store.Discovery{Coverage: model.CoverageWatched, Sources: []model.Source{
+		{URL: "https://endoflife.date/python", Kind: "eol", Status: model.SourceStatusOfficial, Probability: 0.97},
+		{URL: "https://forum.example/python", Kind: "page", Status: model.SourceStatusRejected, Probability: 0.05},
+	}})
+
+	// Before confirming, no item shows coverage.
+	for _, it := range decode[Stack](t, call(t, srv, http.MethodGet, "/api/workspaces/1/stack", "")).Items {
+		if it.Coverage != "" {
+			t.Errorf("%s has coverage %q before the stack was confirmed", it.Name, it.Coverage)
+		}
+	}
+
+	got := decode[Stack](t, call(t, srv, http.MethodPost, "/api/workspaces/1/stack/confirm", ""))
+	if fs := srv.sources.(*fakeSources); len(fs.started) != 1 || fs.started[0] != ws.ID {
+		t.Errorf("sources started for %v", fs.started)
+	}
+	by := map[string]model.StackItem{}
+	for _, it := range got.Items {
+		by[it.Name] = it
+	}
+	if py := by["python"]; py.Coverage != model.CoverageWatched || len(py.Sources) != 1 || py.Sources[0].URL != "https://endoflife.date/python" {
+		t.Errorf("python = %+v", py)
+	}
+	if by["lodash"].Coverage != model.CoverageLooking {
+		t.Errorf("lodash coverage = %q, want looking", by["lodash"].Coverage)
+	}
+	if by["follow-redirects"].Coverage != "" {
+		t.Errorf("an indirect package has coverage %q", by["follow-redirects"].Coverage)
+	}
+}
+
+func TestRefreshSources(t *testing.T) {
+	srv, st, _ := newAPI(t)
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "njts", "omnidelta-demo")
+	st.SaveMappedStack(ctx, ws.ID, "abc", []model.StackItem{
+		{Kind: model.ItemKindImage, Ecosystem: "docker", Name: "python", Version: "3.8-slim", Direct: true},
+	})
+	st.ConfirmStack(ctx, ws.ID)
+	st.SaveDiscovery(ctx, "docker:python", store.Discovery{Coverage: model.CoverageNotFound})
+
+	got := decode[Stack](t, call(t, srv, http.MethodGet, "/api/workspaces/1/stack", ""))
+	if it := got.Items[0]; it.Coverage != model.CoverageNotFound || it.EOLURL != "https://endoflife.date/python" {
+		t.Fatalf("before refreshing: %+v", it)
+	}
+	if rec := call(t, srv, http.MethodPost, "/api/workspaces/1/sources/refresh", ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("refresh: %d", rec.Code)
+	}
+	if fs := srv.sources.(*fakeSources); len(fs.started) != 1 {
+		t.Errorf("sources started %v", fs.started)
+	}
+	got = decode[Stack](t, call(t, srv, http.MethodGet, "/api/workspaces/1/stack", ""))
+	if got.Items[0].Coverage != model.CoverageLooking {
+		t.Errorf("after refreshing: coverage %q, want looking", got.Items[0].Coverage)
 	}
 }

@@ -55,4 +55,5 @@ export const client = {
     request<model.StackItem>(`/api/workspaces/${workspaceId}/stack/items`, post(body)),
   setItemState: (itemId: number, body: api.ItemStateRequest) => request<model.StackItem>(`/api/items/${itemId}`, patch(body)),
   confirmStack: (workspaceId: number) => request<api.Stack>(`/api/workspaces/${workspaceId}/stack/confirm`, post()),
+  refreshSources: (workspaceId: number) => request<model.Workspace>(`/api/workspaces/${workspaceId}/sources/refresh`, post()),
 };

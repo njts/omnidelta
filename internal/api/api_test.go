@@ -26,7 +26,16 @@ func newAPI(t *testing.T) (*Server, *store.Store, *Hub) {
 	}
 	t.Cleanup(func() { st.Close() })
 	hub := NewHub()
-	return New(st, hub, &fakeMapper{}, slog.New(slog.NewTextHandler(io.Discard, nil)), "test"), st, hub
+	return New(Config{Store: st, Hub: hub, Mapper: &fakeMapper{}, Sources: &fakeSources{},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Version: "test"}), st, hub
+}
+
+// fakeSources records which workspaces had their sources looked for.
+type fakeSources struct{ started []int64 }
+
+func (f *fakeSources) Start(id int64) bool {
+	f.started = append(f.started, id)
+	return true
 }
 
 // fakeMapper records which workspaces were sent for mapping.

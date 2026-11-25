@@ -105,6 +105,12 @@ type StackItem struct {
 	State       ItemState  `json:"state"`
 	Added       bool       `json:"added"` // added by hand on the confirm screen
 	Evidence    []Evidence `json:"evidence"`
+
+	// Set when the stack is read back, from the dependency's discovery.
+	Coverage     Coverage `json:"coverage,omitempty"`
+	CoverageNote string   `json:"coverageNote,omitempty"` // why no source was found
+	Sources      []Source `json:"sources,omitempty"`      // official and unsure sources
+	EOLURL       string   `json:"eolUrl,omitempty"`       // where its end-of-life dates are read, for runtimes and images
 }
 
 // Key identifies an item within a workspace.
@@ -121,3 +127,37 @@ const (
 	MapStateMapped  MapState = "mapped"
 	MapStateFailed  MapState = "failed"
 )
+
+// DepKey identifies the dependency an item is, whatever its version. Its
+// sources are shared by every repo that depends on it.
+func (i StackItem) DepKey() string { return i.Ecosystem + ":" + i.Name }
+
+// Coverage says whether official sources were found for an item.
+type Coverage string
+
+const (
+	CoverageLooking  Coverage = "looking"   // confirmed, sources not looked for yet
+	CoverageWatched  Coverage = "watched"   // at least one official source
+	CoverageUnsure   Coverage = "unsure"    // only sources whose officialness is unclear
+	CoverageNotFound Coverage = "not_found" // no official source found
+)
+
+// SourceStatus is what the decider made of a candidate source.
+type SourceStatus string
+
+const (
+	SourceStatusOfficial SourceStatus = "official"
+	SourceStatusUnsure   SourceStatus = "unsure"
+	SourceStatusRejected SourceStatus = "rejected"
+)
+
+// Source is a page judged as a possible official source of changes.
+type Source struct {
+	URL         string       `json:"url"`
+	Kind        string       `json:"kind"` // releases, changelog, eol or page
+	Title       string       `json:"title"`
+	FoundBy     string       `json:"foundBy"` // how it was found, such as "PyPI project URL Changelog"
+	Status      SourceStatus `json:"status"`
+	Probability float64      `json:"probability"` // the decider's probability that it is official
+	DecidedBy   string       `json:"decidedBy"`   // what judged it, such as jev-1.14.0
+}

@@ -127,3 +127,12 @@ export function useConfirmStack(workspaceId: number) {
     },
   });
 }
+
+/** Forgets the sources found for a workspace's items and looks for them again. */
+export function useRefreshSources(workspaceId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.refreshSources(workspaceId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.stack(workspaceId) }),
+  });
+}

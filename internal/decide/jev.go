@@ -1,0 +1,110 @@
+package decide
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/njts/omnidelta/internal/gateway"
+)
+
+// Jev asks TypeSafe AI's Jev through the TypeSafeAI connector. Jev returns
+// probabilities, not text, so every explanation Omnidelta shows is the
+// evidence it assembled, never generated prose.
+type Jev struct {
+	GW    *gateway.Client
+	Model string // "jev-latest" when empty; the answer names the resolved version
+}
+
+const jevProvider = "typesafe"
+
+func (j *Jev) Name() string { return "jev" }
+
+type jevQuestion struct {
+	Type         string `json:"type"`
+	Instructions string `json:"instructions"`
+	Criteria     any    `json:"criteria,omitempty"`
+}
+
+type jevRequest struct {
+	Model     string                 `json:"model"`
+	State     any                    `json:"state"`
+	Questions map[string]jevQuestion `json:"questions"`
+}
+
+type jevAnswer struct {
+	Type          string             `json:"type"`
+	Noul          *float64           `json:"noul"`
+	Choice        string             `json:"choice"`
+	Confidence    float64            `json:"confidence"`
+	Probabilities map[string]float64 `json:"probabilities"`
+}
+
+type jevResponse struct {
+	Model   string               `json:"model"`
+	Answers map[string]jevAnswer `json:"answers"`
+}
+
+// ask sends one request, retrying rate limits (429) and overload (529) with
+// exponential backoff.
+func (j *Jev) ask(ctx context.Context, req jevRequest) (jevResponse, error) {
+	if req.Model == "" {
+		req.Model = j.Model
+	}
+	if req.Model == "" {
+		req.Model = "jev-latest"
+	}
+	var resp jevResponse
+	var err error
+	for attempt := range 4 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return resp, err
+			case <-time.After(time.Duration(1<<attempt) * jevBackoff):
+			}
+		}
+		actx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		err = j.GW.JSON(actx, jevProvider, http.MethodPost, "/v1/systemone", req, &resp)
+		cancel()
+		var se *gateway.StatusError
+		if err == nil || !errors.As(err, &se) || (se.Status != http.StatusTooManyRequests && se.Status != 529 && se.Status < 500) {
+			break
+		}
+	}
+	if err != nil {
+		return resp, fmt.Errorf("jev: %w", err)
+	}
+	return resp, nil
+}
+
+// jevBackoff is the base wait between retries.
+var jevBackoff = 500 * time.Millisecond
+
+func (j *Jev) OfficialSources(ctx context.Context, dep Dependency, cands []Candidate) (map[string]Answer, error) {
+	cands = candidateIDs(cands)
+	state := struct {
+		Dependency Dependency           `json:"dependency"`
+		Candidates map[string]Candidate `json:"candidates"`
+	}{Dependency: dep, Candidates: map[string]Candidate{}}
+	questions := map[string]jevQuestion{}
+	for _, c := range cands {
+		state.Candidates[c.ID] = c
+		questions[c.ID] = jevQuestion{Type: "noul", Instructions: officialQuestion(c.ID)}
+	}
+	resp, err := j.ask(ctx, jevRequest{State: state, Questions: questions})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Answer{}
+	for _, c := range cands {
+		a, ok := resp.Answers[c.ID]
+		if !ok || a.Noul == nil {
+			return nil, fmt.Errorf("jev: no answer for %s (%s)", c.ID, c.URL)
+		}
+		out[c.ID] = Answer{P: *a.Noul, Model: resp.Model}
+	}
+	return out, nil
+}

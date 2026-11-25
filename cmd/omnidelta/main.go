@@ -19,6 +19,8 @@ import (
 
 	"github.com/njts/omnidelta/internal/api"
 	"github.com/njts/omnidelta/internal/claude"
+	"github.com/njts/omnidelta/internal/decide"
+	"github.com/njts/omnidelta/internal/discover"
 	"github.com/njts/omnidelta/internal/doctor"
 	"github.com/njts/omnidelta/internal/gateway"
 	"github.com/njts/omnidelta/internal/github"
@@ -76,6 +78,7 @@ func serve(args []string) error {
 	addr := fs.String("addr", ":8080", "listen address")
 	dataDir := fs.String("data", "data", "directory for the SQLite database and repo snapshots")
 	repos := fs.String("repos", "", "development only: read owner/repo from this folder's repo subfolder instead of GitHub")
+	claudeToken := fs.String("claude-token", "/home/sprite/omnidelta/secrets/claude_token", "file holding the Claude subscription token")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -98,9 +101,44 @@ func serve(args []string) error {
 	}
 	runner := stack.New(base, st, fetcher, log, func(ws model.Workspace) { hub.Publish(api.WorkspaceUpdated(ws)) })
 	defer runner.Wait() // after cancelBase below, before the store closes
+
+	// Connectors only exist inside a Sprite; elsewhere everything that needs
+	// one falls back or is skipped.
+	gw := gateway.New()
+	lookup, cancelLookup := context.WithTimeout(base, 15*time.Second)
+	conns, err := gw.Connections(lookup)
+	cancelLookup()
+	if err != nil {
+		log.Warn("no connectors: GitHub, Jev and search are not available", "err", err)
+		conns = map[string]gateway.Connection{}
+	}
+	var sources api.SourceFinder
+	if decider := chooseDecider(conns, gw, *claudeToken, log); decider != nil {
+		var repoAPI discover.RepoAPI
+		if _, ok := conns["github"]; ok {
+			repoAPI = github.NewClient()
+		}
+		var search discover.Searcher
+		if _, ok := conns["exa"]; ok {
+			search = &discover.Exa{GW: gw}
+		}
+		finder := discover.NewFinder(repoAPI, search, decider)
+		found := discover.NewRunner(base, st, finder, log, func(id int64) {
+			hub.Publish(api.Event{Type: api.EventTypeStackUpdated, WorkspaceID: id})
+		})
+		defer found.Wait()
+		sources = found
+		if all, err := st.WorkspaceSummaries(base); err == nil {
+			for _, ws := range all {
+				if ws.ConfirmedAt != nil {
+					found.Start(ws.ID)
+				}
+			}
+		}
+	}
 	defer cancelBase()
 
-	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Log: log, Version: version, App: ui.Built()})
+	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Log: log, Version: version, App: ui.Built()})
 	if err != nil {
 		return err
 	}
@@ -126,6 +164,22 @@ func serve(args []string) error {
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	return nil
+}
+
+// chooseDecider picks Jev when its connector reaches this Sprite, and the
+// LLM decider with the Claude token otherwise. With neither, sources are not
+// looked for.
+func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, tokenFile string, log *slog.Logger) decide.Decider {
+	if _, ok := conns["typesafe"]; ok {
+		log.Info("decisions by Jev")
+		return &decide.Jev{GW: gw}
+	}
+	if fi, err := os.Stat(tokenFile); err == nil && fi.Mode().IsRegular() {
+		log.Info("decisions by the LLM fallback", "model", readerModel)
+		return &decide.LLM{Runner: claude.Runner{TokenFile: tokenFile, Model: readerModel}}
+	}
+	log.Warn("no decider: connect TypeSafeAI or provide a Claude token; sources are not looked for")
 	return nil
 }
 

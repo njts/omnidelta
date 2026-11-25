@@ -126,6 +126,13 @@ export interface StackItem {
   state: ItemState;
   added: boolean; // added by hand on the confirm screen
   evidence: Evidence[];
+  /**
+   * Set when the stack is read back, from the dependency's discovery.
+   */
+  coverage?: Coverage;
+  coverageNote?: string; // why no source was found
+  sources?: Source[]; // official and unsure sources
+  eolUrl?: string; // where its end-of-life dates are read, for runtimes and images
 }
 /**
  * MapState is how far mapping a workspace's repo has got.
@@ -135,3 +142,30 @@ export const MapStateMapping = "mapping"; // fetching and reading the repo
 export const MapStateMapped = "mapped";
 export const MapStateFailed = "failed";
 export type MapState = typeof MapStateNone | typeof MapStateMapping | typeof MapStateMapped | typeof MapStateFailed;
+/**
+ * Coverage says whether official sources were found for an item.
+ */
+export const CoverageLooking = "looking"; // confirmed, sources not looked for yet
+export const CoverageWatched = "watched"; // at least one official source
+export const CoverageUnsure = "unsure"; // only sources whose officialness is unclear
+export const CoverageNotFound = "not_found"; // no official source found
+export type Coverage = typeof CoverageLooking | typeof CoverageWatched | typeof CoverageUnsure | typeof CoverageNotFound;
+/**
+ * SourceStatus is what the decider made of a candidate source.
+ */
+export const SourceStatusOfficial = "official";
+export const SourceStatusUnsure = "unsure";
+export const SourceStatusRejected = "rejected";
+export type SourceStatus = typeof SourceStatusOfficial | typeof SourceStatusUnsure | typeof SourceStatusRejected;
+/**
+ * Source is a page judged as a possible official source of changes.
+ */
+export interface Source {
+  url: string;
+  kind: string; // releases, changelog, eol or page
+  title: string;
+  foundBy: string; // how it was found, such as "PyPI project URL Changelog"
+  status: SourceStatus;
+  probability: number /* float64 */; // the decider's probability that it is official
+  decidedBy: string; // what judged it, such as jev-1.14.0
+}

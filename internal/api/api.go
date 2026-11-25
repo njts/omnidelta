@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/njts/omnidelta/internal/discover"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/store"
@@ -25,20 +26,37 @@ type Mapper interface {
 	Start(ws model.Workspace) bool
 }
 
+// SourceFinder looks for the sources of a workspace's confirmed items in
+// the background.
+type SourceFinder interface {
+	Start(workspaceID int64) bool
+}
+
+// Config is what the API needs. Mapper and Sources may be nil, and then
+// repos are not mapped or their sources not looked for.
+type Config struct {
+	Store   *store.Store
+	Hub     *Hub
+	Mapper  Mapper
+	Sources SourceFinder
+	Log     *slog.Logger
+	Version string
+}
+
 // Server is the /api handler.
 type Server struct {
 	store   *store.Store
 	hub     *Hub
 	mapper  Mapper
+	sources SourceFinder
 	log     *slog.Logger
 	version string
 	mux     *http.ServeMux
 }
 
-// New builds the API handler. mapper may be nil, and then repos are not
-// mapped.
-func New(st *store.Store, hub *Hub, mapper Mapper, log *slog.Logger, version string) *Server {
-	s := &Server{store: st, hub: hub, mapper: mapper, log: log, version: version, mux: http.NewServeMux()}
+// New builds the API handler.
+func New(c Config) *Server {
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -50,6 +68,7 @@ func New(st *store.Store, hub *Hub, mapper Mapper, log *slog.Logger, version str
 	s.mux.HandleFunc("POST /api/workspaces/{id}/stack/items", s.addItem)
 	s.mux.HandleFunc("POST /api/workspaces/{id}/stack/confirm", s.confirmStack)
 	s.mux.HandleFunc("PATCH /api/items/{id}", s.setItemState)
+	s.mux.HandleFunc("POST /api/workspaces/{id}/sources/refresh", s.refreshSources)
 	s.mux.HandleFunc("POST /api/cards/{id}/move", s.moveCard)
 	s.mux.HandleFunc("GET /api/attention", s.attention)
 	s.mux.HandleFunc("GET /api/events", s.events)
@@ -124,12 +143,90 @@ func (s *Server) stack(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := s.store.StackItems(r.Context(), ws.ID)
+	items, err := s.stackItems(r, ws.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, Stack{Workspace: ws, Items: items})
+}
+
+// stackItems reads a workspace's items with their sources: confirmed items
+// the repo names get their dependency's coverage, or "looking" until it is
+// known. Rejected sources are left out.
+func (s *Server) stackItems(r *http.Request, workspaceID int64) ([]model.StackItem, error) {
+	items, err := s.store.StackItems(r.Context(), workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, it := range items {
+		if it.State == model.ItemStateConfirmed && it.Direct {
+			keys = append(keys, it.DepKey())
+		}
+	}
+	found, err := s.store.Discoveries(r.Context(), keys)
+	if err != nil {
+		return nil, err
+	}
+	for i, it := range items {
+		if product := discover.EOLProduct(it); product != "" {
+			items[i].EOLURL = "https://endoflife.date/" + product
+		}
+		if it.State != model.ItemStateConfirmed || !it.Direct {
+			continue
+		}
+		d, ok := found[it.DepKey()]
+		if !ok {
+			items[i].Coverage = model.CoverageLooking
+			continue
+		}
+		items[i].Coverage, items[i].CoverageNote = d.Coverage, d.Note
+		for _, src := range d.Sources {
+			if src.Status != model.SourceStatusRejected {
+				items[i].Sources = append(items[i].Sources, src)
+			}
+		}
+	}
+	return items, nil
+}
+
+// refreshSources forgets the sources of a workspace's confirmed items and
+// looks for them again.
+func (s *Server) refreshSources(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	if s.sources == nil {
+		writeError(w, http.StatusServiceUnavailable, "looking for sources is not available on this server")
+		return
+	}
+	items, err := s.store.StackItems(r.Context(), ws.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var keys []string
+	for _, it := range items {
+		if it.State == model.ItemStateConfirmed && it.Direct {
+			keys = append(keys, it.DepKey())
+		}
+	}
+	if err := s.store.ForgetDiscoveries(r.Context(), keys); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.findSources(ws.ID)
+	s.hub.Publish(Event{Type: EventTypeStackUpdated, WorkspaceID: ws.ID})
+	writeJSON(w, http.StatusAccepted, ws)
+}
+
+// findSources starts looking for the sources of a workspace's confirmed items.
+func (s *Server) findSources(workspaceID int64) {
+	if s.sources != nil {
+		s.sources.Start(workspaceID)
+	}
 }
 
 func (s *Server) mapStack(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +274,9 @@ func (s *Server) addItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(Event{Type: EventTypeStackUpdated, WorkspaceID: ws.ID, Item: &added})
+	if ws.ConfirmedAt != nil {
+		s.findSources(ws.ID)
+	}
 	writeJSON(w, http.StatusCreated, added)
 }
 
@@ -204,6 +304,9 @@ func (s *Server) setItemState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(Event{Type: EventTypeStackUpdated, WorkspaceID: it.WorkspaceID, Item: &it})
+	if it.State == model.ItemStateConfirmed {
+		s.findSources(it.WorkspaceID)
+	}
 	writeJSON(w, http.StatusOK, it)
 }
 
@@ -221,7 +324,8 @@ func (s *Server) confirmStack(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	items, err := s.store.StackItems(r.Context(), ws.ID)
+	s.findSources(ws.ID)
+	items, err := s.stackItems(r, ws.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

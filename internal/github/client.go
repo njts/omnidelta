@@ -147,3 +147,40 @@ func redact(err error) error {
 	}
 	return err
 }
+
+// RootFiles returns the repo's default branch and the names of the files at
+// its root, where changelogs live.
+func (c *Client) RootFiles(ctx context.Context, owner, repo string) (string, []string, error) {
+	r, err := c.Repo(ctx, owner, repo)
+	if err != nil {
+		return "", nil, err
+	}
+	var entries []struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	err = retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo)+"/contents/", nil, &entries)
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	var files []string
+	for _, e := range entries {
+		if e.Type == "file" {
+			files = append(files, e.Name)
+		}
+	}
+	return r.DefaultBranch, files, nil
+}
+
+// HasReleases reports whether the repo publishes GitHub releases.
+func (c *Client) HasReleases(ctx context.Context, owner, repo string) (bool, error) {
+	var releases []struct {
+		ID int64 `json:"id"`
+	}
+	err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo)+"/releases?per_page=1", nil, &releases)
+	})
+	return len(releases) > 0, err
+}

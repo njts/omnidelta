@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StackItem, Workspace } from "../api/model.gen";
-import { blobURL, groupItems, itemNote, proposedCount, shortSha, versionText, watchedCount } from "./stack";
+import { blobURL, coverageCounts, groupItems, itemNote, proposedCount, shortSha, sourceLabel, versionText, watchedCount } from "./stack";
 
 const ws: Workspace = {
   id: 1,
@@ -70,5 +70,25 @@ describe("stack", () => {
     ]);
     expect(watchedCount(items)).toBe(3);
     expect(proposedCount(items)).toBe(2);
+  });
+
+  it("names sources and counts coverage", () => {
+    const src = { url: "", kind: "", title: "", foundBy: "", status: "official" as const, probability: 0.9, decidedBy: "jev-1.14.0" };
+    expect(sourceLabel({ ...src, kind: "releases", url: "https://github.com/a/b/releases" })).toBe("Releases");
+    const releases = { ...src, kind: "releases", url: "https://github.com/actions/runner-images/releases", title: "actions/runner-images releases" };
+    expect(sourceLabel(releases, item({ kind: "platform", name: "runner" }))).toBe("actions/runner-images releases");
+    expect(sourceLabel({ ...releases, url: "https://github.com/actions/checkout/releases" }, item({ kind: "action", name: "actions/checkout" }))).toBe("Releases");
+    expect(sourceLabel({ ...src, kind: "changelog", url: "https://github.com/a/b/blob/main/CHANGELOG.md" })).toBe("CHANGELOG.md");
+    expect(sourceLabel({ ...src, kind: "eol", url: "https://endoflife.date/python" })).toBe("endoflife.date");
+    expect(sourceLabel({ ...src, kind: "page", url: "https://docs.stripe.com/upgrades", title: "Stripe API upgrades" })).toBe("Stripe API upgrades");
+    expect(sourceLabel({ ...src, kind: "page", url: "https://www.example.com/x" })).toBe("example.com");
+    const items = [
+      item({ id: 1, state: "confirmed", coverage: "watched" }),
+      item({ id: 2, state: "confirmed", coverage: "looking" }),
+      item({ id: 3, state: "confirmed", coverage: "not_found" }),
+      item({ id: 4, state: "confirmed", coverage: "unsure" }),
+      item({ id: 5, state: "removed" }),
+    ];
+    expect(coverageCounts(items)).toEqual({ watched: 1, looking: 1, missing: 2 });
   });
 });

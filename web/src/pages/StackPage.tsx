@@ -3,14 +3,14 @@ import { Link, useParams } from "react-router";
 import type { Label } from "../api/api.gen";
 import { ApiError } from "../api/client";
 import type { ItemState, StackItem, Workspace } from "../api/model.gen";
-import { useConfirmStack, useMapStack, useMeta, useSetItemState, useStack } from "../api/queries";
+import { useConfirmStack, useMapStack, useMeta, useRefreshSources, useSetItemState, useStack } from "../api/queries";
 import { AddItemForm } from "../components/stack/AddItemForm";
 import { ItemTable } from "../components/stack/ItemTable";
 import { EmptyState, ErrorState } from "../components/States";
 import { Toast, type ToastMessage } from "../components/Toast";
 import { WorkspaceHead } from "../components/WorkspaceHead";
 import { formatDate } from "../lib/format";
-import { groupItems, proposedCount, shortSha, watchedCount } from "../lib/stack";
+import { coverageCounts, groupItems, proposedCount, shortSha, watchedCount } from "../lib/stack";
 
 const fallbackKinds: Label[] = [
   { key: "runtime", label: "Runtimes", one: "Runtime" },
@@ -49,7 +49,32 @@ function Commit({ ws }: { ws: Workspace }) {
   );
 }
 
-function Lead({ ws, watched, proposed }: { ws: Workspace; watched: number; proposed: number }) {
+/** Where the search for sources stands, in one sentence. */
+function coverageSentence(items: StackItem[]): string {
+  const c = coverageCounts(items);
+  const parts: string[] = [];
+  if (c.watched) parts.push(`official sources found for ${c.watched}`);
+  if (c.looking) parts.push(`still looking for ${c.looking}`);
+  if (c.missing) parts.push(`none found for ${c.missing}`);
+  if (!parts.length) return "";
+  const s = parts.join(", ");
+  const byJev = items.some((it) => it.sources?.some((src) => src.decidedBy.startsWith("jev")));
+  return ` ${s.charAt(0).toUpperCase()}${s.slice(1)}. The percentage beside a source is how sure ${byJev ? "Jev" : "the model"} is that it is official.`;
+}
+
+function Lead({
+  ws,
+  items,
+  watched,
+  proposed,
+  onRefresh,
+}: {
+  ws: Workspace;
+  items: StackItem[];
+  watched: number;
+  proposed: number;
+  onRefresh: () => void;
+}) {
   const things = watched === 1 ? "thing" : "things";
   if (!ws.confirmedAt) {
     return (
@@ -64,6 +89,10 @@ function Lead({ ws, watched, proposed }: { ws: Workspace; watched: number; propo
       Omnidelta watches {watched} {things} this code depends on, read from <Commit ws={ws} />
       {ws.mappedAt ? ` on ${formatDate(ws.mappedAt)}` : ""}.
       {proposed > 0 && ` ${proposed} ${proposed === 1 ? "is" : "are"} new since you confirmed.`}
+      {coverageSentence(items)}{" "}
+      <button type="button" className="link-button" onClick={onRefresh}>
+        Look for sources again
+      </button>
     </p>
   );
 }
@@ -75,6 +104,7 @@ export function StackPage() {
   const map = useMapStack(id);
   const confirm = useConfirmStack(id);
   const setItemState = useSetItemState(id);
+  const refresh = useRefreshSources(id);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
   const say = (text: string, tone: ToastMessage["tone"] = "info") => setToast({ id: ++toastId.current, text, tone });
@@ -165,7 +195,18 @@ export function StackPage() {
 
       {ws && mapped && (
         <>
-          <Lead ws={ws} watched={watched} proposed={proposed} />
+          <Lead
+            ws={ws}
+            items={items}
+            watched={watched}
+            proposed={proposed}
+            onRefresh={() =>
+              refresh.mutate(undefined, {
+                onSuccess: () => say("Looking for sources again. Each item updates as its sources are found."),
+                onError: (err) => say(`Could not look for sources again: ${err.message}`, "error"),
+              })
+            }
+          />
           <div className="stack">
             {groupItems(items, kinds).map((g) => (
               <ItemTable key={g.kind.key} group={g} ws={ws} onToggle={onToggle} />

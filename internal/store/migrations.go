@@ -69,4 +69,31 @@ CREATE TABLE stack_items (
 	UNIQUE (workspace_id, kind, ecosystem, name, version)
 );
 `,
+
+	// 3: official sources per dependency, shared by every workspace, and
+	// when each dependency's sources were last looked for.
+	`
+CREATE TABLE sources (
+	id            INTEGER PRIMARY KEY,
+	dep_key       TEXT NOT NULL,
+	url           TEXT NOT NULL,
+	kind          TEXT NOT NULL,
+	title         TEXT NOT NULL DEFAULT '',
+	found_by      TEXT NOT NULL DEFAULT '',
+	status        TEXT NOT NULL CHECK (status IN ('official', 'unsure', 'rejected')),
+	probability   REAL NOT NULL CHECK (probability BETWEEN 0 AND 1),
+	decided_by    TEXT NOT NULL DEFAULT '',
+	last_entry_at TEXT,
+	created_at    TEXT NOT NULL,
+	updated_at    TEXT NOT NULL,
+	UNIQUE (dep_key, url)
+);
+
+CREATE TABLE discoveries (
+	dep_key    TEXT PRIMARY KEY,
+	coverage   TEXT NOT NULL CHECK (coverage IN ('watched', 'unsure', 'not_found')),
+	note       TEXT NOT NULL DEFAULT '',
+	checked_at TEXT NOT NULL
+);
+`,
 }

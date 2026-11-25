@@ -19,7 +19,8 @@ import (
 type Config struct {
 	Store   *store.Store
 	Hub     *api.Hub
-	Mapper  api.Mapper // nil when repos are not mapped
+	Mapper  api.Mapper       // nil when repos are not mapped
+	Sources api.SourceFinder // nil when sources are not looked for
 	Log     *slog.Logger
 	Version string
 	App     fs.FS // the built web app; ui.Built() in production
@@ -32,7 +33,7 @@ func New(c Config) (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/", api.New(c.Store, c.Hub, c.Mapper, c.Log, c.Version))
+	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Log: c.Log, Version: c.Version}))
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets.FS)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.Handle("/", ui.Handler(c.App))

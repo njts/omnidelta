@@ -1,5 +1,5 @@
 import type { Label } from "../api/api.gen";
-import type { StackItem, Workspace } from "../api/model.gen";
+import type { Source, StackItem, Workspace } from "../api/model.gen";
 
 /** The first seven characters of a commit id, as GitHub shows it. */
 export const shortSha = (sha?: string): string => (sha ? sha.slice(0, 7) : "");
@@ -49,3 +49,42 @@ export const watchedCount = (items: StackItem[]): number =>
 /** How many items wait for a decision. */
 export const proposedCount = (items: StackItem[]): number =>
   items.filter((it) => it.direct && it.state === "proposed").length;
+
+/** A short name for a source: what it is, not its whole address. */
+export function sourceLabel(src: Source, it?: StackItem): string {
+  switch (src.kind) {
+    case "releases":
+      // An action's own releases need no repo name; anyone else's do.
+      return !src.title || (it && src.url.startsWith(`https://github.com/${it.name}/`)) ? "Releases" : src.title;
+    case "eol":
+      return "endoflife.date";
+    case "changelog": {
+      const file = src.url.split("/").pop();
+      return file ? decodeURIComponent(file) : "Changelog";
+    }
+  }
+  if (src.title) return src.title;
+  try {
+    return new URL(src.url).hostname.replace(/^www\./, "");
+  } catch {
+    return src.url;
+  }
+}
+
+export interface CoverageCounts {
+  watched: number;
+  looking: number;
+  missing: number; // unsure or not found
+}
+
+/** How many watched items have sources, are still being looked up, or have none for sure. */
+export function coverageCounts(items: StackItem[]): CoverageCounts {
+  const c = { watched: 0, looking: 0, missing: 0 };
+  for (const it of items) {
+    if (!it.direct || it.state !== "confirmed") continue;
+    if (it.coverage === "watched") c.watched++;
+    else if (it.coverage === "looking") c.looking++;
+    else if (it.coverage) c.missing++;
+  }
+  return c;
+}
