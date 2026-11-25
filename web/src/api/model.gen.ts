@@ -144,6 +144,7 @@ export interface Work {
   error?: string;
   prUrl?: string;
   prNumber?: number /* int */;
+  prState?: string; // open, merged or closed, as last seen; empty before it is checked
   tests?: string; // how the tests went, in a sentence
   startedAt: string /* RFC 3339 */;
   finishedAt?: string /* RFC 3339 */;

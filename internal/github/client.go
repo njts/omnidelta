@@ -292,6 +292,27 @@ func (c *Client) Discussion(ctx context.Context, owner, repo string, number int)
 	return *out.Data.Repository.Discussion, nil
 }
 
+// PullState is what became of a pull request: open, merged, or closed
+// without merging.
+func (c *Client) PullState(ctx context.Context, owner, repo string, number int) (string, error) {
+	var r struct {
+		State  string `json:"state"`
+		Merged bool   `json:"merged"`
+	}
+	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, fmt.Sprintf("%s/pulls/%d", repoPath(owner, repo), number), nil, &r)
+	}); err != nil {
+		return "", err
+	}
+	switch {
+	case r.Merged:
+		return "merged", nil
+	case r.State == "closed":
+		return "closed", nil
+	}
+	return "open", nil
+}
+
 // Owns reports whether the repo belongs to the connector's account, which
 // may push to it: the only repos Omnidelta ever writes to.
 func (c *Client) Owns(ctx context.Context, owner, repo string) (bool, error) {

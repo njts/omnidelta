@@ -186,15 +186,29 @@ function Fix({ card, ws, onMove, onRetry }: { card: Card; ws: Workspace; onMove:
           </button>
         </div>
       )}
-      {w?.state === "done" && (
+      {w?.state === "done" && w.prState !== "closed" && (
         <p className="detail-line">
           {w.prUrl && (
             <a href={w.prUrl} target="_blank" rel="noreferrer">
-              Draft pull request #{w.prNumber}
+              {w.prState === "merged" ? "Pull request" : "Draft pull request"} #{w.prNumber}
             </a>
           )}
-          . {w.step} {w.tests}
+          {w.prState === "merged" ? " was merged, so the card moved to Done. " : ". "}
+          {w.step} {w.tests}
         </p>
+      )}
+      {w?.state === "done" && w.prState === "closed" && (
+        <div className="detail-line">
+          <p>
+            <a href={w.prUrl} target="_blank" rel="noreferrer">
+              Pull request #{w.prNumber}
+            </a>{" "}
+            was closed without merging. Draft the fix again, or move the card to Dismissed.
+          </p>
+          <button type="button" className="btn-quiet detail-cta" onClick={onRetry}>
+            Draft the fix again
+          </button>
+        </div>
       )}
     </section>
   );

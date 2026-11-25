@@ -563,6 +563,56 @@ UPDATE runs SET state = ?, step = ?, error = ?, pr_url = ?, pr_number = ?, tests
 	return err
 }
 
+// OpenPR is a draft pull request Omnidelta opened that was last seen open.
+type OpenPR struct {
+	RunID    int64
+	CardID   int64
+	Column   model.Column
+	Owner    string
+	Repo     string
+	PRNumber int
+}
+
+// OpenPRs lists the pull requests of each card's latest run that were not
+// yet seen merged or closed, on repos the user owns.
+func (s *Store) OpenPRs(ctx context.Context) ([]OpenPR, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT r.id, c.id, c.column_name, w.owner, w.repo, r.pr_number
+FROM runs r
+JOIN cards c ON c.id = r.card_id
+JOIN workspaces w ON w.id = c.workspace_id
+WHERE r.id = (SELECT MAX(id) FROM runs WHERE card_id = c.id)
+  AND r.state = 'done' AND r.pr_number > 0 AND r.pr_state IN ('', 'open') AND w.report_only = 0
+ORDER BY r.id`)
+	if err != nil {
+		return nil, fmt.Errorf("open pull requests: %w", err)
+	}
+	defer rows.Close()
+	var out []OpenPR
+	for rows.Next() {
+		var p OpenPR
+		var col string
+		if err := rows.Scan(&p.RunID, &p.CardID, &col, &p.Owner, &p.Repo, &p.PRNumber); err != nil {
+			return nil, err
+		}
+		p.Column = model.Column(col)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SetPRState records what became of a run's pull request: open, merged or
+// closed.
+func (s *Store) SetPRState(ctx context.Context, runID int64, state string) error {
+	switch state {
+	case "open", "merged", "closed":
+	default:
+		return fmt.Errorf("set pull request state: unknown state %q", state)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET pr_state = ? WHERE id = ?`, state, runID)
+	return err
+}
+
 // InterruptedRuns marks runs a restart cut short as failed, and returns
 // how many there were.
 func (s *Store) InterruptedRuns(ctx context.Context) (int, error) {

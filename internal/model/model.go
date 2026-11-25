@@ -246,7 +246,8 @@ type Work struct {
 	Error      string     `json:"error,omitempty"`
 	PRURL      string     `json:"prUrl,omitempty"`
 	PRNumber   int        `json:"prNumber,omitempty"`
-	Tests      string     `json:"tests,omitempty"` // how the tests went, in a sentence
+	PRState    string     `json:"prState,omitempty"` // open, merged or closed, as last seen; empty before it is checked
+	Tests      string     `json:"tests,omitempty"`   // how the tests went, in a sentence
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }

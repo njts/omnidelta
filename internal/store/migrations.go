@@ -203,5 +203,15 @@ ALTER TABLE workspaces ADD COLUMN report_only INTEGER NOT NULL DEFAULT 1;
 
 UPDATE entries SET url = source_url
 WHERE source_url LIKE 'https://endoflife.date/%' AND url LIKE 'https://endoflife.date/api/%';
+
+-- An end-of-life card links to the product's page, not to the API record.
+UPDATE cards SET source_url = 'https://endoflife.date/' || substr(source_url, 40, instr(substr(source_url, 40), '/') - 1)
+WHERE source_url LIKE 'https://endoflife.date/api/v1/products/%/releases/%';
+`,
+
+	// 9: what became of each draft pull request: open, merged, or closed
+	// without merging.
+	`
+ALTER TABLE runs ADD COLUMN pr_state TEXT NOT NULL DEFAULT '';
 `,
 }

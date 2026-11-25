@@ -225,7 +225,7 @@ func parseNullTime(s sql.NullString) *time.Time {
 const cardColumns = `c.id, c.workspace_id, c.title, c.summary, c.kind, c.verdict, c.confidence, c.deadline,
 c.severity, c.column_name, c.evidence, c.source_url, c.created_at, c.updated_at,
 COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, ''), c.dep_key, c.findings,
-r.id, r.state, r.step, r.error, r.pr_url, r.pr_number, r.tests, r.started_at, r.finished_at`
+r.id, r.state, r.step, r.error, r.pr_url, r.pr_number, r.tests, r.started_at, r.finished_at, r.pr_state`
 
 // cardJudgment joins each card to the judgment it was made from and to its
 // latest run, if any.
@@ -365,6 +365,36 @@ type Move struct {
 
 // MoveCard puts a card in another column and records the move. Moving a
 // card to its current column changes nothing.
+// MoveCardIf moves a card only while it is in column from, so a move
+// Omnidelta makes on its own never undoes one a person made meanwhile. It
+// reports whether the card moved.
+func (s *Store) MoveCardIf(ctx context.Context, id int64, from, to model.Column) (model.Card, bool, error) {
+	if !to.Valid() {
+		return model.Card{}, false, fmt.Errorf("unknown column %q", to)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.Card{}, false, fmt.Errorf("move card: %w", err)
+	}
+	defer tx.Rollback()
+	ts := now()
+	res, err := tx.ExecContext(ctx, `UPDATE cards SET column_name = ?, updated_at = ? WHERE id = ? AND column_name = ?`, string(to), ts, id, string(from))
+	if err != nil {
+		return model.Card{}, false, fmt.Errorf("move card: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.Card{}, false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO card_moves (card_id, from_column, to_column, at) VALUES (?, ?, ?, ?)`, id, string(from), string(to), ts); err != nil {
+		return model.Card{}, false, fmt.Errorf("record move: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return model.Card{}, false, fmt.Errorf("move card: %w", err)
+	}
+	c, err := s.Card(ctx, id)
+	return c, err == nil, err
+}
+
 func (s *Store) MoveCard(ctx context.Context, id int64, to model.Column) (model.Card, error) {
 	if !to.Valid() {
 		return model.Card{}, fmt.Errorf("unknown column %q", to)
@@ -423,10 +453,10 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	var kind, verdict, column, evidence, created, updated, probs, findings string
 	var deadline, severity sql.NullString
 	var runID, prNumber sql.NullInt64
-	var runState, runStep, runErr, prURL, tests, runStarted, runFinished sql.NullString
+	var runState, runStep, runErr, prURL, tests, runStarted, runFinished, prState sql.NullString
 	dest := append([]any{&c.ID, &c.WorkspaceID, &c.Title, &c.Summary, &kind, &verdict, &c.Confidence, &deadline,
 		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy, &c.Dependency, &findings,
-		&runID, &runState, &runStep, &runErr, &prURL, &prNumber, &tests, &runStarted, &runFinished}, extra...)
+		&runID, &runState, &runStep, &runErr, &prURL, &prNumber, &tests, &runStarted, &runFinished, &prState}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Card{}, ErrNotFound
@@ -451,8 +481,8 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	}
 	if runID.Valid {
 		c.Work = &model.Work{ID: runID.Int64, State: runState.String, Step: runStep.String, Error: runErr.String,
-			PRURL: prURL.String, PRNumber: int(prNumber.Int64), Tests: tests.String, StartedAt: parseTime(runStarted.String),
-			FinishedAt: parseNullTime(runFinished)}
+			PRURL: prURL.String, PRNumber: int(prNumber.Int64), PRState: prState.String, Tests: tests.String,
+			StartedAt: parseTime(runStarted.String), FinishedAt: parseNullTime(runFinished)}
 	}
 	c.CreatedAt, c.UpdatedAt = parseTime(created), parseTime(updated)
 	return c, nil

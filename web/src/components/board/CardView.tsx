@@ -49,16 +49,21 @@ function WorkLine({ card }: { card: Card }) {
   if (!w) return null;
   if (w.state === "running") return <p className="card-work looking">{w.step}</p>;
   if (w.state === "failed") return <p className="card-work card-work-failed">Could not draft the fix. {w.error}</p>;
+  const pr = w.prState === "merged" ? `PR #${w.prNumber} merged` : w.prState === "closed" ? `PR #${w.prNumber} closed` : `Draft PR #${w.prNumber}`;
   return (
     <p className="card-work">
       {w.prUrl ? (
         <a href={w.prUrl} target="_blank" rel="noreferrer" onKeyDown={stop} onPointerDown={stop}>
-          Draft PR #{w.prNumber}
+          {pr}
         </a>
       ) : (
         "Fix drafted"
       )}
-      {w.tests && <span className="card-note"> {w.tests}</span>}
+      {w.prState === "closed" ? (
+        <span className="card-note"> without merging.</span>
+      ) : (
+        w.prState !== "merged" && w.tests && <span className="card-note"> {w.tests}</span>
+      )}
     </p>
   );
 }

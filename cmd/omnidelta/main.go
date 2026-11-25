@@ -240,6 +240,32 @@ func serve(args []string) error {
 		log.Warn("fixes are not drafted: they need the GitHub connector, a Claude token and a Sprites token")
 	}
 
+	// Draft pull requests are followed so a merged one moves its card to
+	// Done. A private Sprite cannot receive GitHub's webhooks, so they are
+	// read: every 30 seconds while someone has a board open, and on each
+	// tick otherwise.
+	var reviews *fix.Reviews
+	if ghClient != nil {
+		reviews = &fix.Reviews{Store: st, GitHub: ghClient, Log: log, Notify: func(c model.Card) {
+			hub.Publish(api.Event{Type: api.EventTypeCardUpdated, WorkspaceID: c.WorkspaceID, Card: &c})
+		}}
+		go func() {
+			reviews.Check(base)
+			t := time.NewTicker(30 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-base.Done():
+					return
+				case <-t.C:
+					if hub.Watching() {
+						reviews.Check(base)
+					}
+				}
+			}
+		}()
+	}
+
 	// Each tick starts what is due for every confirmed workspace and keeps
 	// the Sprite awake until that work is done.
 	var awake atomic.Bool
@@ -247,6 +273,9 @@ func serve(args []string) error {
 		return watching.Busy() || finding != nil && finding.Busy() || fixing != nil && fixing.Busy()
 	}
 	ticker := &sched.Ticker{Log: log, Tick: func(ctx context.Context) {
+		if reviews != nil {
+			go reviews.Check(base) // outlives the tick that started it
+		}
 		all, err := st.WorkspaceSummaries(ctx)
 		if err != nil {
 			log.Error("tick: list workspaces", "err", err)
@@ -345,7 +374,7 @@ func checkOwnership(ctx context.Context, st *store.Store, gh *github.Client, hub
 			continue
 		}
 		log.Info("ownership checked", "repo", ws.FullName(), "report_only", !owned)
-		hub.Publish(api.Event{Type: api.EventTypeWorkspaceCreated, WorkspaceID: ws.ID, Workspace: &updated})
+		hub.Publish(api.Event{Type: api.EventTypeWorkspaceUpdated, WorkspaceID: ws.ID, Workspace: &updated})
 	}
 }
 

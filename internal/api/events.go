@@ -37,6 +37,14 @@ func (h *Hub) Subscribe() (<-chan Event, func()) {
 
 // Publish sends e to every subscriber. A subscriber whose buffer is full
 // misses the event; its client refetches on the next one.
+// Watching reports whether anyone has a board open: someone is subscribed
+// to the events.
+func (h *Hub) Watching() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs) > 0
+}
+
 func (h *Hub) Publish(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

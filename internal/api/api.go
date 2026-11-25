@@ -528,8 +528,9 @@ func (s *Server) moveCard(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.Publish(Event{Type: EventTypeCardMoved, WorkspaceID: c.WorkspaceID, Card: &c})
 	// A card put in Do it gets its fix drafted, unless one is open already
-	// or the repo is not the user's.
-	if req.Column == model.ColumnDoIt && s.fixes != nil && (c.Work == nil || c.Work.State == "failed") {
+	// or the repo is not the user's. A pull request closed without merging
+	// counts as no fix.
+	if req.Column == model.ColumnDoIt && s.fixes != nil && (c.Work == nil || c.Work.State == "failed" || c.Work.PRState == "closed") {
 		if ws, err := s.store.Workspace(r.Context(), c.WorkspaceID); err == nil && !ws.ReportOnly {
 			s.fixes.Start(c.ID)
 		}

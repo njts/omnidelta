@@ -7,15 +7,19 @@ SPRITE="${SPRITE:-omnidelta-main}"
 APP=/home/sprite/omnidelta
 cd "$(dirname "$0")/.."
 
-# A restart marks a fix in progress as failed. Unless FORCE=1, wait for
-# running work to finish rather than cut it short.
+# A restart marks a fix in progress as failed, so unless FORCE=1 the deploy
+# waits for drafting to finish. Checks and source searches pick up where
+# they stopped at the next start, so they only get a note.
 if [ "${FORCE:-0}" != 1 ]; then
   BUSY="$(sprite exec --no-stdin -s "$SPRITE" -- curl -fsS localhost:8080/api/health 2>/dev/null |
     python3 -c 'import json,sys; print(", ".join(json.load(sys.stdin).get("busy") or []))' 2>/dev/null || true)"
-  if [ -n "$BUSY" ]; then
-    echo "not deployed: the service is busy ($BUSY). Wait for it to finish, or run with FORCE=1." >&2
+  case "$BUSY" in
+  *"drafting fixes"*)
+    echo "not deployed: a fix is being drafted ($BUSY). Wait for it to finish, or run with FORCE=1." >&2
     exit 1
-  fi
+    ;;
+  ?*) echo "note: the restart stops work that resumes at start ($BUSY)" ;;
+  esac
 fi
 
 [ -d web/node_modules ] || (cd web && npm ci)
