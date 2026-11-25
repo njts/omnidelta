@@ -167,12 +167,12 @@ func (s *Service) run(cardID int64) {
 		fail("Drafting the change", err)
 		return
 	}
-	jobs := workers.PlanFromCI(snap.Dir, patch.Changed())
+	before, after := workers.Plan(snap.Dir, patch)
 	var res workers.TestResult
 	var testErr error
 	var passed *bool
-	if len(jobs) > 0 {
-		res, testErr = s.Tester.Test(ctx, id, snap.Dir, patch, jobs, step)
+	if len(after) > 0 {
+		res, testErr = s.Tester.Test(ctx, id, snap.Dir, patch, before, after, step)
 		if testErr != nil {
 			s.Log.Warn("fix: tests did not run", "card", card.ID, "err", testErr)
 		} else {
@@ -183,7 +183,7 @@ func (s *Service) run(cardID int64) {
 	logKey := s.keepLogs(ctx, runID, patch, res)
 
 	step("Opening a draft pull request")
-	pr, head, err := s.openPR(ctx, w, card, ws, snap.SHA, snap.Dir, patch, res, testErr)
+	pr, head, left, err := s.openPR(ctx, w, card, ws, snap.SHA, snap.Dir, patch, res, testErr)
 	if err != nil {
 		fail("Opening a draft pull request", err)
 		return
@@ -211,8 +211,47 @@ func (s *Service) run(cardID int64) {
 	s.Log.Info("draft pull request opened", "card", card.ID, "pr", pr.URL, "as", w.As, "tests", end.Tests, "took", time.Since(start).Round(time.Second))
 	s.notify(card.ID)
 	if ws.AutoUpdate && ws.Watching && !ws.ReportOnly {
-		s.ship(ctx, w, card, ws, runID, pr, head, passed)
+		s.ship(ctx, w, card, ws, runID, pr, head, passed, left)
 	}
+}
+
+// workflowFiles are the CI workflow files a patch changes or deletes.
+func workflowFiles(p workers.Patch) []string {
+	var out []string
+	for name := range p.Files {
+		if strings.HasPrefix(name, ".github/workflows/") {
+			out = append(out, name)
+		}
+	}
+	for _, name := range p.Deleted {
+		if strings.HasPrefix(name, ".github/workflows/") {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// withoutFiles is the patch less the named files.
+func withoutFiles(p workers.Patch, names []string) workers.Patch {
+	drop := map[string]bool{}
+	for _, n := range names {
+		drop[n] = true
+	}
+	out := p
+	out.Files = map[string][]byte{}
+	for name, data := range p.Files {
+		if !drop[name] {
+			out.Files[name] = data
+		}
+	}
+	out.Deleted = nil
+	for _, name := range p.Deleted {
+		if !drop[name] {
+			out.Deleted = append(out.Deleted, name)
+		}
+	}
+	return out
 }
 
 // siblings are the other open changes of the same dependency that arrive
@@ -266,21 +305,32 @@ func safe(s string) string {
 }
 
 // openPR commits the patch on a new branch from the commit it was made on,
-// and opens a draft pull request for it. It returns the pull request and
-// its commit, the one the tests ran on.
+// and opens a draft pull request for it. It returns the pull request, its
+// commit, and the files of the tested change the commit leaves out.
 func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card, ws model.Workspace, base, dir string,
-	patch workers.Patch, res workers.TestResult, testErr error) (github.PullRequest, string, error) {
+	patch workers.Patch, res workers.TestResult, testErr error) (github.PullRequest, string, []string, error) {
 	title, notes := TitleAndNotes(patch.Notes, card.Title)
 	commit, err := s.commit(ctx, w, base, dir, patch, title+"\n\n"+notes)
+	var left []string
+	if skipped := workflowFiles(patch); err != nil && len(skipped) > 0 && github.Forbidden(err) {
+		// GitHub lets an app change CI workflow files only with their own
+		// permission. The rest of the change still goes in, and the pull
+		// request says what to change by hand.
+		left = skipped
+		patch = withoutFiles(patch, skipped)
+		notes += "\n\n**Change by hand:** Omnidelta could not change " + strings.Join(skipped, ", ") +
+			": its GitHub App lacks the Workflows permission. The tests ran with the change to these files. Grant the permission in the app's settings to have such files changed too."
+		commit, err = s.commit(ctx, w, base, dir, patch, title+"\n\n"+notes)
+	}
 	if err != nil {
-		return github.PullRequest{}, "", err
+		return github.PullRequest{}, "", nil, err
 	}
 	branch := fmt.Sprintf("omnidelta/card-%d-%s", card.ID, commit[:7])
 	if err := w.CreateBranch(ctx, branch, commit); err != nil {
-		return github.PullRequest{}, "", err
+		return github.PullRequest{}, "", nil, err
 	}
 	pr, err := w.CreateDraftPR(ctx, title, branch, Body(card, ws, base, notes, patch, res, testErr))
-	return pr, commit, err
+	return pr, commit, left, err
 }
 
 // commit writes the patch as a commit on top of base and returns it.
@@ -325,6 +375,8 @@ func explain(err error) string {
 		return "Claude found nothing to change in the code for this card."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "The run took too long and was stopped."
+	case github.Forbidden(err):
+		return "GitHub refused the change: Omnidelta's GitHub App is not allowed to change these files. If they are CI workflow files, grant the app the Workflows permission."
 	}
 	msg := err.Error()
 	if i := strings.Index(msg, "?"); i >= 0 {

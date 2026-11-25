@@ -560,6 +560,15 @@ func (w *Writer) MarkReady(ctx context.Context, nodeID string) error {
 	return nil
 }
 
+// Forbidden reports whether GitHub refused a write for lack of permission,
+// as it does when an app without the Workflows permission changes a CI
+// workflow file.
+func Forbidden(err error) bool {
+	var se *StatusError
+	var ge *gateway.StatusError
+	return errors.As(err, &se) && se.Status == http.StatusForbidden || errors.As(err, &ge) && ge.Status == http.StatusForbidden
+}
+
 // ErrNotMergeable means GitHub would not merge: branch protection, a
 // required review or check, a conflict, or a head that moved since it was
 // tested.

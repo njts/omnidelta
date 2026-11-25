@@ -61,7 +61,7 @@ func TestCreatingTheApp(t *testing.T) {
 	var m map[string]any
 	json.Unmarshal([]byte(st.Manifest), &m)
 	perms := m["default_permissions"].(map[string]any)
-	if m["redirect_url"] != srv.URL+"/setup/github-app/callback" || m["public"] != false || perms["contents"] != "write" || len(perms) != 4 {
+	if m["redirect_url"] != srv.URL+"/setup/github-app/callback" || m["public"] != false || perms["contents"] != "write" || perms["workflows"] != "write" || len(perms) != 5 {
 		t.Errorf("manifest = %v", m)
 	}
 	u, _ := url.Parse(st.CreateURL)

@@ -65,8 +65,8 @@ func (g *GitHubApp) takeState(s string) bool {
 }
 
 // Manifest is what GitHub creates the app from: a private app owned by the
-// account Omnidelta acts for, that may write code, pull requests and labels
-// to the repos it is installed on, and nothing else.
+// account Omnidelta acts for, that may write code, CI workflows, pull
+// requests and labels to the repos it is installed on, and nothing else.
 func Manifest(base string) map[string]any {
 	return map[string]any{
 		"name":         "Omnidelta",
@@ -83,6 +83,7 @@ func Manifest(base string) map[string]any {
 			"contents":      "write",
 			"pull_requests": "write",
 			"issues":        "write",
+			"workflows":     "write", // updates often change CI workflow files
 			"metadata":      "read",
 		},
 		"default_events": []string{},

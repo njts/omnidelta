@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/njts/omnidelta/internal/github"
@@ -19,7 +20,7 @@ import (
 // on. It merges only the commit the tests passed on. Anything that stops it
 // leaves the pull request open and the card waiting in Needs you, saying
 // why.
-func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, ws model.Workspace, runID int64, pr github.PullRequest, head string, passed *bool) {
+func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, ws model.Workspace, runID int64, pr github.PullRequest, head string, passed *bool, left []string) {
 	hold := func(why string) {
 		s.Log.Info("auto-update held", "card", card.ID, "pr", pr.URL, "why", why)
 		s.Store.NoteRun(context.WithoutCancel(ctx), runID, why)
@@ -32,6 +33,9 @@ func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, w
 		return
 	case !*passed:
 		hold("Not merged: the tests failed after the change.")
+		return
+	case len(left) > 0:
+		hold("Not merged: the pull request lacks the change to " + strings.Join(left, ", ") + ", which the tests ran with. Change it by hand, or grant the GitHub App the Workflows permission.")
 		return
 	}
 	if err := w.MarkReady(ctx, pr.NodeID); err != nil {

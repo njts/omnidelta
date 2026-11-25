@@ -103,19 +103,35 @@ func TestSummary(res workers.TestResult, err error) string {
 		return "No tests cover the changed files."
 	}
 	var parts []string
-	for i, a := range res.After {
-		before := "not run"
-		if i < len(res.Before) {
-			before = passFail(res.Before[i].Passed)
+	for _, a := range res.After {
+		before := "was not run"
+		if b, ok := beforeRun(res, a.Job); ok {
+			before = outcome(b)
 		}
-		parts = append(parts, fmt.Sprintf("%s %s before the change and %s after", a.Job, before, passFail(a.Passed)))
+		parts = append(parts, fmt.Sprintf("%s %s before the change and %s after", a.Job, before, outcome(a)))
 	}
 	return strings.Join(parts, "; ") + "."
 }
 
-func passFail(ok bool) string {
-	if ok {
+// beforeRun is a job's run before the change: the same job, by name, as CI
+// may run other jobs once the change is in.
+func beforeRun(res workers.TestResult, job string) (workers.JobResult, bool) {
+	for _, b := range res.Before {
+		if b.Job == job {
+			return b, true
+		}
+	}
+	return workers.JobResult{}, false
+}
+
+// outcome says how a job's run ended. A run stopped at the time limit says
+// nothing about the code, so it is not called a failure.
+func outcome(j workers.JobResult) string {
+	switch {
+	case j.Passed:
 		return "passed"
+	case j.TimedOut:
+		return "timed out"
 	}
 	return "failed"
 }
@@ -128,7 +144,12 @@ func Body(card model.Card, ws model.Workspace, base, notes string, patch workers
 	if card.SourceURL != "" {
 		announcement = "[an upstream announcement](" + card.SourceURL + ")"
 	}
-	fmt.Fprintf(&b, "**Omnidelta** drafted this pull request after reading %s. It is a draft for your review: Omnidelta never merges.\n\n", announcement)
+	fmt.Fprintf(&b, "**Omnidelta** drafted this pull request after reading %s. ", announcement)
+	if ws.AutoUpdate {
+		b.WriteString("Auto-update is on for this app: Omnidelta merges it if the tests pass after the change, and leaves it open for you otherwise.\n\n")
+	} else {
+		b.WriteString("It is a draft for your review.\n\n")
+	}
 	if notes != "" {
 		fmt.Fprintf(&b, "%s\n\n", notes)
 	}
@@ -170,12 +191,12 @@ func Body(card model.Card, ws model.Workspace, base, notes string, patch workers
 	default:
 		b.WriteString("Run on a separate worker that holds no secrets, before and after the change.\n\n")
 		b.WriteString("| Job | Before | After |\n| :- | :- | :- |\n")
-		for i, a := range res.After {
+		for _, a := range res.After {
 			before := "not run"
-			if i < len(res.Before) {
-				before = fmt.Sprintf("%s (%s)", passFail(res.Before[i].Passed), res.Before[i].Took)
+			if r, ok := beforeRun(res, a.Job); ok {
+				before = fmt.Sprintf("%s (%s)", outcome(r), r.Took)
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s (%s) |\n", a.Job, before, passFail(a.Passed), a.Took)
+			fmt.Fprintf(&b, "| %s | %s | %s (%s) |\n", a.Job, before, outcome(a), a.Took)
 		}
 		b.WriteString("\n")
 		for _, a := range res.After {

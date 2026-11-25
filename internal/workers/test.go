@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -20,15 +21,17 @@ var TestDomains = []string{
 // Tester runs a repo's tests on test workers.
 type Tester struct {
 	Factory Factory
+	Limit   time.Duration // how long one job may run; 15 minutes when zero
 }
 
 // JobResult is one job's run.
 type JobResult struct {
-	Job    string
-	Passed bool
-	Exit   int
-	Took   time.Duration
-	Log    string // the end of the output
+	Job      string
+	Passed   bool
+	TimedOut bool // stopped at the time limit, which says nothing about the code
+	Exit     int
+	Took     time.Duration
+	Log      string // the end of the output
 }
 
 // TestResult is a run before and after a patch.
@@ -49,9 +52,10 @@ func (r TestResult) Passed() bool {
 // maxLog is how much of a job's output is kept: its end, where the result is.
 const maxLog = 12 << 10
 
-// Test runs jobs on a test worker in a copy of the repo at dir, then applies
-// the patch and runs them again. The worker holds no secrets.
-func (t *Tester) Test(ctx context.Context, id, dir string, patch Patch, jobs []Job, progress func(string)) (TestResult, error) {
+// Test runs the before jobs on a test worker in a copy of the repo at dir,
+// then applies the patch and runs the after jobs, which Plan makes from the
+// patched CI. The worker holds no secrets.
+func (t *Tester) Test(ctx context.Context, id, dir string, patch Patch, before, after []Job, progress func(string)) (TestResult, error) {
 	repo, err := tarDir(dir, maxRepo)
 	if err != nil {
 		return TestResult{}, err
@@ -72,7 +76,7 @@ func (t *Tester) Test(ctx context.Context, id, dir string, patch Patch, jobs []J
 		return TestResult{}, fmt.Errorf("copy the repo: %w", err)
 	}
 	var res TestResult
-	for _, j := range jobs {
+	for _, j := range before {
 		progress(fmt.Sprintf("Running %s before the change", j.Name))
 		res.Before = append(res.Before, t.run(ctx, m, j, "before"))
 	}
@@ -85,7 +89,7 @@ func (t *Tester) Test(ctx context.Context, id, dir string, patch Patch, jobs []J
 	if err := must(m.Run(ctx, BaseEnv, "", bytes.NewReader(changed), "bash", "-c", apply)); err != nil {
 		return TestResult{}, fmt.Errorf("apply the change: %w", err)
 	}
-	for _, j := range jobs {
+	for _, j := range after {
 		progress(fmt.Sprintf("Running %s after the change", j.Name))
 		res.After = append(res.After, t.run(ctx, m, j, "after"))
 	}
@@ -111,7 +115,11 @@ func (t *Tester) run(ctx context.Context, m Machine, j Job, phase string) JobRes
 	if j.Dir != "" {
 		dir += "/" + j.Dir
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	limit := t.Limit
+	if limit == 0 {
+		limit = 15 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	start := time.Now()
 	out, err := m.Run(ctx, append(append([]string{}, BaseEnv...), "CI=true"), dir, nil, "bash", "-c", script.String())
@@ -120,6 +128,7 @@ func (t *Tester) run(ctx context.Context, m Machine, j Job, phase string) JobRes
 	if err != nil {
 		log += "\n" + err.Error()
 		r.Exit = -1
+		r.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
 	}
 	if len(log) > maxLog {
 		log = "…\n" + log[len(log)-maxLog:]

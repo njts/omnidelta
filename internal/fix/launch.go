@@ -102,11 +102,11 @@ func (s *Service) launch(ctx context.Context, ws model.Workspace) {
 		return
 	}
 
-	jobs := workers.PlanFromCI(snap.Dir, patch.Changed())
+	before, after := workers.Plan(snap.Dir, patch)
 	var res workers.TestResult
 	var testErr error
-	if len(jobs) > 0 {
-		res, testErr = s.Tester.Test(ctx, "launch-"+strconv.FormatInt(d.ID, 10), snap.Dir, patch, jobs, step)
+	if len(after) > 0 {
+		res, testErr = s.Tester.Test(ctx, "launch-"+strconv.FormatInt(d.ID, 10), snap.Dir, patch, before, after, step)
 	}
 
 	step("Opening a draft pull request")
@@ -224,6 +224,7 @@ func LaunchPrompt(app string, items []model.StackItem) string {
 3. If the app takes its port from an environment variable, set it in an [env] section to the internal port. The app must listen on 0.0.0.0; change the code only if it does not, and keep that change small.
 4. Add a .dockerignore if there is none, leaving out installed dependencies, build output, .git and local env files.
 If the repository holds several apps, prepare the one that serves web pages or an API to people, and say which you chose.
+Do not add or change CI workflow files: Omnidelta deploys the app itself.
 Never write secrets or credential values into any file.
 
 Finish with a short answer: the files you added or changed, the internal port, and each environment variable the app needs at run time with what it is for, one per line.

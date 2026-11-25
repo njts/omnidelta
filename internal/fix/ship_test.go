@@ -65,15 +65,17 @@ func TestShipMergesOnlyWhatTheTestsPassed(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		passed  *bool
+		left    []string // tested files the commit could not include
 		refuse  bool
 		col     model.Column
 		merged  bool
 		stepHas string
 	}{
-		{"tests passed", &yes, false, model.ColumnDone, true, "Merged after the tests passed"},
-		{"tests failed", &no, false, model.ColumnNeedsYou, false, "the tests failed after the change"},
-		{"no tests", nil, false, model.ColumnNeedsYou, false, "no tests to run"},
-		{"merge refused", &yes, true, model.ColumnNeedsYou, false, "branch protection"},
+		{"tests passed", &yes, nil, false, model.ColumnDone, true, "Merged after the tests passed"},
+		{"tests failed", &no, nil, false, model.ColumnNeedsYou, false, "the tests failed after the change"},
+		{"no tests", nil, nil, false, model.ColumnNeedsYou, false, "no tests to run"},
+		{"workflow left out", &yes, []string{".github/workflows/ci.yml"}, false, model.ColumnNeedsYou, false, "lacks the change to .github/workflows/ci.yml"},
+		{"merge refused", &yes, nil, true, model.ColumnNeedsYou, false, "branch protection"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
@@ -98,7 +100,7 @@ func TestShipMergesOnlyWhatTheTestsPassed(t *testing.T) {
 			}
 			s := &Service{Store: st, GitHub: gh, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ctx: ctx,
 				running: map[int64]bool{}, deploying: map[int64]bool{}}
-			s.ship(ctx, w, card, ws, run, github.PullRequest{Number: 5, NodeID: "PR_node5"}, "t3st3d", tt.passed)
+			s.ship(ctx, w, card, ws, run, github.PullRequest{Number: 5, NodeID: "PR_node5"}, "t3st3d", tt.passed, tt.left)
 
 			got, _ := st.Card(ctx, card.ID)
 			if got.Column != tt.col || !strings.Contains(got.Work.Step, tt.stepHas) {
@@ -114,7 +116,7 @@ func TestShipMergesOnlyWhatTheTestsPassed(t *testing.T) {
 				}
 			}
 			switch {
-			case tt.passed == nil || !*tt.passed:
+			case tt.passed == nil || !*tt.passed || len(tt.left) > 0:
 				if len(hub.calls) != 0 {
 					t.Errorf("GitHub was asked %v", hub.calls)
 				}

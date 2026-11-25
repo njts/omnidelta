@@ -96,6 +96,7 @@ func TestSaveAndLoadApp(t *testing.T) {
 type fakeHub struct {
 	mu        sync.Mutex
 	installed bool
+	workflows bool // the installation granted the Workflows permission
 	asApp     []string // requests made with the installation token
 	asOwner   []string // requests made through the connector
 	tokenReq  map[string]any
@@ -124,6 +125,10 @@ func appServer(t *testing.T, f *fakeHub) (*Client, *httptest.Server) {
 		}
 		if !f.installed {
 			http.NotFound(w, r)
+			return
+		}
+		if f.workflows {
+			io.WriteString(w, `{"id":99,"permissions":{"contents":"write","workflows":"write"}}`)
 			return
 		}
 		io.WriteString(w, `{"id":99}`)
@@ -211,3 +216,22 @@ func TestWriterFallsBackWhenTheAppIsNotInstalled(t *testing.T) {
 }
 
 func setAPI(u string) { API = u }
+
+func TestTokensAskForWorkflowsOnlyWhenGranted(t *testing.T) {
+	saved := API
+	t.Cleanup(func() { setAPI(saved) })
+	k, _ := testKey(t)
+	f := &fakeHub{installed: true, workflows: true}
+	c, srv := appServer(t, f)
+	setAPI(srv.URL + "/api")
+	if _, err := c.ForOwnedRepo(context.Background(), "njts", "omnidelta-demo", &App{ID: 7, Slug: "omnidelta", Name: "Omnidelta", key: k}, srv.Client()); err != nil {
+		t.Fatal(err)
+	}
+	perms, _ := f.tokenReq["permissions"].(map[string]any)
+	if perms["workflows"] != "write" || len(perms) != 4 {
+		t.Errorf("token request = %v", f.tokenReq)
+	}
+	if !Forbidden(&StatusError{Status: 403}) || Forbidden(&StatusError{Status: 404}) {
+		t.Error("Forbidden")
+	}
+}

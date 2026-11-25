@@ -202,7 +202,8 @@ func (a *App) InstallationToken(ctx context.Context, hc *http.Client, api, owner
 		return "", err
 	}
 	var inst struct {
-		ID int64 `json:"id"`
+		ID          int64             `json:"id"`
+		Permissions map[string]string `json:"permissions"`
 	}
 	status, err := callJSON(ctx, hc, http.MethodGet, api+repoPath(owner, repo)+"/installation", "Bearer "+jwt, nil, &inst)
 	if status == http.StatusNotFound {
@@ -214,9 +215,15 @@ func (a *App) InstallationToken(ctx context.Context, hc *http.Client, api, owner
 	var tok struct {
 		Token string `json:"token"`
 	}
+	perms := map[string]string{"contents": "write", "pull_requests": "write", "issues": "write"}
+	// Changing a CI workflow file needs its own permission; it is asked
+	// for only when the installation has granted it.
+	if inst.Permissions["workflows"] == "write" {
+		perms["workflows"] = "write"
+	}
 	body := map[string]any{
 		"repositories": []string{repo},
-		"permissions":  map[string]string{"contents": "write", "pull_requests": "write", "issues": "write"},
+		"permissions":  perms,
 	}
 	if _, err := callJSON(ctx, hc, http.MethodPost, fmt.Sprintf("%s/app/installations/%d/access_tokens", api, inst.ID), "Bearer "+jwt, body, &tok); err != nil {
 		return "", err

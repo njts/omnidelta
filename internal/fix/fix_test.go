@@ -84,6 +84,14 @@ func TestBodyAndSummary(t *testing.T) {
 	if s := TestSummary(workers.TestResult{}, errors.New("boom")); !strings.HasPrefix(s, "The tests could not run") {
 		t.Errorf("summary = %q", s)
 	}
+	// Runs pair up by job, and a run stopped at the time limit is not a failure.
+	paired := workers.TestResult{
+		Before: []workers.JobResult{{Job: "web", Passed: true}, {Job: "api", TimedOut: true}},
+		After:  []workers.JobResult{{Job: "api", Passed: true}, {Job: "lint", Passed: true}},
+	}
+	if s := TestSummary(paired, nil); s != "api timed out before the change and passed after; lint was not run before the change and passed after." {
+		t.Errorf("summary = %q", s)
+	}
 	body := Body(card, model.Workspace{Owner: "njts", Repo: "omnidelta-demo"}, "4897093abc", "Moved to the client.", workers.Patch{Stat: " api/crumb/products.py | 4 ++--"}, res, nil)
 	for _, want := range []string{
 		"> - `openai.ChatCompletion.create()` -> `client.chat.completions.create()`",
@@ -91,11 +99,31 @@ func TestBodyAndSummary(t *testing.T) {
 		"https://github.com/njts/omnidelta-demo/blob/4897093abc/api/crumb/products.py#L25",
 		"| api | passed (41s) | passed (38s) |",
 		"12 passed in 1.2s",
-		"**Omnidelta** drafted this pull request after reading [an upstream announcement](https://github.com/openai/openai-python/releases/tag/v1.0.0). It is a draft for your review: Omnidelta never merges.",
+		"**Omnidelta** drafted this pull request after reading [an upstream announcement](https://github.com/openai/openai-python/releases/tag/v1.0.0). It is a draft for your review.",
 		"a separate test worker, with no access to secrets, ran the tests.*",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
 		}
+	}
+	auto := Body(card, model.Workspace{Owner: "njts", Repo: "omnidelta-demo", AutoUpdate: true}, "4897093abc", "", workers.Patch{}, res, nil)
+	if !strings.Contains(auto, "Omnidelta merges it if the tests pass after the change") || strings.Contains(auto, "draft for your review") {
+		t.Errorf("body with Auto-update on = %q", auto[:200])
+	}
+}
+
+func TestWorkflowFilesAreSplitOut(t *testing.T) {
+	p := workers.Patch{Files: map[string][]byte{"api/app.py": []byte("x"), ".github/workflows/ci.yml": []byte("y")},
+		Deleted: []string{".github/workflows/old.yml", "api/old.py"}}
+	got := workflowFiles(p)
+	if len(got) != 2 || got[0] != ".github/workflows/ci.yml" || got[1] != ".github/workflows/old.yml" {
+		t.Fatalf("workflow files = %v", got)
+	}
+	rest := withoutFiles(p, got)
+	if len(rest.Files) != 1 || rest.Files["api/app.py"] == nil || len(rest.Deleted) != 1 || rest.Deleted[0] != "api/old.py" {
+		t.Errorf("rest = %+v", rest)
+	}
+	if len(p.Files) != 2 {
+		t.Error("the original patch changed")
 	}
 }

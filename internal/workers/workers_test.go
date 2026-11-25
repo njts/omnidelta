@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/njts/omnidelta/internal/workspace"
 )
@@ -199,8 +200,8 @@ func TestTestRunsBeforeAndAfterWithoutSecrets(t *testing.T) {
 	}}
 	fac := &fakeFactory{m: m}
 	patch := Patch{Files: map[string][]byte{"api/crumb/products.py": []byte("x")}, Deleted: []string{"api/old.py"}}
-	jobs := PlanFromCI(dir, patch.Changed())
-	res, err := (&Tester{Factory: fac}).Test(context.Background(), "12", dir, patch, jobs, func(string) {})
+	before, after := Plan(dir, patch)
+	res, err := (&Tester{Factory: fac}).Test(context.Background(), "12", dir, patch, before, after, func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,5 +227,64 @@ func TestTestRunsBeforeAndAfterWithoutSecrets(t *testing.T) {
 	}
 	if !applied || m.deleted != 1 {
 		t.Errorf("patch applied %v, worker deleted %d", applied, m.deleted)
+	}
+}
+
+func TestPlanRunsTheChangeOnTheCIItBrings(t *testing.T) {
+	dir := demoRepo(t)
+	ci, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ci), `python-version: "3.8"`) {
+		t.Fatalf("the demo's CI changed:\n%s", ci)
+	}
+	newer := strings.Replace(string(ci), `python-version: "3.8"`, `python-version: "3.12"`, 1)
+	patch := Patch{Files: map[string][]byte{"api/requirements-dev.txt": []byte("pytest==9.0.3\n"), ".github/workflows/ci.yml": []byte(newer)}}
+	before, after := Plan(dir, patch)
+	py := func(jobs []Job, name string) string {
+		for _, j := range jobs {
+			if j.Name == name {
+				return j.Python
+			}
+		}
+		return "none"
+	}
+	if py(before, "api") != "3.8" || py(after, "api") != "3.12" {
+		t.Errorf("api runs on %s before and %s after", py(before, "api"), py(after, "api"))
+	}
+
+	// A patch that deletes the workflow leaves the tests to the files.
+	_, after = Plan(dir, Patch{Files: map[string][]byte{"api/app.py": []byte("x")}, Deleted: []string{".github/workflows/ci.yml"}})
+	if len(after) != 1 || after[0].Name != "tests in api" {
+		t.Errorf("after the workflow is gone: %+v", after)
+	}
+}
+
+// stalled is a machine whose commands run until they are stopped.
+type stalled struct{ fakeMachine }
+
+func (s *stalled) Run(ctx context.Context, env []string, dir string, stdin io.Reader, name string, args ...string) (Output, error) {
+	if !strings.Contains(strings.Join(args, " "), "pytest") {
+		return s.fakeMachine.Run(ctx, env, dir, stdin, name, args...)
+	}
+	<-ctx.Done()
+	return Output{Stdout: []byte("Collecting frozenlist")}, ctx.Err()
+}
+
+type stalledFactory struct{ m *stalled }
+
+func (f stalledFactory) New(context.Context, string, []string) (Machine, error) { return f.m, nil }
+
+func TestAJobStoppedAtTheTimeLimitTimedOut(t *testing.T) {
+	dir := demoRepo(t)
+	patch := Patch{Files: map[string][]byte{"api/crumb/products.py": []byte("x")}}
+	before, after := Plan(dir, patch)
+	res, err := (&Tester{Factory: stalledFactory{&stalled{}}, Limit: 50 * time.Millisecond}).Test(context.Background(), "1", dir, patch, before, after, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.After) != 1 || res.After[0].Passed || !res.After[0].TimedOut || res.Passed() {
+		t.Errorf("results = %+v", res)
 	}
 }

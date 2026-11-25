@@ -40,16 +40,55 @@ type workflow struct {
 // that use expressions such as ${{ secrets.X }} are left out: a test worker
 // has no secrets. Without workflows, it guesses from the files.
 func PlanFromCI(dir string, changed []string) []Job {
+	return planJobs(dir, workflowsIn(dir), changed)
+}
+
+// Plan returns the jobs to run before the patch, as CI runs them now, and
+// after it, as CI runs them once the patch is in: a patch that moves CI to
+// a newer Python is tested on that Python.
+func Plan(dir string, p Patch) (before, after []Job) {
+	changed := p.Changed()
+	wfs := workflowsIn(dir)
+	before = planJobs(dir, wfs, changed)
+	for _, name := range p.Deleted {
+		delete(wfs, name)
+	}
+	for name, b := range p.Files {
+		if isWorkflow(name) {
+			wfs[name] = b
+		}
+	}
+	return before, planJobs(dir, wfs, changed)
+}
+
+// workflowsIn reads the repo's workflow files, by their path in the repo.
+func workflowsIn(dir string) map[string][]byte {
 	files, _ := filepath.Glob(filepath.Join(dir, ".github", "workflows", "*.y*ml"))
+	out := map[string][]byte{}
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil {
+			out[".github/workflows/"+filepath.Base(f)] = b
+		}
+	}
+	return out
+}
+
+// isWorkflow reports whether a path in the repo is a workflow file.
+func isWorkflow(name string) bool {
+	ext := path.Ext(name)
+	return path.Dir(name) == ".github/workflows" && (ext == ".yml" || ext == ".yaml")
+}
+
+func planJobs(dir string, wfs map[string][]byte, changed []string) []Job {
+	files := make([]string, 0, len(wfs))
+	for f := range wfs {
+		files = append(files, f)
+	}
 	sort.Strings(files)
 	var jobs []Job
 	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
 		var wf workflow
-		if yaml.Unmarshal(b, &wf) != nil {
+		if yaml.Unmarshal(wfs[f], &wf) != nil {
 			continue
 		}
 		names := make([]string, 0, len(wf.Jobs))
