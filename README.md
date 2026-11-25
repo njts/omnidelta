@@ -38,6 +38,20 @@ stripe 13.0 removed the `stripe.error` module. Omnidelta:
 
 <img src="docs/sheet.png" alt="An update's details: what to do, what the source says, where it touches the code, and the fix." width="560">
 
+## A list, or a board
+
+Updates show as a list by app. Prefer kanban? Press **Board**: one column per stage, from To do to Done.
+
+| Drop a card in | and Omnidelta |
+| :- | :- |
+| **Updating** | drafts the change, runs the tests and opens a pull request |
+| **Done** | marks it done, for one you fixed by hand |
+| **Skipped** | skips it, with Undo |
+
+Keyboard: Space picks a card up, the arrow keys carry it, Space drops it.
+
+<img src="docs/board.png" alt="The board: columns To do, Needs you, Updating, In review, Done and Skipped, with the demo app's updates as cards." width="840">
+
 ## Not on Fly.io yet?
 
 Press **Deploy to Fly.io**. Claude prepares the app (a Dockerfile and `fly.toml`), the tests run, a pull request records the change, and Omnidelta creates the Fly.io app and deploys it.

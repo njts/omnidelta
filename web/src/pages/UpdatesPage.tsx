@@ -121,9 +121,13 @@ export function UpdatesPage() {
       return p;
     });
 
+  const updatesText = (n: number) => (n === 1 ? "1 update" : `${n} updates`);
   let lead = "Everything your watched apps need, the most urgent first.";
-  if (data && open_ > 0) {
-    lead = `${open_ === 1 ? "1 update" : `${open_} updates`} in ${appsWithOpen === 1 ? "1 app" : `${appsWithOpen} apps`}.`;
+  if (data && view === "board" && appFilter) {
+    const g = shownGroups[0];
+    lead = `${updatesText(g ? groupUpdates(g.updates).length : 0)} in ${appFilter}.`;
+  } else if (data && open_ > 0) {
+    lead = `${updatesText(open_)} in ${appsWithOpen === 1 ? "1 app" : `${appsWithOpen} apps`}.`;
     if (data.upToDate.length) lead += ` ${data.upToDate.length === 1 ? "1 app is" : `${data.upToDate.length} apps are`} up to date.`;
   }
   const boardView = view === "board" && data && data.watching > 0;
