@@ -371,25 +371,70 @@ type AppCount struct {
 // dismissed, and asking for action, or unsure.
 const openUpdate = `c.column_name IN ('new', 'needs_you', 'do_it', 'in_review') AND (c.verdict <> 'ignore' OR c.column_name = 'needs_you')`
 
-// AppCounts counts each workspace's open updates.
+// AppCounts counts each workspace's open updates as the Updates page shows
+// them: one per upgrade, which holds every change a dependency's version
+// brings, and of those, the ones whose row waits for the user to decide.
 func (s *Store) AppCounts(ctx context.Context) (map[int64]AppCount, error) {
-	rows, err := s.db.QueryContext(ctx, `
-SELECT c.workspace_id, COUNT(*), COUNT(*) FILTER (WHERE c.column_name = 'needs_you')
-FROM cards c WHERE `+openUpdate+` GROUP BY c.workspace_id`)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+cardColumns+` FROM cards c`+cardJudgment+` WHERE `+openUpdate+` ORDER BY c.workspace_id, `+boardOrder)
 	if err != nil {
 		return nil, fmt.Errorf("app counts: %w", err)
 	}
 	defer rows.Close()
-	out := map[int64]AppCount{}
+	var cards []model.Card
 	for rows.Next() {
-		var id int64
-		var c AppCount
-		if err := rows.Scan(&id, &c.Updates, &c.NeedsYou); err != nil {
+		c, err := scanCard(rows)
+		if err != nil {
 			return nil, err
 		}
-		out[id] = c
+		cards = append(cards, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := map[int64]AppCount{}
+	for _, c := range shownUpdates(cards) {
+		n := out[c.WorkspaceID]
+		n.Updates++
+		if c.Column == model.ColumnNeedsYou {
+			n.NeedsYou++
+		}
+		out[c.WorkspaceID] = n
+	}
+	return out, nil
+}
+
+// shownUpdates groups cards, the most urgent first, into upgrades of a
+// dependency to a version, and returns the card each upgrade's row shows:
+// the one being worked on, or else the most urgent.
+func shownUpdates(cards []model.Card) []model.Card {
+	type upgrade struct{ lead, busy int }
+	byKey := map[string]*upgrade{}
+	var order []*upgrade
+	for i, c := range cards {
+		key := fmt.Sprintf("%d|card|%d", c.WorkspaceID, c.ID)
+		if c.Target != "" && c.Dependency != "" {
+			key = fmt.Sprintf("%d|%s|%s", c.WorkspaceID, c.Dependency, c.Target)
+		}
+		u := byKey[key]
+		if u == nil {
+			u = &upgrade{lead: i, busy: -1}
+			byKey[key] = u
+			order = append(order, u)
+		}
+		if w := c.Work; u.busy < 0 && w != nil && (w.State == "running" || w.PRURL != "") {
+			u.busy = i
+		}
+	}
+	out := make([]model.Card, 0, len(order))
+	for _, u := range order {
+		if u.busy >= 0 {
+			out = append(out, cards[u.busy])
+		} else {
+			out = append(out, cards[u.lead])
+		}
+	}
+	return out
 }
 
 // OpenUpdates lists a workspace's open updates, the most urgent first.
