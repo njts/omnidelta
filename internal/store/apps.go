@@ -318,7 +318,7 @@ WHERE r.merged_at IS NOT NULL`, func(r scanner) (model.Activity, error) {
 				return a, err
 			}
 			a.Kind, a.At, a.Subject = model.ActivityKindMerged, parseTime(at), subject(dep, target, title)
-			a.Detail = fmt.Sprintf("Pull request #%d, after the tests passed.", pr)
+			a.Detail = fmt.Sprintf("Pull request #%d.", pr)
 			return a, nil
 		})
 	}

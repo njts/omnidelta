@@ -16,18 +16,24 @@ const returns: Record<string, { text: string; error?: boolean }> = {
 const statusLabels: Record<Connection["status"], string> = { ok: "Working", missing: "Not connected", failing: "Failing" };
 
 /** One connection: what it is for, whether it works, and what Omnidelta does without it. */
+/** One connection in two lines: a working one says what it found; one that is not says what it is for, and how to fix it. */
 function ConnectionRow({ c }: { c: Connection }) {
   const tone = c.status === "ok" ? "ok" : c.status === "failing" || c.required ? "bad" : "off";
-  const detail = c.status === "missing" && c.fallback ? `${c.detail} Without it: ${c.fallback}` : c.detail;
+  const fix = c.status === "missing" && c.fallback ? `${c.detail} Without it: ${c.fallback}` : c.detail;
   return (
     <li className="conn">
       <p className="conn-head">
         <span className="conn-name">{c.name}</span>
         {c.required && <span className="card-note">Required</span>}
+        {c.key === "fly" && c.status !== "ok" && (
+          <a className="conn-action" href="#settings-fly">
+            Add a token
+          </a>
+        )}
         <span className={`conn-status conn-${tone}`}>{statusLabels[c.status]}</span>
       </p>
-      <p className="conn-role">{c.role}</p>
-      {detail && <p className="item-note">{detail}</p>}
+      {c.status === "ok" ? <p className="conn-role">{c.detail || c.role}</p> : <p className="conn-role">{c.role}</p>}
+      {c.status !== "ok" && fix && <p className="item-note">{fix}</p>}
     </li>
   );
 }

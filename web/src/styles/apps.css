@@ -661,6 +661,10 @@ a.btn-quiet {
     grid-column: 1 / -1;
   }
 
+  .apps-table td[data-label]:empty {
+    display: none;
+  }
+
   .apps-table td[data-label]::before {
     content: attr(data-label);
     display: block;
@@ -884,4 +888,11 @@ a.btn-quiet {
 
 .sheet-loc {
   font-family: var(--font-mono);
+}
+
+@media (max-width: 40rem) {
+  .page-head-row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
 }

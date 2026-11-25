@@ -51,7 +51,13 @@ func (r *Reviews) Check(ctx context.Context) int {
 			r.Store.SetPRState(ctx, pr.RunID, state)
 			continue
 		}
-		if err := r.Store.SetPRState(ctx, pr.RunID, state); err != nil {
+		save := r.Store.SetPRState(ctx, pr.RunID, state)
+		if state == "merged" {
+			// Merged by a person on GitHub: recorded like an auto-update
+			// merge, for the activity list.
+			save = r.Store.SetMerged(ctx, pr.RunID, "", "Merged on GitHub.")
+		}
+		if err := save; err != nil {
 			r.Log.Error("reviews: save state", "pr", pr.PRNumber, "err", err)
 			continue
 		}

@@ -571,6 +571,16 @@ input[aria-invalid="true"] {
   line-height: var(--leading-sm);
 }
 
+.conn-action {
+  margin-left: auto;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.conn-action + .conn-status {
+  margin-left: 0;
+}
+
 .conn-status {
   margin-left: auto;
   font-size: var(--text-sm);
