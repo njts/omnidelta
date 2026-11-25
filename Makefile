@@ -19,6 +19,7 @@ web: $(WEB_DEPS)
 	cd web && npm run build
 
 test: $(WEB_DEPS)
+	./scripts/check-types.sh
 	go vet ./...
 	go test ./...
 	cd web && npm test && npm run build
