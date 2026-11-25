@@ -19,6 +19,9 @@
 #   ANTHROPIC_API_KEY        or a Console API key: one of the two, never both
 #   SPRITES_TOKEN            a Sprites token, so Omnidelta can create the worker
 #                            Sprites that draft fixes and run tests (optional)
+#   FLY_API_TOKEN            a Fly.io org deploy token, from `fly tokens create org`,
+#                            so Omnidelta can deploy your apps (optional; it can
+#                            also be added later in Settings)
 #   OMNIDELTA_WAKER=1        also create a scheduled Fly Machine that wakes the
 #                            Sprite every hour (needs the fly CLI, signed in)
 set -euo pipefail
@@ -113,7 +116,13 @@ if [ -n "$SPRITES" ]; then
 fi
 unset SPRITES
 
-# 5. The service, on the Sprite's HTTP port. It starts at boot and after
+# 5. The Fly.io token, for deploys.
+if [ -n "${FLY_API_TOKEN:-}" ]; then
+  printf '%s' "$FLY_API_TOKEN" | put_secret fly_token
+  say "Stored the Fly.io token."
+fi
+
+# 6. The service, on the Sprite's HTTP port. It starts at boot and after
 # every wake.
 say "Starting the service."
 on_sprite "
@@ -135,7 +144,7 @@ exit 1
 "
 URL="$(sprite info -s "$SPRITE" 2>/dev/null | grep -oE 'https://[a-z0-9.-]+\.sprites\.app' | head -1 || true)"
 
-# 6. Optionally, the hourly waker: a paused Sprite runs nothing until a
+# 7. Optionally, the hourly waker: a paused Sprite runs nothing until a
 # request reaches its URL.
 if [ "${OMNIDELTA_WAKER:-0}" = 1 ]; then
   command -v fly >/dev/null || fail "OMNIDELTA_WAKER=1 needs the fly CLI, signed in"
@@ -158,4 +167,4 @@ say "  1. Add connectors in the Fly dashboard (your org, Sprites, Connectors), e
 say "     the access policy name prefix $SPRITE: GitHub is required; TypeSafeAI, Tigris"
 say "     and Exa are optional."
 say "  2. Open the URL, go to Settings and check the connections."
-say "  3. Under Repos, watch a repo and confirm its stack."
+say "  3. Under Apps, turn on Watch for the apps to look after."

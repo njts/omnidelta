@@ -12,12 +12,14 @@ Omnidelta runs as a service on one Sprite, behind the Sprite's private URL. It r
   - a Console API key.
 - A GitHub account, for the GitHub connector.
 - Optional: a Sprites token, in the form `org-slug/org-id/token-id/token-value`. With it, Omnidelta creates the worker Sprites that draft fixes and run tests. Without it, changes are found and judged, but no fix is drafted.
+- Optional: a Fly.io org deploy token, from `fly tokens create org`. With it, Omnidelta deploys your apps: after Auto-update merges an update, and when you press Deploy to Fly.io. You can also add it later in Settings.
 
 ## 1. Install
 
 ```sh
 export CLAUDE_CODE_OAUTH_TOKEN=...   # or ANTHROPIC_API_KEY=..., never both
 export SPRITES_TOKEN=...             # optional
+export FLY_API_TOKEN=...             # optional: from fly tokens create org
 curl -fsSL https://raw.githubusercontent.com/njts/omnidelta/main/install.sh | bash
 ```
 
@@ -61,11 +63,16 @@ Each line is `ok`, `missing` or `failing`, with what the check found. Every requ
 
 The URL is private: open it in a browser signed in to your Sprites organization, or call it with `Authorization: Bearer <Sprites token>`.
 
-## 4. Watch a repo
+## 4. Choose the apps to look after
 
-Open the URL, go to Repos and choose Watch a repo, then enter `owner/repo`. Omnidelta reads the repo's files and lists what it depends on. Check the list on the Stack tab and confirm it. Omnidelta then finds each dependency's official sources, reads what changed, and puts the changes that touch your code on the Board, each with the lines it touches and the source's own words.
+Open the URL and go to Apps. It lists your GitHub repos. For each one:
 
-A repo you do not own is watched in report-only mode: it is read and judged, and nothing is ever written to it. Its Report tab gives a one-page report.
+- **Watch** on: Omnidelta reads the repo, finds each dependency's official sources, and lists on Updates the changes that touch its code, each with the lines it touches and the source's own words. You press Update to get a tested draft pull request.
+- **Auto-update** on: Omnidelta applies those updates itself, one at a time: drafts the change, runs the tests, merges when they pass, and deploys to Fly.io when the app runs there. What it is not sure about, or cannot test, waits for you.
+
+An app is linked to its Fly.io app by its `fly.toml`, by an app of the same name, or by your choice on its page. An app not on Fly.io yet has **Deploy to Fly.io**.
+
+To watch someone else's public repo, use Add someone else's repo. It is read and judged in report-only mode, and nothing is ever written to it. Its Report tab gives a one-page report.
 
 ## 5. Optional: pull requests from Omnidelta's own GitHub App (a person confirms)
 
@@ -85,12 +92,13 @@ Run the install again. The credentials already on the Sprite are kept, and the s
 | :- | :- |
 | `/home/sprite/omnidelta/bin/omnidelta` | The binary |
 | `/home/sprite/omnidelta/data/` | The SQLite database and repo snapshots |
-| `/home/sprite/omnidelta/secrets/` | `claude_token` or `anthropic_api_key`, `sprites_token`, and the GitHub App's `github_app.pem` and `github_app.json` |
+| `/home/sprite/omnidelta/secrets/` | `claude_token` or `anthropic_api_key`, `sprites_token`, `fly_token`, and the GitHub App's `github_app.pem` and `github_app.json` |
 | `/.sprite/logs/services/omnidelta.log` | The service log |
 
 ## What Omnidelta will and will not do
 
-- It never merges. It opens draft pull requests only on repos you own, and checks that through GitHub before every write.
+- It merges only for an app with Auto-update on, and only the commit the tests passed on. Otherwise it opens draft pull requests. It writes only to repos you own, and checks that through GitHub before every write.
+- It deploys only Fly.io apps in your org linked to the repo, after an Auto-update merge or when you press Deploy. Deploys run on a separate worker that runs only flyctl, a pinned release checked against its checksum, gets the Fly.io token over stdin, and is deleted afterwards.
 - It never runs code from a watched repo on its own Sprite: repos arrive as archives and are read as text.
 - Tests run on a separate worker Sprite that holds no credentials, can reach only the package registries and GitHub's release downloads (where Python versions come from), and is deleted after the run.
 - The fix worker gets only the Claude credential, with one command, and can reach only `api.anthropic.com`. It edits files and returns a patch; it runs nothing from the repo.

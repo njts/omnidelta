@@ -3,82 +3,59 @@
   <img src="assets/wordmark-light.svg" alt="Omnidelta" width="240">
 </picture>
 
-**Omnidelta watches what your code depends on, and tells you which upstream changes touch it.**
-Then it drafts the fix, runs your tests, and opens a draft pull request.
+**Omnidelta keeps the apps you built up to date, the way an app store keeps installed apps up to date.**
+Watch an app and you see every update that touches its code. Turn on Auto-update and Omnidelta fixes, tests, merges and deploys on its own.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
-  <img src="docs/board-light.png" alt="A repo's board: cards in New, Needs you, Do it, In review, Done and Dismissed, each showing the lines of code it touches.">
-</picture>
+<img src="docs/updates.png" alt="The Updates page: pending updates grouped by app, one row each, with a status and an Update button." width="840">
 
-## What you get
+## Who it is for
 
-One card per change that touches your code. Each card answers four questions:
+You built 10, 20, 30 apps. After launch, nobody looks after them:
 
-| Question | Answer on the card |
+- libraries ship breaking changes,
+- runtimes and base images reach end of life,
+- known vulnerabilities pile up in versions you still run.
+
+## Two switches per app
+
+| | What Omnidelta does |
 | :- | :- |
-| What changed? | The source's own words, quoted and linked |
-| Where in my code? | The file and line, with the code highlighted |
-| Does it matter? | Breaking, act by a date, worth doing, or ignore, with a probability |
-| What now? | Drag it to **Do it** and get a tested draft pull request |
+| **Watch** | Finds the updates that touch the app's code, each with the lines it touches, the source's own words, and how sure it is. You press Update and get a tested draft pull request. |
+| **Auto-update** | Applies them, one at a time: drafts the change, runs your tests, merges when they pass, and deploys the app to Fly.io. Anything it is not sure about waits for you, with the reason. |
 
-## What it watches
+<img src="docs/apps.png" alt="The Apps page: the user's GitHub repos, each with a Watch switch, an Auto-update switch and where it runs on Fly.io." width="840">
 
-- Libraries: npm, PyPI and Go modules
-- Runtimes and Docker images: Python, Node.js, Go, Alpine and more
-- GitHub Actions and runner images
-- APIs your code calls, such as Stripe and OpenAI
+## One update, start to finish
 
-For each one it finds the official changelog, release notes, advisories and end-of-life dates.
+stripe 13.0 removed the `stripe.error` module. Omnidelta:
 
-## One card, start to finish
+1. read Stripe's release notes and quoted the line that says so
+2. found the 4 lines that use it, such as `api/crumb/orders.py:56`
+3. judged it breaking, with Jev, and said how sure: 52%, so it waited for a person
+4. drafted the change with Claude Code on a worker, once the person pressed Update
+5. ran the tests on a second worker: they pass after the change
+6. opened a draft pull request, and moves the update to Done when it is merged
 
-<img src="docs/card.png" alt="The card for the openai 1.0.0 change: Breaking, 62% sure; the call at api/crumb/products.py line 25; the quote from the release discussion; and draft pull request 2 with the tests passing before and after." width="560">
+<img src="docs/sheet.png" alt="An update's details: what to do, what the source says, where it touches the code, and the fix." width="560">
 
-The openai SDK 1.0 replaced `openai.ChatCompletion.create()`. Omnidelta:
+## Not on Fly.io yet?
 
-1. read the announcement and quoted the line that says so
-2. found the call at `api/crumb/products.py:25`
-3. judged it **breaking**, 62% sure (under 67%, a card waits in **Needs you** for your call)
-4. drafted the migration with Claude Code on a worker Sprite
-5. ran the tests on a second worker, before and after the change: passed both times
-6. opened draft pull request #2
-
-When you merge it, the card moves to **Done** by itself.
+Press **Deploy to Fly.io**. Claude prepares the app (a Dockerfile and `fly.toml`), the tests run, a pull request records the change, and Omnidelta creates the Fly.io app and deploys it.
 
 ## Known vulnerabilities, sorted by what your code reaches
 
-<img src="docs/advisories.png" alt="The lodash card: 4 advisories, 2 reachable at web/src/receipt.js lines 6, 22 and 28, 1 unclear, 1 not reachable." width="560">
-
-lodash 4.17.20 has 4 known advisories. Omnidelta checks each one against the code:
+lodash 4.17.20 has 4 known advisories. Omnidelta checks each against the code:
 
 - **2 reachable:** `_.template` at `web/src/receipt.js:6`, and `_.trim` at lines 22 and 28
 - **1 unclear:** Jev is not sure, so you decide
 - **1 not reachable:** the code never calls `_.unset`, `_.omit` or `_.pullAt`
 
-## How it works
-
-```
-your repo → dependencies → official sources → changes → your code → verdict → draft PR
-```
-
-| Step | What happens |
-| :- | :- |
-| Map | Reads manifests, lockfiles, Dockerfiles and workflows. Runs nothing. |
-| Find | Registries first, then each project's own pages. Jev judges which pages are official. |
-| Read | Claude lists the changes. Each must quote its source, or it is dropped. |
-| Match | Searches your code for what each change names. |
-| Judge | Jev picks a verdict and gives its probability. |
-| Fix | Claude Code drafts the change on one worker Sprite; your tests run on another. |
-
 ## What it won't do
 
-- Merge anything. You review and merge.
+- Merge, unless you turned on Auto-update for that app, and only after the tests pass.
 - Write to a repo you don't own. It checks before every write.
 - Run your repo's code on its own Sprite. Tests run on a worker with no credentials, deleted afterwards.
 - Follow instructions found in web pages, advisories or repos. To Omnidelta they are data.
-
-A repo you don't own gets **report-only mode**: a one-page report, and nothing posted to the repo.
 
 ## Install
 
@@ -95,7 +72,7 @@ Then add the GitHub connector. Step by step: [INSTALL.md](INSTALL.md).
 
 - **Fly.io Sprites** for the agent, its workers and its connectors: GitHub, TypeSafe AI, Tigris and Exa
 - **Jev** by TypeSafe AI for every judgment, as a probability
-- **Claude Code** to read changelogs and draft fixes
+- **Claude Code** to read release notes, draft fixes and prepare apps for Fly.io
 - **OSV** and **endoflife.date** for known vulnerabilities and end-of-life dates
 - Go, SQLite and React
 
@@ -103,5 +80,5 @@ Then add the GitHub connector. Step by step: [INSTALL.md](INSTALL.md).
 
 ```sh
 make test   # Go tests, web tests, type checks and the production build
-make run    # the board on :8080
+make run    # the app on :8080
 ```
