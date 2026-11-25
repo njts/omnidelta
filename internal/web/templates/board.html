@@ -1,0 +1,36 @@
+{{define "title"}}{{.Workspace.FullName}}{{end}}
+{{define "content"}}
+<h1>{{.Workspace.FullName}}</h1>
+<p class="meta"><a href="{{.Workspace.URL}}">{{.Workspace.URL}}</a></p>
+<p class="status" role="status" data-status></p>
+<div class="board" data-board>
+{{range .Columns}}
+  <section class="column" data-column="{{.Key}}" aria-labelledby="col-{{.Key}}">
+    <h2 id="col-{{.Key}}">{{.Label}} <span class="count">{{len .Cards}}</span></h2>
+    <ol class="cards">
+    {{range .Cards}}{{$card := .}}
+      <li class="card" draggable="true" data-card="{{.ID}}">
+        <p class="card-meta">
+          <span>{{.Kind.Label}}{{with .Severity}} · {{.}}{{end}}</span>
+          <span class="verdict-{{.Verdict}}">{{.Verdict.Label}}</span>
+          <span class="num">{{pct .Confidence}}</span>
+        </p>
+        <h3 class="card-title">{{.Title}}</h3>
+        {{with .Deadline}}<p class="deadline">By {{date .}}</p>{{end}}
+        {{range .Evidence}}{{with .Location}}<p class="evidence"><code>{{.}}</code></p>{{end}}{{end}}
+        <form class="move" method="post" action="/cards/{{.ID}}/move">
+          <label class="visually-hidden" for="move-{{.ID}}">Move to</label>
+          <select id="move-{{.ID}}" name="column">
+          {{range $.Columns}}<option value="{{.Key}}"{{if eq .Key $card.Column}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+          <button type="submit">Move</button>
+        </form>
+      </li>
+    {{end}}
+    </ol>
+  </section>
+{{end}}
+</div>
+{{if not .Total}}<p class="empty">No cards yet. Cards appear once the stack is mapped and its sources are watched.</p>{{end}}
+{{end}}
+{{define "scripts"}}<script src="/static/board.js" defer></script>{{end}}

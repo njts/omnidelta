@@ -1,0 +1,367 @@
+// Package store keeps the board state in SQLite on the Sprite's disk.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+
+	"github.com/njts/omnidelta/internal/model"
+)
+
+// ErrNotFound is returned when a requested row does not exist.
+var ErrNotFound = errors.New("not found")
+
+const (
+	timeLayout = time.RFC3339Nano
+	dateLayout = "2006-01-02"
+)
+
+// Store is the board state.
+type Store struct{ db *sql.DB }
+
+// Open opens the database at path, creating it if needed, and applies
+// pending migrations.
+func Open(path string) (*Store, error) {
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	// One connection serialises writes and keeps SQLite free of SQLITE_BUSY.
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if err := s.migrate(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+	var current int
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	for v := current + 1; v <= len(migrations); v++ {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("migration %d: %w", v, err)
+		}
+		if _, err := tx.ExecContext(ctx, migrations[v-1]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %d: %w", v, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, v, now()); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("record migration %d: %w", v, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %d: %w", v, err)
+		}
+	}
+	return nil
+}
+
+func now() string { return time.Now().UTC().Format(timeLayout) }
+
+func parseTime(s string) time.Time {
+	t, _ := time.Parse(timeLayout, s)
+	return t
+}
+
+type scanner interface{ Scan(dest ...any) error }
+
+// ---- workspaces ----
+
+// CreateWorkspace adds owner/repo, or returns the existing workspace for it.
+// Names compare case-insensitively, as on GitHub.
+func (s *Store) CreateWorkspace(ctx context.Context, owner, repo string) (model.Workspace, error) {
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO workspaces (owner, repo, created_at) VALUES (?, ?, ?) ON CONFLICT (owner, repo) DO NOTHING`,
+		owner, repo, now()); err != nil {
+		return model.Workspace{}, fmt.Errorf("insert workspace: %w", err)
+	}
+	return scanWorkspace(s.db.QueryRowContext(ctx,
+		`SELECT id, owner, repo, created_at FROM workspaces WHERE owner = ? AND repo = ?`, owner, repo))
+}
+
+// Workspace returns one workspace.
+func (s *Store) Workspace(ctx context.Context, id int64) (model.Workspace, error) {
+	return scanWorkspace(s.db.QueryRowContext(ctx,
+		`SELECT id, owner, repo, created_at FROM workspaces WHERE id = ?`, id))
+}
+
+// WorkspaceSummary is a workspace with its count of open cards.
+type WorkspaceSummary struct {
+	model.Workspace
+	Open int
+}
+
+// WorkspaceSummaries lists every workspace, sorted by name.
+func (s *Store) WorkspaceSummaries(ctx context.Context) ([]WorkspaceSummary, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT w.id, w.owner, w.repo, w.created_at,
+       SUM(CASE WHEN c.id IS NOT NULL AND c.column_name NOT IN ('done', 'dismissed') THEN 1 ELSE 0 END)
+FROM workspaces w
+LEFT JOIN cards c ON c.workspace_id = w.id
+GROUP BY w.id
+ORDER BY w.owner, w.repo`)
+	if err != nil {
+		return nil, fmt.Errorf("list workspaces: %w", err)
+	}
+	defer rows.Close()
+	var out []WorkspaceSummary
+	for rows.Next() {
+		var ws WorkspaceSummary
+		var created string
+		if err := rows.Scan(&ws.ID, &ws.Owner, &ws.Repo, &created, &ws.Open); err != nil {
+			return nil, fmt.Errorf("scan workspace: %w", err)
+		}
+		ws.CreatedAt = parseTime(created)
+		out = append(out, ws)
+	}
+	return out, rows.Err()
+}
+
+func scanWorkspace(row scanner) (model.Workspace, error) {
+	var w model.Workspace
+	var created string
+	if err := row.Scan(&w.ID, &w.Owner, &w.Repo, &created); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.Workspace{}, ErrNotFound
+		}
+		return model.Workspace{}, fmt.Errorf("scan workspace: %w", err)
+	}
+	w.CreatedAt = parseTime(created)
+	return w, nil
+}
+
+// ---- cards ----
+
+const cardColumns = `c.id, c.workspace_id, c.title, c.summary, c.kind, c.verdict, c.confidence, c.deadline,
+c.severity, c.column_name, c.evidence, c.source_url, c.created_at, c.updated_at`
+
+// boardOrder puts breaking items first, then the nearest deadlines.
+const boardOrder = `CASE c.verdict WHEN 'breaking' THEN 0 WHEN 'act_by_date' THEN 1 WHEN 'worth_implementing' THEN 2 ELSE 3 END,
+c.deadline IS NULL, c.deadline, c.id`
+
+func validateCard(c model.Card) error {
+	switch {
+	case c.WorkspaceID == 0:
+		return errors.New("card: workspace is required")
+	case strings.TrimSpace(c.Title) == "":
+		return errors.New("card: title is required")
+	case !c.Kind.Valid():
+		return fmt.Errorf("card: unknown kind %q", c.Kind)
+	case !c.Verdict.Valid():
+		return fmt.Errorf("card: unknown verdict %q", c.Verdict)
+	case c.Confidence < 0 || c.Confidence > 1:
+		return fmt.Errorf("card: confidence %v is outside 0..1", c.Confidence)
+	case c.Column != "" && !c.Column.Valid():
+		return fmt.Errorf("card: unknown column %q", c.Column)
+	case c.Severity != "" && c.Kind != model.KindSecurity:
+		return errors.New("card: severity applies to security items only")
+	case c.Severity != "" && !c.Severity.Valid():
+		return fmt.Errorf("card: unknown severity %q", c.Severity)
+	}
+	return nil
+}
+
+// InsertCard stores a new card. An empty column means New.
+func (s *Store) InsertCard(ctx context.Context, c model.Card) (model.Card, error) {
+	if err := validateCard(c); err != nil {
+		return model.Card{}, err
+	}
+	if c.Column == "" {
+		c.Column = model.ColumnNew
+	}
+	evidence := c.Evidence
+	if evidence == nil {
+		evidence = []model.Evidence{}
+	}
+	ev, err := json.Marshal(evidence)
+	if err != nil {
+		return model.Card{}, fmt.Errorf("encode evidence: %w", err)
+	}
+	var deadline, severity any
+	if c.Deadline != nil {
+		deadline = c.Deadline.UTC().Format(dateLayout)
+	}
+	if c.Severity != "" {
+		severity = string(c.Severity)
+	}
+	ts := now()
+	res, err := s.db.ExecContext(ctx, `
+INSERT INTO cards (workspace_id, title, summary, kind, verdict, confidence, deadline, severity,
+                   column_name, evidence, source_url, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.WorkspaceID, c.Title, c.Summary, string(c.Kind), string(c.Verdict), c.Confidence, deadline, severity,
+		string(c.Column), string(ev), c.SourceURL, ts, ts)
+	if err != nil {
+		return model.Card{}, fmt.Errorf("insert card: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return model.Card{}, fmt.Errorf("insert card: %w", err)
+	}
+	return s.Card(ctx, id)
+}
+
+// Card returns one card.
+func (s *Store) Card(ctx context.Context, id int64) (model.Card, error) {
+	return scanCard(s.db.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM cards c WHERE c.id = ?`, id))
+}
+
+// Cards lists a workspace's cards in board order.
+func (s *Store) Cards(ctx context.Context, workspaceID int64) ([]model.Card, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+cardColumns+` FROM cards c WHERE c.workspace_id = ? ORDER BY `+boardOrder, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list cards: %w", err)
+	}
+	defer rows.Close()
+	var out []model.Card
+	for rows.Next() {
+		c, err := scanCard(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// AttentionCard is a card on the all-repos view, with its repo name.
+type AttentionCard struct {
+	model.Card
+	Workspace string
+}
+
+// AttentionCards lists open, non-ignored cards that are breaking, dated or
+// security, across every workspace, nearest deadline first.
+func (s *Store) AttentionCards(ctx context.Context) ([]AttentionCard, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT `+cardColumns+`, w.owner || '/' || w.repo
+FROM cards c JOIN workspaces w ON w.id = c.workspace_id
+WHERE c.column_name NOT IN ('done', 'dismissed')
+  AND c.verdict <> 'ignore'
+  AND (c.verdict IN ('breaking', 'act_by_date') OR c.deadline IS NOT NULL OR c.kind = 'security')
+ORDER BY c.deadline IS NULL, c.deadline, `+boardOrder)
+	if err != nil {
+		return nil, fmt.Errorf("list attention cards: %w", err)
+	}
+	defer rows.Close()
+	var out []AttentionCard
+	for rows.Next() {
+		var ac AttentionCard
+		c, err := scanCard(rows, &ac.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		ac.Card = c
+		out = append(out, ac)
+	}
+	return out, rows.Err()
+}
+
+// Move is one recorded column change of a card.
+type Move struct {
+	CardID int64
+	From   model.Column
+	To     model.Column
+	At     time.Time
+}
+
+// MoveCard puts a card in another column and records the move. Moving a
+// card to its current column changes nothing.
+func (s *Store) MoveCard(ctx context.Context, id int64, to model.Column) (model.Card, error) {
+	if !to.Valid() {
+		return model.Card{}, fmt.Errorf("unknown column %q", to)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.Card{}, fmt.Errorf("move card: %w", err)
+	}
+	var from string
+	if err := tx.QueryRowContext(ctx, `SELECT column_name FROM cards WHERE id = ?`, id).Scan(&from); err != nil {
+		tx.Rollback()
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.Card{}, ErrNotFound
+		}
+		return model.Card{}, fmt.Errorf("move card: %w", err)
+	}
+	if model.Column(from) != to {
+		ts := now()
+		if _, err := tx.ExecContext(ctx, `UPDATE cards SET column_name = ?, updated_at = ? WHERE id = ?`, string(to), ts, id); err != nil {
+			tx.Rollback()
+			return model.Card{}, fmt.Errorf("move card: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO card_moves (card_id, from_column, to_column, at) VALUES (?, ?, ?, ?)`, id, from, string(to), ts); err != nil {
+			tx.Rollback()
+			return model.Card{}, fmt.Errorf("record move: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return model.Card{}, fmt.Errorf("move card: %w", err)
+	}
+	return s.Card(ctx, id)
+}
+
+// Moves lists a card's recorded moves, oldest first.
+func (s *Store) Moves(ctx context.Context, cardID int64) ([]Move, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT card_id, from_column, to_column, at FROM card_moves WHERE card_id = ? ORDER BY id`, cardID)
+	if err != nil {
+		return nil, fmt.Errorf("list moves: %w", err)
+	}
+	defer rows.Close()
+	var out []Move
+	for rows.Next() {
+		var m Move
+		var from, to, at string
+		if err := rows.Scan(&m.CardID, &from, &to, &at); err != nil {
+			return nil, fmt.Errorf("scan move: %w", err)
+		}
+		m.From, m.To, m.At = model.Column(from), model.Column(to), parseTime(at)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func scanCard(row scanner, extra ...any) (model.Card, error) {
+	var c model.Card
+	var kind, verdict, column, evidence, created, updated string
+	var deadline, severity sql.NullString
+	dest := append([]any{&c.ID, &c.WorkspaceID, &c.Title, &c.Summary, &kind, &verdict, &c.Confidence, &deadline,
+		&severity, &column, &evidence, &c.SourceURL, &created, &updated}, extra...)
+	if err := row.Scan(dest...); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.Card{}, ErrNotFound
+		}
+		return model.Card{}, fmt.Errorf("scan card: %w", err)
+	}
+	c.Kind, c.Verdict, c.Column = model.Kind(kind), model.Verdict(verdict), model.Column(column)
+	c.Severity = model.Severity(severity.String)
+	if deadline.Valid {
+		if t, err := time.Parse(dateLayout, deadline.String); err == nil {
+			c.Deadline = &t
+		}
+	}
+	if err := json.Unmarshal([]byte(evidence), &c.Evidence); err != nil {
+		return model.Card{}, fmt.Errorf("decode evidence of card %d: %w", c.ID, err)
+	}
+	c.CreatedAt, c.UpdatedAt = parseTime(created), parseTime(updated)
+	return c, nil
+}

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Build the Linux binary, push it to the main Sprite and (re)create the
+# service that serves the board on port 8080.
+set -euo pipefail
+
+SPRITE="${SPRITE:-omnidelta-main}"
+APP=/home/sprite/omnidelta
+cd "$(dirname "$0")/.."
+
+VERSION="$(git describe --always --dirty 2>/dev/null || echo dev)"
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-s -w -X main.version=$VERSION" -o bin/omnidelta-linux-amd64 ./cmd/omnidelta
+
+sprite exec --no-stdin -s "$SPRITE" -- mkdir -p "$APP/bin" "$APP/data"
+sprite file push -p bin/omnidelta-linux-amd64 "$SPRITE:$APP/bin/omnidelta.new" >/dev/null
+
+# Recreate the service on every deploy so changed arguments take effect.
+sprite exec --no-stdin -s "$SPRITE" -- bash -c "
+set -e
+chmod 755 $APP/bin/omnidelta.new
+mv $APP/bin/omnidelta.new $APP/bin/omnidelta
+if sprite-env services get omnidelta >/dev/null 2>&1; then
+  sprite-env services delete omnidelta >/dev/null
+fi
+sprite-env services create omnidelta --cmd $APP/bin/omnidelta \
+  --args serve,-addr,:8080,-data,$APP/data \
+  --env DISABLE_AUTOUPDATER=1,CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+  --dir $APP --http-port 8080 --no-stream >/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  if curl -fsS localhost:8080/healthz >/dev/null 2>&1; then echo 'healthz: ok'; exit 0; fi
+  sleep 1
+done
+echo 'healthz: no answer after 10s'; tail -n 20 /.sprite/logs/services/omnidelta.log; exit 1
+"
+echo "deployed $VERSION to $SPRITE"

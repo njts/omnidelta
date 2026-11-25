@@ -1,0 +1,194 @@
+// Package model holds the types shared across Omnidelta: change kinds,
+// verdicts, board columns, workspaces and cards.
+package model
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Kind is what sort of upstream change a card describes.
+type Kind string
+
+const (
+	KindAPIChange   Kind = "api_change"
+	KindDeprecation Kind = "deprecation"
+	KindEndOfLife   Kind = "end_of_life"
+	KindSecurity    Kind = "security"
+	KindPricing     Kind = "pricing"
+	KindFeature     Kind = "feature"
+)
+
+// Kinds lists every kind in display order.
+var Kinds = []Kind{KindAPIChange, KindDeprecation, KindEndOfLife, KindSecurity, KindPricing, KindFeature}
+
+// Valid reports whether k is a known kind.
+func (k Kind) Valid() bool { return slices.Contains(Kinds, k) }
+
+// Label is the kind as shown on the board.
+func (k Kind) Label() string {
+	switch k {
+	case KindAPIChange:
+		return "API change"
+	case KindDeprecation:
+		return "Deprecation"
+	case KindEndOfLife:
+		return "End of life"
+	case KindSecurity:
+		return "Security"
+	case KindPricing:
+		return "Pricing"
+	case KindFeature:
+		return "Feature"
+	}
+	return string(k)
+}
+
+// Verdict is the decision about a change, made by the Decider (Jev).
+type Verdict string
+
+const (
+	VerdictBreaking          Verdict = "breaking"
+	VerdictActByDate         Verdict = "act_by_date"
+	VerdictWorthImplementing Verdict = "worth_implementing"
+	VerdictIgnore            Verdict = "ignore"
+)
+
+// Verdicts lists every verdict from most to least urgent.
+var Verdicts = []Verdict{VerdictBreaking, VerdictActByDate, VerdictWorthImplementing, VerdictIgnore}
+
+// Valid reports whether v is a known verdict.
+func (v Verdict) Valid() bool { return slices.Contains(Verdicts, v) }
+
+// Label is the verdict as shown on the board.
+func (v Verdict) Label() string {
+	switch v {
+	case VerdictBreaking:
+		return "Breaking"
+	case VerdictActByDate:
+		return "Act by date"
+	case VerdictWorthImplementing:
+		return "Worth implementing"
+	case VerdictIgnore:
+		return "Ignore"
+	}
+	return string(v)
+}
+
+// Column is a board column.
+type Column string
+
+const (
+	ColumnNew       Column = "new"
+	ColumnNeedsYou  Column = "needs_you"
+	ColumnDoIt      Column = "do_it"
+	ColumnInReview  Column = "in_review"
+	ColumnDone      Column = "done"
+	ColumnDismissed Column = "dismissed"
+)
+
+// Columns lists the board columns from left to right.
+var Columns = []Column{ColumnNew, ColumnNeedsYou, ColumnDoIt, ColumnInReview, ColumnDone, ColumnDismissed}
+
+// Valid reports whether c is a known column.
+func (c Column) Valid() bool { return slices.Contains(Columns, c) }
+
+// Label is the column heading.
+func (c Column) Label() string {
+	switch c {
+	case ColumnNew:
+		return "New"
+	case ColumnNeedsYou:
+		return "Needs you"
+	case ColumnDoIt:
+		return "Do it"
+	case ColumnInReview:
+		return "In review"
+	case ColumnDone:
+		return "Done"
+	case ColumnDismissed:
+		return "Dismissed"
+	}
+	return string(c)
+}
+
+// Severity applies to security items only.
+type Severity string
+
+const (
+	SeverityLow      Severity = "low"
+	SeverityMedium   Severity = "medium"
+	SeverityHigh     Severity = "high"
+	SeverityCritical Severity = "critical"
+)
+
+// Valid reports whether s is a known severity.
+func (s Severity) Valid() bool {
+	return slices.Contains([]Severity{SeverityLow, SeverityMedium, SeverityHigh, SeverityCritical}, s)
+}
+
+// Evidence ties a card to the code and to the source that justify it.
+type Evidence struct {
+	File    string `json:"file,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Snippet string `json:"snippet,omitempty"`
+	Quote   string `json:"quote,omitempty"` // verbatim text from the source
+	URL     string `json:"url,omitempty"`   // the source the quote comes from
+}
+
+// Location is "file:line", "file", or "" when the evidence has no file.
+func (e Evidence) Location() string {
+	switch {
+	case e.File == "":
+		return ""
+	case e.Line > 0:
+		return fmt.Sprintf("%s:%d", e.File, e.Line)
+	default:
+		return e.File
+	}
+}
+
+// Workspace is one watched GitHub repo with its own board.
+type Workspace struct {
+	ID        int64
+	Owner     string
+	Repo      string
+	CreatedAt time.Time
+}
+
+// FullName is "owner/repo".
+func (w Workspace) FullName() string { return w.Owner + "/" + w.Repo }
+
+// URL is the repo's GitHub page.
+func (w Workspace) URL() string { return "https://github.com/" + w.FullName() }
+
+// Card is one change that touches a workspace's code.
+type Card struct {
+	ID          int64
+	WorkspaceID int64
+	Title       string // leads with the work done, e.g. "Draft PR: upgrade lodash to 4.17.21"
+	Summary     string
+	Kind        Kind
+	Verdict     Verdict
+	Confidence  float64 // 0..1, the Decider's probability for Verdict
+	Deadline    *time.Time
+	Severity    Severity // security items only
+	Column      Column
+	Evidence    []Evidence
+	SourceURL   string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// Open reports whether the card is still on the active part of the board.
+func (c Card) Open() bool { return c.Column != ColumnDone && c.Column != ColumnDismissed }
+
+// NeedsAttention reports whether the card belongs on the all-repos view:
+// open, not ignored, and breaking, dated or security.
+func (c Card) NeedsAttention() bool {
+	if !c.Open() || c.Verdict == VerdictIgnore {
+		return false
+	}
+	return c.Verdict == VerdictBreaking || c.Verdict == VerdictActByDate || c.Deadline != nil || c.Kind == KindSecurity
+}

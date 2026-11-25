@@ -1,0 +1,26 @@
+{{define "title"}}Repos{{end}}
+{{define "content"}}
+<h1>Repos</h1>
+<form class="add" method="post" action="/workspaces">
+  <label for="repo">Watch a GitHub repo</label>
+  <input id="repo" name="repo" type="text" value="{{.Value}}" placeholder="github.com/owner/repo" required autocomplete="off" spellcheck="false">
+  <button type="submit">Watch</button>
+</form>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{if .Workspaces}}
+<table class="list">
+  <thead><tr><th scope="col">Repo</th><th scope="col" class="num">Open</th><th scope="col">Added</th></tr></thead>
+  <tbody>
+  {{range .Workspaces}}
+    <tr>
+      <td><a href="/w/{{.ID}}">{{.FullName}}</a></td>
+      <td class="num">{{.Open}}</td>
+      <td>{{date .CreatedAt}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">No repos yet. Add one above.</p>
+{{end}}
+{{end}}

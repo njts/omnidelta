@@ -1,0 +1,133 @@
+// Command omnidelta is the Omnidelta agent: the board server and its
+// operational commands.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/njts/omnidelta/internal/claude"
+	"github.com/njts/omnidelta/internal/doctor"
+	"github.com/njts/omnidelta/internal/gateway"
+	"github.com/njts/omnidelta/internal/store"
+	"github.com/njts/omnidelta/internal/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const (
+	readerModel = "claude-haiku-5-5"
+	spritesAPI  = "https://api.sprites.dev"
+	mainSprite  = "omnidelta-main"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "serve":
+		err = serve(os.Args[2:])
+	case "doctor":
+		err = runDoctor(os.Args[2:])
+	case "version":
+		fmt.Println(version)
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "omnidelta:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `usage: omnidelta <command> [flags]
+
+commands:
+  serve     run the board
+  doctor    check connectors, the Claude token and the Sprites token (run on the main Sprite)
+  version   print the build version`)
+}
+
+func serve(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	addr := fs.String("addr", ":8080", "listen address")
+	dataDir := fs.String("data", "data", "directory for the SQLite database")
+	fs.Parse(args)
+
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
+		return err
+	}
+	st, err := store.Open(filepath.Join(*dataDir, "omnidelta.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	handler, err := web.New(st, log)
+	if err != nil {
+		return err
+	}
+
+	srv := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdown)
+	}()
+
+	log.Info("omnidelta listening", "addr", *addr, "version", version)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func runDoctor(args []string) error {
+	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
+	secrets := fs.String("secrets", "/home/sprite/omnidelta/secrets", "directory holding claude_token and sprites_token")
+	fs.Parse(args)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	results := doctor.Run(ctx, doctor.Config{
+		Gateway:          gateway.New(),
+		Claude:           claude.Runner{TokenFile: filepath.Join(*secrets, "claude_token"), Model: readerModel},
+		SpritesTokenFile: filepath.Join(*secrets, "sprites_token"),
+		SpritesAPI:       spritesAPI,
+		MainSprite:       mainSprite,
+		HTTP:             &http.Client{Timeout: 30 * time.Second},
+	})
+
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	failed := 0
+	for _, r := range results {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", r.Status, r.Name, r.Detail)
+		if r.Status == doctor.Fail {
+			failed++
+		}
+	}
+	tw.Flush()
+	if failed > 0 {
+		return fmt.Errorf("%d check(s) failed", failed)
+	}
+	return nil
+}
