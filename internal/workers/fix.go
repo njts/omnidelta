@@ -8,13 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
+
+	"github.com/njts/omnidelta/internal/claude"
 )
 
-// FixDomains are all a fix worker may reach: Claude Code with a
-// subscription token needs only the API.
+// FixDomains are all a fix worker may reach: Claude Code, with a
+// subscription token or an API key, needs only the API.
 var FixDomains = []string{"api.anthropic.com"}
 
 // ErrNoChange means Claude made no change to the repo.
@@ -24,6 +25,7 @@ var ErrNoChange = errors.New("the fix worker changed nothing")
 type Fixer struct {
 	Factory   Factory
 	TokenFile string // holds the Claude token; read per run, passed with one command
+	KeyFile   string // holds a Console API key, used instead of TokenFile when set
 	Model     string
 }
 
@@ -53,9 +55,9 @@ const maxRepo = 9 << 20
 // Fix runs Claude Code on a fix worker with prompt, in a copy of the repo at
 // dir, and returns what it changed. progress hears each step.
 func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(string)) (Patch, error) {
-	token, err := os.ReadFile(f.TokenFile)
+	cred, err := claude.Credential(f.TokenFile, f.KeyFile)
 	if err != nil {
-		return Patch{}, fmt.Errorf("read the Claude token: %w", err)
+		return Patch{}, err
 	}
 	repo, err := tarDir(dir, maxRepo)
 	if err != nil {
@@ -79,9 +81,7 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 	}
 
 	progress("Claude is drafting the change")
-	env := append(append([]string{}, BaseEnv...),
-		"CLAUDE_CODE_OAUTH_TOKEN="+strings.TrimSpace(string(token)),
-		"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
+	env := append(append([]string{}, BaseEnv...), cred, "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	runCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	out, err := m.Run(runCtx, env, RepoDir, nil, "claude", ClaudeArgs(prompt, f.Model)...)

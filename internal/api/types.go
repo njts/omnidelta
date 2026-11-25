@@ -1,6 +1,10 @@
 package api
 
-import "github.com/njts/omnidelta/internal/model"
+import (
+	"time"
+
+	"github.com/njts/omnidelta/internal/model"
+)
 
 // The TypeScript client types are generated from this file and from
 // internal/model (make types). Change the Go structs, never the generated file.
@@ -148,4 +152,31 @@ type Event struct {
 	Card        *model.Card      `json:"card,omitempty"`
 	Workspace   *model.Workspace `json:"workspace,omitempty"`
 	Item        *model.StackItem `json:"item,omitempty"`
+}
+
+// ConnectionStatus says whether something Omnidelta uses works.
+type ConnectionStatus string
+
+const (
+	ConnectionStatusOK      ConnectionStatus = "ok"
+	ConnectionStatusMissing ConnectionStatus = "missing" // not set up
+	ConnectionStatusFailing ConnectionStatus = "failing" // set up, but the check failed
+)
+
+// Connection is one service or credential Omnidelta uses.
+type Connection struct {
+	Key      string           `json:"key"`
+	Name     string           `json:"name"`
+	Role     string           `json:"role"` // what Omnidelta uses it for
+	Required bool             `json:"required"`
+	Status   ConnectionStatus `json:"status"`
+	Detail   string           `json:"detail"`             // what the check found
+	Fallback string           `json:"fallback,omitempty"` // what Omnidelta does without it
+}
+
+// Connections is the answer of GET /api/settings/connections.
+type Connections struct {
+	Items     []Connection `json:"items"`
+	Ready     bool         `json:"ready"` // every required connection works
+	CheckedAt time.Time    `json:"checkedAt"`
 }

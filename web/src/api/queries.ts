@@ -11,6 +11,7 @@ export const keys = {
   attention: ["attention"] as const,
   stack: (workspaceId: number) => ["stack", workspaceId] as const,
   githubApp: ["github-app"] as const,
+  connections: ["connections"] as const,
 };
 
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: client.meta, staleTime: Infinity });
@@ -149,3 +150,16 @@ export function useFixCard(workspaceId: number) {
 
 /** Who opens pull requests, and how to give Omnidelta its own GitHub App. */
 export const useGitHubApp = () => useQuery({ queryKey: keys.githubApp, queryFn: client.githubApp, staleTime: 0 });
+
+/** What Omnidelta can use: each connector and credential, checked on the Sprite. */
+export const useConnections = () =>
+  useQuery({ queryKey: keys.connections, queryFn: client.connections, staleTime: 60_000, retry: false });
+
+/** Checks every connection again, now. */
+export function useCheckConnections() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: client.checkConnections,
+    onSuccess: (data) => qc.setQueryData(keys.connections, data),
+  });
+}

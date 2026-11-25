@@ -1,5 +1,6 @@
 import { useSearchParams } from "react-router";
-import { useGitHubApp } from "../api/queries";
+import type { Connection } from "../api/api.gen";
+import { useCheckConnections, useConnections, useGitHubApp } from "../api/queries";
 import { ErrorState, Skeleton } from "../components/States";
 
 const logo = "/assets/slack-avatar-light.png";
@@ -10,6 +11,63 @@ const returns: Record<string, { text: string; error?: boolean }> = {
   failed: { text: "GitHub created the app, but Omnidelta could not finish setting it up. The service log has the reason.", error: true },
   expired: { text: "That setup link has expired or was not started here. Start again below.", error: true },
 };
+
+const statusLabels: Record<Connection["status"], string> = { ok: "Working", missing: "Not connected", failing: "Failing" };
+
+/** One connection: what it is for, whether it works, and what Omnidelta does without it. */
+function ConnectionRow({ c }: { c: Connection }) {
+  const tone = c.status === "ok" ? "ok" : c.status === "failing" || c.required ? "bad" : "off";
+  const detail = c.status === "missing" && c.fallback ? `${c.detail} Without it: ${c.fallback}` : c.detail;
+  return (
+    <li className="conn">
+      <p className="conn-head">
+        <span className="conn-name">{c.name}</span>
+        {c.required && <span className="card-note">Required</span>}
+        <span className={`conn-status conn-${tone}`}>{statusLabels[c.status]}</span>
+      </p>
+      <p className="conn-role">{c.role}</p>
+      {detail && <p className="item-note">{detail}</p>}
+    </li>
+  );
+}
+
+/** Every connector and credential, checked on the Sprite, with a way to check again. */
+function Connections() {
+  const conns = useConnections();
+  const check = useCheckConnections();
+  const checked = conns.data ? new Date(conns.data.checkedAt) : undefined;
+  return (
+    <section className="settings-section" aria-labelledby="settings-conns">
+      <div className="settings-head">
+        <h2 id="settings-conns">Connections</h2>
+        <button type="button" className="btn-quiet" onClick={() => check.mutate()} disabled={check.isPending || conns.isPending}>
+          {check.isPending ? "Checking…" : "Check again"}
+        </button>
+      </div>
+      <p>GitHub and Claude are required. Without any other, Omnidelta does the work another way, and says how below.</p>
+      {conns.isPending && <Skeleton lines={6} label="Checking each connection" />}
+      {conns.isError && <ErrorState title="The connections could not be checked" error={conns.error} onRetry={() => void conns.refetch()} />}
+      {check.isError && (
+        <p className="settings-return error" role="alert">
+          The check did not finish: {check.error.message}
+        </p>
+      )}
+      {conns.data && (
+        <>
+          <p className={conns.data.ready ? "item-note" : "settings-return error"} role="status">
+            {conns.data.ready ? "Everything required works." : "Something required is missing or failing: Omnidelta cannot watch repos until it works."}{" "}
+            Checked at {checked?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+          </p>
+          <ul className="conns">
+            {conns.data.items.map((c) => (
+              <ConnectionRow key={c.key} c={c} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
 
 export function SettingsPage() {
   const app = useGitHubApp();
@@ -22,6 +80,8 @@ export function SettingsPage() {
         <h1>Settings</h1>
         <p className="meta">How Omnidelta works on your repos.</p>
       </div>
+
+      <Connections />
 
       <section className="settings-section" aria-labelledby="settings-prs">
         <h2 id="settings-prs">Pull requests</h2>
@@ -68,7 +128,7 @@ export function SettingsPage() {
           <div className="settings-body">
             <p>
               Pull requests are opened as you{app.data.owner ? ` (${app.data.owner})` : ""}, through the GitHub connector. Give Omnidelta
-              its own GitHub App and they come from <strong>omnidelta[bot]</strong> instead, under its own name and logo.
+              its own GitHub App and they come from the app's bot instead, under its own name and logo.
             </p>
             {app.data.createUrl && app.data.manifest && (
               <form method="post" action={app.data.createUrl}>

@@ -20,14 +20,15 @@ import (
 type Config struct {
 	Store   *store.Store
 	Hub     *api.Hub
-	Mapper  api.Mapper       // nil when repos are not mapped
-	Sources api.SourceFinder // nil when sources are not looked for
-	Ticker  api.Ticker       // nil when no work is scheduled
-	Checker api.Checker      // nil when changes are not judged
-	Fixes   api.Fixes        // nil when fixes are not drafted
-	Busy    func() []string  // the work in progress; nil when not reported
-	Owners  api.Owners       // tells repos the user owns; nil without the GitHub connector
-	Setup   *setup.GitHubApp // creates Omnidelta's GitHub App; nil without the GitHub connector
+	Mapper  api.Mapper         // nil when repos are not mapped
+	Sources api.SourceFinder   // nil when sources are not looked for
+	Ticker  api.Ticker         // nil when no work is scheduled
+	Checker api.Checker        // nil when changes are not judged
+	Fixes   api.Fixes          // nil when fixes are not drafted
+	Busy    func() []string    // the work in progress; nil when not reported
+	Owners  api.Owners         // tells repos the user owns; nil without the GitHub connector
+	Setup   *setup.GitHubApp   // creates Omnidelta's GitHub App; nil without the GitHub connector
+	Conns   *setup.Connections // checks what Omnidelta can use; nil when not reported
 	Log     *slog.Logger
 	Version string
 	App     fs.FS // the built web app; ui.Built() in production
@@ -42,6 +43,10 @@ func New(c Config) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
 		Version: c.Version, Busy: c.Busy, Owners: c.Owners}))
+	if c.Conns != nil {
+		mux.HandleFunc("GET /api/settings/connections", c.Conns.Status)
+		mux.HandleFunc("POST /api/settings/connections/check", c.Conns.Check)
+	}
 	if c.Setup != nil {
 		mux.HandleFunc("GET /api/settings/github-app", c.Setup.Status)
 		mux.HandleFunc("GET /setup/github-app/callback", c.Setup.Callback)

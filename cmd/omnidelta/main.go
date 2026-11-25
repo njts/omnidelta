@@ -93,18 +93,27 @@ func serve(args []string) error {
 	addr := fs.String("addr", ":8080", "listen address")
 	dataDir := fs.String("data", "data", "directory for the SQLite database and repo snapshots")
 	repos := fs.String("repos", "", "development only: read owner/repo from this folder's repo subfolder instead of GitHub")
-	secrets := fs.String("secrets", "/home/sprite/omnidelta/secrets", "folder holding the Claude and Sprites tokens and the GitHub App's key, mode 600")
+	secrets := fs.String("secrets", "/home/sprite/omnidelta/secrets", "folder holding the Claude credential, the Sprites token and the GitHub App's key, mode 600")
 	claudeToken := fs.String("claude-token", "", "file holding the Claude subscription token (default: claude_token in -secrets)")
+	anthropicKey := fs.String("anthropic-key", "", "file holding a Console API key, used instead of the subscription token (default: anthropic_api_key in -secrets)")
 	spritesToken := fs.String("sprites-token", "", "file holding the Sprites API token, for worker Sprites (default: sprites_token in -secrets)")
 	fs.Parse(args)
 	if *claudeToken == "" {
 		*claudeToken = filepath.Join(*secrets, "claude_token")
+	}
+	if *anthropicKey == "" {
+		*anthropicKey = filepath.Join(*secrets, "anthropic_api_key")
 	}
 	if *spritesToken == "" {
 		*spritesToken = filepath.Join(*secrets, "sprites_token")
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	tokenFile, keyFile, err := claudeCredential(*claudeToken, *anthropicKey)
+	if err != nil {
+		log.Error("no Claude credential is used", "err", err)
+	}
+	hasClaude := tokenFile != "" || keyFile != ""
 	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
 		return err
 	}
@@ -155,7 +164,7 @@ func serve(args []string) error {
 	if exa != nil {
 		reading.Pages = exa
 	}
-	decider := chooseDecider(conns, gw, *claudeToken, log)
+	decider := chooseDecider(conns, gw, tokenFile, keyFile, log)
 	watcher := &watch.Watcher{Store: st, Fetch: reading, Objects: objects, Log: log, Decider: decider,
 		RepoDir: func(ws model.Workspace) string {
 			if *repos != "" {
@@ -174,11 +183,11 @@ func serve(args []string) error {
 		Vulns:      &vuln.Client{HTTP: &http.Client{}},
 		Lifecycles: &eol.Client{HTTP: &http.Client{}},
 	}
-	if hasToken(*claudeToken) {
+	if hasClaude {
 		// Long release notes take a while to read; six minutes covers the largest.
-		watcher.Reader = &extract.Reader{Runner: claude.Runner{TokenFile: *claudeToken, Model: readerModel, Timeout: 6 * time.Minute}}
+		watcher.Reader = &extract.Reader{Runner: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel, Timeout: 6 * time.Minute}}
 	} else {
-		log.Warn("no Claude token: sources are fetched but not read")
+		log.Warn("no Claude credential: sources are fetched but not read")
 	}
 	watching := watch.NewRunner(base, watcher, log, func(id int64, rep watch.Report) {
 		hub.Publish(api.Event{Type: api.EventTypeChangesFound, WorkspaceID: id})
@@ -223,10 +232,10 @@ func serve(args []string) error {
 	var fixes api.Fixes
 	var fixing *fix.Service
 	tok, tokErr := os.ReadFile(*spritesToken)
-	if ghClient != nil && hasToken(*claudeToken) && tokErr == nil {
+	if ghClient != nil && hasClaude && tokErr == nil {
 		factory := &workers.Sprites{Client: sprites.New(strings.TrimSpace(string(tok)))}
 		fixing = &fix.Service{Store: st, GitHub: ghClient, Apps: apps, Fetch: fetcher, Objects: objects, Log: log,
-			Fixer:  &workers.Fixer{Factory: factory, TokenFile: *claudeToken, Model: fixModel},
+			Fixer:  &workers.Fixer{Factory: factory, TokenFile: tokenFile, KeyFile: keyFile, Model: fixModel},
 			Tester: &workers.Tester{Factory: factory},
 			HTTP:   &http.Client{Timeout: 30 * time.Second},
 			Notify: func(c model.Card) {
@@ -237,7 +246,7 @@ func serve(args []string) error {
 		defer fixing.Wait()
 		fixes = fixing
 	} else {
-		log.Warn("fixes are not drafted: they need the GitHub connector, a Claude token and a Sprites token")
+		log.Warn("fixes are not drafted: they need the GitHub connector, a Claude credential and a Sprites token")
 	}
 
 	// Draft pull requests are followed so a merged one moves its card to
@@ -321,8 +330,12 @@ func serve(args []string) error {
 	if ghClient != nil {
 		owners = ghClient
 	}
+	checks := &setup.Connections{Run: func(ctx context.Context) []doctor.Result {
+		return doctor.Run(ctx, doctor.Config{Gateway: gw, Claude: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel},
+			SpritesTokenFile: *spritesToken, SpritesAPI: spritesAPI, MainSprite: spriteName(), HTTP: &http.Client{Timeout: 30 * time.Second}})
+	}}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
-		Fixes: fixes, Setup: appSetup, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners})
+		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners})
 	if err != nil {
 		return err
 	}
@@ -407,48 +420,82 @@ func chooseObjects(ctx context.Context, conns map[string]gateway.Connection, gw 
 }
 
 // chooseDecider picks Jev when its connector reaches this Sprite, and the
-// LLM decider with the Claude token otherwise. With neither, sources are not
-// looked for.
-func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, tokenFile string, log *slog.Logger) decide.Decider {
+// LLM decider with the Claude credential otherwise. With neither, sources
+// are not looked for.
+func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, tokenFile, keyFile string, log *slog.Logger) decide.Decider {
 	if _, ok := conns["typesafe"]; ok {
 		log.Info("decisions by Jev")
 		return &decide.Jev{GW: gw}
 	}
-	if hasToken(tokenFile) {
+	if tokenFile != "" || keyFile != "" {
 		log.Info("decisions by the LLM fallback", "model", readerModel)
-		return &decide.LLM{Runner: claude.Runner{TokenFile: tokenFile, Model: readerModel}}
+		return &decide.LLM{Runner: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel}}
 	}
-	log.Warn("no decider: connect TypeSafeAI or provide a Claude token; sources are not looked for")
+	log.Warn("no decider: connect TypeSafeAI or provide a Claude credential; sources are not looked for")
 	return nil
+}
+
+// spriteName is this Sprite's name, the prefix its connectors are granted
+// to: a Sprite's hostname is its name. Elsewhere it is the usual name.
+func spriteName() string {
+	if h, err := os.Hostname(); err == nil && h != "" && !strings.Contains(h, ".") {
+		return h
+	}
+	return mainSprite
+}
+
+// claudeCredential picks the install's one Claude credential: the
+// subscription token or the Console API key, whichever file holds one.
+// Both is refused: an API key in the environment outranks the token, so
+// an install uses exactly one.
+func claudeCredential(tokenFile, keyFile string) (token, key string, err error) {
+	t, k := hasToken(tokenFile), hasToken(keyFile)
+	switch {
+	case t && k:
+		return "", "", fmt.Errorf("both %s and %s hold a credential: keep exactly one", tokenFile, keyFile)
+	case t:
+		return tokenFile, "", nil
+	case k:
+		return "", keyFile, nil
+	}
+	return "", "", nil
 }
 
 func runDoctor(args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
-	secrets := fs.String("secrets", "/home/sprite/omnidelta/secrets", "directory holding claude_token and sprites_token")
+	secrets := fs.String("secrets", "/home/sprite/omnidelta/secrets", "directory holding the Claude credential (claude_token or anthropic_api_key) and sprites_token")
 	fs.Parse(args)
+	tokenFile, keyFile, credErr := claudeCredential(filepath.Join(*secrets, "claude_token"), filepath.Join(*secrets, "anthropic_api_key"))
+	if credErr != nil {
+		return credErr
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	results := doctor.Run(ctx, doctor.Config{
 		Gateway:          gateway.New(),
-		Claude:           claude.Runner{TokenFile: filepath.Join(*secrets, "claude_token"), Model: readerModel},
+		Claude:           claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel},
 		SpritesTokenFile: filepath.Join(*secrets, "sprites_token"),
 		SpritesAPI:       spritesAPI,
-		MainSprite:       mainSprite,
+		MainSprite:       spriteName(),
 		HTTP:             &http.Client{Timeout: 30 * time.Second},
 	})
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	failed := 0
 	for _, r := range results {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", r.Status, r.Name, r.Detail)
-		if r.Status == doctor.Fail {
-			failed++
+		need := "optional"
+		if r.Required {
+			need = "required"
 		}
+		detail := r.Detail
+		if r.Status == doctor.Missing && r.Fallback != "" {
+			detail += " Without it: " + r.Fallback
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Status, r.Name, need, detail)
 	}
 	tw.Flush()
-	if failed > 0 {
-		return fmt.Errorf("%d check(s) failed", failed)
+	if n := doctor.Failed(results); n > 0 {
+		return fmt.Errorf("%d check(s) failed", n)
 	}
 	return nil
 }

@@ -1,5 +1,7 @@
-// Package doctor checks, from inside the main Sprite, that every connector,
-// the Claude token and the Sprites token work. It makes one small call each.
+// Package doctor checks, from inside the main Sprite, what Omnidelta can
+// use: each connector, the Claude credential and the Sprites token. It
+// makes one small call each. Only GitHub and Claude are required; without
+// any other, Omnidelta falls back and says what it does instead.
 package doctor
 
 import (
@@ -21,16 +23,20 @@ import (
 type Status string
 
 const (
-	OK   Status = "ok"
-	Fail Status = "FAIL"
-	Skip Status = "skip"
+	OK      Status = "ok"
+	Missing Status = "missing" // not set up
+	Fail    Status = "failing" // set up, but the call failed
 )
 
 // Result of one check.
 type Result struct {
-	Name   string
-	Status Status
-	Detail string
+	Key      string // github, claude, typesafe, tigris, exa or sprites
+	Name     string
+	Role     string // what Omnidelta uses it for
+	Required bool
+	Status   Status
+	Detail   string // what the call returned, or why it failed
+	Fallback string // what Omnidelta does without it
 }
 
 // Config says what to check.
@@ -39,136 +45,158 @@ type Config struct {
 	Claude           claude.Runner
 	SpritesTokenFile string
 	SpritesAPI       string // "https://api.sprites.dev"
-	MainSprite       string // "omnidelta-main"
+	MainSprite       string // the main Sprite's name, which connectors are granted to by prefix
 	HTTP             *http.Client
 }
 
-// need says whether a missing connector counts as a failure.
-type need int
+// Checks are what is checked, in order.
+var Checks = []Result{
+	{Key: "github", Name: "GitHub", Required: true, Role: "Reads your repos, and opens draft pull requests on the ones you own."},
+	{Key: "claude", Name: "Claude", Required: true, Role: "Reads release notes into changes, and drafts fixes."},
+	{Key: "typesafe", Name: "TypeSafe AI (Jev)", Role: "Judges sources, verdicts and reachability, with a probability for each.",
+		Fallback: "Claude answers the same questions."},
+	{Key: "tigris", Name: "Tigris", Role: "Keeps page snapshots and test logs.", Fallback: "They are kept on the Sprite's disk."},
+	{Key: "exa", Name: "Exa", Role: "Searches the web for official sources the registries do not name.",
+		Fallback: "Sources come from registries, repos and known pages only."},
+	{Key: "sprites", Name: "Sprites API token", Role: "Creates the worker Sprites that draft fixes and run tests.",
+		Fallback: "Changes are judged, but no fix is drafted."},
+}
 
-const (
-	required need = iota
-	optional      // a missing connector is reported but not counted as a failure
-)
+// Failed counts the required checks that did not pass, and the optional
+// ones that are set up but fail.
+func Failed(results []Result) int {
+	n := 0
+	for _, r := range results {
+		if r.Status == Fail || r.Required && r.Status != OK {
+			n++
+		}
+	}
+	return n
+}
 
 // Run performs every check in order.
 func Run(ctx context.Context, cfg Config) []Result {
-	var out []Result
-	conns, err := cfg.Gateway.Connections(ctx)
-	if err != nil {
-		out = append(out, Result{"gateway", Fail, err.Error()})
-	} else {
-		out = append(out, Result{"gateway", OK, "connected: " + strings.Join(gateway.Providers(conns), ", ")})
-	}
-
-	connector := func(provider string, n need, hint string, call func(context.Context) (string, error)) {
-		if _, ok := conns[provider]; !ok {
-			if n == optional {
-				out = append(out, Result{provider, Skip, "not connected (" + hint + ")"})
-			} else {
-				out = append(out, Result{provider, Fail, "not connected: " + hint})
-			}
-			return
-		}
-		cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		defer cancel()
-		detail, err := call(cctx)
-		if err != nil {
-			out = append(out, Result{provider, Fail, err.Error()})
-			return
-		}
-		out = append(out, Result{provider, OK, detail})
-	}
-
+	conns, connErr := cfg.Gateway.Connections(ctx)
 	g := cfg.Gateway
-	connector("typesafe", required, "add the TypeSafeAI connector", func(ctx context.Context) (string, error) {
-		var r struct {
-			Models []struct{ Name string } `json:"models"`
+	var out []Result
+	for _, c := range Checks {
+		r := c
+		switch c.Key {
+		case "claude":
+			r.Status, r.Detail = checkClaude(ctx, cfg.Claude)
+		case "sprites":
+			r.Status, r.Detail = checkSprites(ctx, cfg)
+		default:
+			r.Status, r.Detail = connector(ctx, conns, connErr, c.Key, cfg.MainSprite, calls(g)[c.Key])
 		}
-		if err := g.JSON(ctx, "typesafe", http.MethodGet, "/v1/models", nil, &r); err != nil {
-			return "", err
-		}
-		var names []string
-		for _, m := range r.Models {
-			names = append(names, m.Name)
-		}
-		return "models: " + strings.Join(names, ", "), nil
-	})
-	connector("pinecone", required, "add the Pinecone connector", func(ctx context.Context) (string, error) {
-		var r struct {
-			Indexes []struct{ Name string } `json:"indexes"`
-		}
-		if err := g.JSON(ctx, "pinecone", http.MethodGet, "/indexes", nil, &r); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%d indexes", len(r.Indexes)), nil
-	})
-	connector("tigris", required, "add the Tigris connector", func(ctx context.Context) (string, error) {
-		var r struct {
-			Verified bool `json:"credential_verified"`
-		}
-		if err := g.JSON(ctx, "tigris", http.MethodGet, "/_sprites/verify", nil, &r); err != nil {
-			return "", err
-		}
-		if !r.Verified {
-			return "", errors.New("credential not verified")
-		}
-		return "credential verified", nil
-	})
-	connector("exa", required, "add the Exa connector", func(ctx context.Context) (string, error) {
-		var r struct {
-			Results []struct{ URL string } `json:"results"`
-		}
-		in := map[string]any{"query": "Fly.io Sprites documentation", "numResults": 1, "type": "auto", "stream": false}
-		if err := g.JSON(ctx, "exa", http.MethodPost, "/search", in, &r); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("search returned %d result", len(r.Results)), nil
-	})
-	connector("github", required, "add the GitHub connector with name prefix omnidelta-main", func(ctx context.Context) (string, error) {
-		var r struct {
-			Login string `json:"login"`
-		}
-		if err := g.JSON(ctx, "github", http.MethodGet, "/user", nil, &r); err != nil {
-			return "", err
-		}
-		return "authorized", nil
-	})
-	connector("slack_bot", optional, "used for Slack alerts", func(context.Context) (string, error) { return "connected", nil })
-	connector("agentmail", optional, "used for the email inbox", func(context.Context) (string, error) { return "connected", nil })
-
-	out = append(out, checkClaude(ctx, cfg.Claude))
-	out = append(out, checkSprites(ctx, cfg))
+		out = append(out, r)
+	}
 	return out
 }
 
-func checkClaude(ctx context.Context, r claude.Runner) Result {
+func connector(ctx context.Context, conns map[string]gateway.Connection, connErr error, provider, sprite string, call func(context.Context) (string, error)) (Status, string) {
+	if connErr != nil {
+		return Fail, "the connectors could not be listed: " + connErr.Error()
+	}
+	if _, ok := conns[provider]; !ok {
+		return Missing, fmt.Sprintf("Not connected. Add it under Sprites, Connectors in the Fly dashboard, with the access policy name prefix %s.", sprite)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	detail, err := call(cctx)
+	if err != nil {
+		return Fail, err.Error()
+	}
+	return OK, detail
+}
+
+// calls are the one small request made to each connector.
+func calls(g *gateway.Client) map[string]func(context.Context) (string, error) {
+	return map[string]func(context.Context) (string, error){
+		"github": func(ctx context.Context) (string, error) {
+			var r struct {
+				Login string `json:"login"`
+			}
+			if err := g.JSON(ctx, "github", http.MethodGet, "/user", nil, &r); err != nil {
+				return "", err
+			}
+			return "Signed in as " + r.Login + ".", nil
+		},
+		"typesafe": func(ctx context.Context) (string, error) {
+			var r struct {
+				Models []struct{ Name string } `json:"models"`
+			}
+			if err := g.JSON(ctx, "typesafe", http.MethodGet, "/v1/models", nil, &r); err != nil {
+				return "", err
+			}
+			var names []string
+			for _, m := range r.Models {
+				names = append(names, m.Name)
+			}
+			return "Models: " + strings.Join(names, ", ") + ".", nil
+		},
+		"tigris": func(ctx context.Context) (string, error) {
+			var r struct {
+				Verified bool `json:"credential_verified"`
+			}
+			if err := g.JSON(ctx, "tigris", http.MethodGet, "/_sprites/verify", nil, &r); err != nil {
+				return "", err
+			}
+			if !r.Verified {
+				return "", errors.New("the credential is not verified")
+			}
+			return "Credential verified.", nil
+		},
+		"exa": func(ctx context.Context) (string, error) {
+			var r struct {
+				Results []struct{ URL string } `json:"results"`
+			}
+			in := map[string]any{"query": "Fly.io Sprites documentation", "numResults": 1, "type": "auto", "stream": false}
+			if err := g.JSON(ctx, "exa", http.MethodPost, "/search", in, &r); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("A test search returned %d result.", len(r.Results)), nil
+		},
+	}
+}
+
+func checkClaude(ctx context.Context, r claude.Runner) (Status, string) {
+	if r.TokenFile == "" && r.KeyFile == "" {
+		return Missing, "No credential. Put a subscription token (from claude setup-token) in secrets/claude_token, or a Console API key in secrets/anthropic_api_key: one, not both."
+	}
 	schema := json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`)
 	res, err := r.Extract(ctx, "Set ok to true.", []byte("health check"), schema)
 	if err != nil {
-		return Result{"claude", Fail, err.Error()}
+		return Fail, err.Error()
 	}
-	return Result{"claude", OK, fmt.Sprintf("%s answered in %.1fs", strings.Join(res.Models, ", "), res.Duration.Seconds())}
+	kind := "subscription token"
+	if r.KeyFile != "" {
+		kind = "API key"
+	}
+	return OK, fmt.Sprintf("%s answered in %.1fs, with the %s.", strings.Join(res.Models, ", "), res.Duration.Seconds(), kind)
 }
 
-func checkSprites(ctx context.Context, cfg Config) Result {
+func checkSprites(ctx context.Context, cfg Config) (Status, string) {
 	raw, err := os.ReadFile(cfg.SpritesTokenFile)
+	if errors.Is(err, os.ErrNotExist) || err == nil && strings.TrimSpace(string(raw)) == "" {
+		return Missing, "No token. Put a Sprites token in secrets/sprites_token."
+	}
 	if err != nil {
-		return Result{"sprites", Fail, "read token: " + err.Error()}
+		return Fail, "read the token: " + err.Error()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.SpritesAPI+"/v1/sprites?prefix="+cfg.MainSprite, nil)
 	if err != nil {
-		return Result{"sprites", Fail, err.Error()}
+		return Fail, err.Error()
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(raw)))
 	resp, err := cfg.HTTP.Do(req)
 	if err != nil {
-		return Result{"sprites", Fail, err.Error()}
+		return Fail, err.Error()
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return Result{"sprites", Fail, fmt.Sprintf("API answered HTTP %d", resp.StatusCode)}
+		return Fail, fmt.Sprintf("The Sprites API answered HTTP %d.", resp.StatusCode)
 	}
-	return Result{"sprites", OK, "token accepted"}
+	return OK, "Token accepted."
 }

@@ -165,3 +165,30 @@ export interface Event {
   workspace?: model.Workspace;
   item?: model.StackItem;
 }
+/**
+ * ConnectionStatus says whether something Omnidelta uses works.
+ */
+export const ConnectionStatusOK = "ok";
+export const ConnectionStatusMissing = "missing"; // not set up
+export const ConnectionStatusFailing = "failing"; // set up, but the check failed
+export type ConnectionStatus = typeof ConnectionStatusOK | typeof ConnectionStatusMissing | typeof ConnectionStatusFailing;
+/**
+ * Connection is one service or credential Omnidelta uses.
+ */
+export interface Connection {
+  key: string;
+  name: string;
+  role: string; // what Omnidelta uses it for
+  required: boolean;
+  status: ConnectionStatus;
+  detail: string; // what the check found
+  fallback?: string; // what Omnidelta does without it
+}
+/**
+ * Connections is the answer of GET /api/settings/connections.
+ */
+export interface Connections {
+  items: Connection[];
+  ready: boolean; // every required connection works
+  checkedAt: string /* RFC 3339 */;
+}

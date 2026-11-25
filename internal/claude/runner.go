@@ -2,8 +2,10 @@
 // guards Omnidelta requires on every Sprite.
 //
 // Rules this package enforces:
-//   - authenticate only with CLAUDE_CODE_OAUTH_TOKEN, read from a file;
-//     strip every credential that would outrank it;
+//   - authenticate with exactly one credential, read from a file: a
+//     subscription token (CLAUDE_CODE_OAUTH_TOKEN) or a Console API key
+//     (ANTHROPIC_API_KEY); strip every other credential from the
+//     environment, so nothing outranks or redirects the chosen one;
 //   - never pass --bare: bare mode ignores CLAUDE_CODE_OAUTH_TOKEN;
 //   - never load settings, hooks or MCP servers from the working directory.
 package claude
@@ -41,7 +43,7 @@ var blockedEnv = map[string]bool{
 	"ANTHROPIC_API_KEY":       true,
 	"ANTHROPIC_AUTH_TOKEN":    true,
 	"ANTHROPIC_BASE_URL":      true,
-	"CLAUDE_CODE_OAUTH_TOKEN": true, // replaced with the token from TokenFile
+	"CLAUDE_CODE_OAUTH_TOKEN": true, // replaced with the credential from its file
 	"CLAUDE_CODE_USE_BEDROCK": true,
 	"CLAUDE_CODE_USE_VERTEX":  true,
 	"CLAUDE_CODE_USE_FOUNDRY": true,
@@ -51,8 +53,28 @@ var blockedEnv = map[string]bool{
 type Runner struct {
 	Bin       string        // path to claude; "claude" when empty
 	TokenFile string        // file holding CLAUDE_CODE_OAUTH_TOKEN
+	KeyFile   string        // file holding a Console API key, used instead of TokenFile when set
 	Model     string        // full model ID, e.g. "claude-haiku-5-5"
 	Timeout   time.Duration // per run; 3 minutes when zero
+}
+
+// Credential reads the install's one Claude credential and returns it as
+// the variable Claude Code reads it from: the API key when a key file is
+// set, the subscription token otherwise.
+func Credential(tokenFile, keyFile string) (string, error) {
+	name, file, what := "CLAUDE_CODE_OAUTH_TOKEN", tokenFile, "Claude token"
+	if keyFile != "" {
+		name, file, what = "ANTHROPIC_API_KEY", keyFile, "Anthropic API key"
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return "", fmt.Errorf("read the %s: %w", what, err)
+	}
+	v := strings.TrimSpace(string(raw))
+	if v == "" {
+		return "", fmt.Errorf("the %s file is empty", what)
+	}
+	return name + "=" + v, nil
 }
 
 // Result is a finished run.
@@ -70,16 +92,12 @@ func (r Runner) ExtractArgs(prompt string, schema json.RawMessage) []string {
 	return append(args, "--output-format", "json", "--json-schema", string(schema))
 }
 
-// Env is parent without blocked variables, plus the OAuth token and the
+// Env is parent without blocked variables, plus the one credential and the
 // switches that stop auto-updates and non-essential traffic.
 func (r Runner) Env(parent []string) ([]string, error) {
-	raw, err := os.ReadFile(r.TokenFile)
+	cred, err := Credential(r.TokenFile, r.KeyFile)
 	if err != nil {
-		return nil, fmt.Errorf("read Claude token: %w", err)
-	}
-	token := strings.TrimSpace(string(raw))
-	if token == "" {
-		return nil, errors.New("Claude token file is empty")
+		return nil, err
 	}
 	env := make([]string, 0, len(parent)+3)
 	for _, kv := range parent {
@@ -89,7 +107,7 @@ func (r Runner) Env(parent []string) ([]string, error) {
 		}
 	}
 	return append(env,
-		"CLAUDE_CODE_OAUTH_TOKEN="+token,
+		cred,
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 		"DISABLE_AUTOUPDATER=1",
 	), nil
