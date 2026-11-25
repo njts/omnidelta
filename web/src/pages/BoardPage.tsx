@@ -4,6 +4,7 @@ import { ApiError } from "../api/client";
 import type { Column } from "../api/model.gen";
 import { useBoard, useMeta, useMoveCard } from "../api/queries";
 import { Board, BoardSkeleton } from "../components/board/Board";
+import { CardDetail } from "../components/board/CardDetail";
 import type { Labels } from "../components/board/CardView";
 import { EmptyState, ErrorState } from "../components/States";
 import { Toast, type ToastMessage } from "../components/Toast";
@@ -26,6 +27,7 @@ export function BoardPage() {
   const meta = useMeta();
   const move = useMoveCard(id);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
   const toastId = useRef(0);
   const say = (text: string, tone: ToastMessage["tone"] = "info") => setToast({ id: ++toastId.current, text, tone });
 
@@ -63,6 +65,8 @@ export function BoardPage() {
   }
 
   const ws = board.data?.workspace;
+  // The open card is read from the live board, so it stays current.
+  const open = openId !== null && board.data ? findCard(board.data, openId)?.card : undefined;
   const total = board.data?.columns.reduce((n, c) => n + c.cards.length, 0) ?? 0;
   return (
     <div className="page">
@@ -72,7 +76,7 @@ export function BoardPage() {
       {board.isError && <ErrorState title="The board did not load" error={board.error} onRetry={() => void board.refetch()} />}
       {board.data && (
         <>
-          <Board board={board.data} labels={labels} onMove={onMove} />
+          <Board board={board.data} labels={labels} onMove={onMove} onOpen={(c) => setOpenId(c.id)} />
           {total === 0 &&
             (ws?.confirmedAt ? (
               <p className="empty">No cards yet. A card appears when a change in a watched source touches this code.</p>
@@ -84,6 +88,7 @@ export function BoardPage() {
             ))}
         </>
       )}
+      {open && ws && <CardDetail card={open} ws={ws} labels={labels} onClose={() => setOpenId(null)} />}
       <Toast message={toast} />
     </div>
   );

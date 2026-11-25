@@ -87,6 +87,11 @@ export interface Card {
   sourceUrl: string;
   createdAt: string /* RFC 3339 */;
   updatedAt: string /* RFC 3339 */;
+  /**
+   * How the verdict was reached, when a decider made the card.
+   */
+  probabilities?: { [key: string]: number /* float64 */}; // every verdict's probability
+  decidedBy?: string; // such as jev-1.14.0
 }
 
 //////////

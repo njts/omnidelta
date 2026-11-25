@@ -299,3 +299,126 @@ input[aria-invalid="true"] {
     max-width: none;
   }
 }
+
+/* A card in full */
+
+.detail {
+  top: var(--space-6);
+  gap: var(--space-3);
+  width: min(calc(100% - 2 * var(--space-2)), var(--detail-width));
+  max-height: calc(100% - 2 * var(--space-6));
+  overflow-y: auto;
+}
+
+.detail-kind {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.detail-title {
+  margin-top: calc(-1 * var(--space-2));
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+  text-wrap: pretty;
+}
+
+.detail-summary {
+  max-width: var(--measure);
+  color: var(--color-grey-1);
+}
+
+.detail-section {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.detail-section h3 {
+  padding-bottom: var(--space-1);
+  border-bottom: var(--line-hairline) solid var(--color-ink);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+}
+
+.detail-line {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.probs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.probs th {
+  width: 30%;
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  color: var(--color-grey-1);
+  font-weight: var(--weight-regular);
+  text-align: left;
+}
+
+.probs td.num {
+  width: 10%;
+  color: var(--color-grey-1);
+  text-align: right;
+}
+
+.probs-bar span {
+  display: block;
+  height: var(--bar-height);
+  background: var(--color-grey-2);
+}
+
+.probs-chosen th,
+.probs-chosen td.num {
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+}
+
+.probs-chosen .probs-bar span {
+  background: var(--color-ink);
+}
+
+.detail-evidence {
+  margin-top: 0;
+}
+
+/* The source's own words. Yellow stays with the code a change touches. */
+.quote {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: var(--space-2);
+  border-left: var(--line-rule) solid var(--color-ink);
+}
+
+.quote p {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quote cite {
+  font-style: normal;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.quote cite a {
+  color: var(--color-grey-1);
+}
+
+.quote + .quote {
+  margin-top: var(--space-2);
+}
+
+.detail-actions {
+  align-items: baseline;
+  gap: var(--space-3);
+}

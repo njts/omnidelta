@@ -29,7 +29,17 @@ const emptyHints: Record<string, string> = {
 
 const archive = new Set<string>(["done", "dismissed"]);
 
-function ColumnView({ column, labels, onMove }: { column: BoardColumn; labels: Labels; onMove: (cardId: number, to: Column) => void }) {
+function ColumnView({
+  column,
+  labels,
+  onMove,
+  onOpen,
+}: {
+  column: BoardColumn;
+  labels: Labels;
+  onMove: (cardId: number, to: Column) => void;
+  onOpen: (card: Card) => void;
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: column.key });
   const compact = archive.has(column.key);
   const cls = ["column", compact && "column-archive", isOver && "drop-target"].filter(Boolean).join(" ");
@@ -41,14 +51,31 @@ function ColumnView({ column, labels, onMove }: { column: BoardColumn; labels: L
       {column.cards.length === 0 && <p className="column-hint">{emptyHints[column.key]}</p>}
       <ol className="cards">
         {column.cards.map((card) => (
-          <CardView key={card.id} card={card} labels={labels} compact={compact} onMove={(to) => onMove(card.id, to)} />
+          <CardView
+            key={card.id}
+            card={card}
+            labels={labels}
+            compact={compact}
+            onMove={(to) => onMove(card.id, to)}
+            onOpen={() => onOpen(card)}
+          />
         ))}
       </ol>
     </section>
   );
 }
 
-export function Board({ board, labels, onMove }: { board: BoardData; labels: Labels; onMove: (cardId: number, to: Column) => void }) {
+export function Board({
+  board,
+  labels,
+  onMove,
+  onOpen,
+}: {
+  board: BoardData;
+  labels: Labels;
+  onMove: (cardId: number, to: Column) => void;
+  onOpen: (card: Card) => void;
+}) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: columnCoordinates }),
@@ -86,7 +113,7 @@ export function Board({ board, labels, onMove }: { board: BoardData; labels: Lab
     >
       <div className="board">
         {board.columns.map((col) => (
-          <ColumnView key={col.key} column={col} labels={labels} onMove={onMove} />
+          <ColumnView key={col.key} column={col} labels={labels} onMove={onMove} onOpen={onOpen} />
         ))}
       </div>
       <DragOverlay dropAnimation={null}>{active ? <CardOverlay card={active} labels={labels} /> : null}</DragOverlay>

@@ -80,6 +80,8 @@
   --column-min-height: 320px;
   --input-width: 320px;
   --dialog-width: 480px;
+  --detail-width: 720px;
+  --bar-height: 4px;
   --menu-width: 192px;
   --tooltip-width: 240px;
 }

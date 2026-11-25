@@ -43,7 +43,19 @@ function MoveMenu({ card, labels, onMove }: { card: Card; labels: Labels; onMove
   );
 }
 
-function CardBody({ card, labels, compact, onMove }: { card: Card; labels: Labels; compact: boolean; onMove?: (column: Column) => void }) {
+function CardBody({
+  card,
+  labels,
+  compact,
+  onMove,
+  onOpen,
+}: {
+  card: Card;
+  labels: Labels;
+  compact: boolean;
+  onMove?: (column: Column) => void;
+  onOpen?: () => void;
+}) {
   const files = card.evidence.filter((e) => e.file);
   const shown = compact ? [] : files.slice(0, maxEvidence);
   return (
@@ -64,7 +76,15 @@ function CardBody({ card, labels, compact, onMove }: { card: Card; labels: Label
           </Tooltip.Portal>
         </Tooltip.Root>
       </div>
-      <h3 className="card-title">{card.title}</h3>
+      <h3 className="card-title">
+        {onOpen ? (
+          <button type="button" className="card-open" onClick={onOpen} onKeyDown={stop}>
+            {card.title}
+          </button>
+        ) : (
+          card.title
+        )}
+      </h3>
       <p className="card-verdict">
         <span className={`verdict verdict-${card.verdict}`}>{labels.verdicts.get(card.verdict) ?? card.verdict}</span>
         {!compact && card.severity && <span className="card-note">{card.severity} severity</span>}
@@ -91,12 +111,24 @@ function CardBody({ card, labels, compact, onMove }: { card: Card; labels: Label
   );
 }
 
-export function CardView({ card, labels, compact, onMove }: { card: Card; labels: Labels; compact: boolean; onMove: (column: Column) => void }) {
+export function CardView({
+  card,
+  labels,
+  compact,
+  onMove,
+  onOpen,
+}: {
+  card: Card;
+  labels: Labels;
+  compact: boolean;
+  onMove: (column: Column) => void;
+  onOpen: () => void;
+}) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: card.id });
   const cls = ["card", compact && "card-compact", isDragging && "is-dragging"].filter(Boolean).join(" ");
   return (
     <li ref={setNodeRef} className={cls} {...attributes} {...listeners} aria-roledescription="card">
-      <CardBody card={card} labels={labels} compact={compact} onMove={onMove} />
+      <CardBody card={card} labels={labels} compact={compact} onMove={onMove} onOpen={onOpen} />
     </li>
   );
 }

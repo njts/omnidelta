@@ -185,6 +185,10 @@ type Card struct {
 	SourceURL   string     `json:"sourceUrl"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
+
+	// How the verdict was reached, when a decider made the card.
+	Probabilities map[string]float64 `json:"probabilities,omitempty"` // every verdict's probability
+	DecidedBy     string             `json:"decidedBy,omitempty"`     // such as jev-1.14.0
 }
 
 // Open reports whether the card is still on the active part of the board.

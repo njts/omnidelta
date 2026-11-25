@@ -110,6 +110,32 @@
   text-wrap: pretty;
 }
 
+/* Sources write titles as sentences; the board shows the first three lines
+   and the card's detail the rest. */
+.card-open {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.card-open:hover {
+  text-decoration: underline;
+  text-decoration-thickness: var(--line-hairline);
+  text-underline-offset: var(--line-rule);
+}
+
+.card-compact .card-open {
+  -webkit-line-clamp: 2;
+}
+
 .card-verdict {
   display: flex;
   flex-wrap: wrap;
@@ -190,10 +216,19 @@
   }
 }
 
-/* Done and Dismissed: titles and verdicts only. */
+/* Done and Dismissed: titles and verdicts only. Cards move out of them by
+   dragging; the narrow column has no room for the move menu. */
 .card-compact {
   padding: var(--space-1) 0;
   gap: 0;
+}
+
+.card-compact .card-move {
+  display: none;
+}
+
+.card-move {
+  white-space: nowrap;
 }
 
 .card-compact .card-title {

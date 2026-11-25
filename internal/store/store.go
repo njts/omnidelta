@@ -191,7 +191,11 @@ func parseNullTime(s sql.NullString) *time.Time {
 // ---- cards ----
 
 const cardColumns = `c.id, c.workspace_id, c.title, c.summary, c.kind, c.verdict, c.confidence, c.deadline,
-c.severity, c.column_name, c.evidence, c.source_url, c.created_at, c.updated_at`
+c.severity, c.column_name, c.evidence, c.source_url, c.created_at, c.updated_at,
+COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, '')`
+
+// cardJudgment joins each card to the judgment it was made from, if any.
+const cardJudgment = ` LEFT JOIN judgments j ON j.workspace_id = c.workspace_id AND j.change_id = c.change_id`
 
 // boardOrder puts breaking items first, then the nearest deadlines.
 const boardOrder = `CASE c.verdict WHEN 'breaking' THEN 0 WHEN 'act_by_date' THEN 1 WHEN 'worth_implementing' THEN 2 ELSE 3 END,
@@ -261,13 +265,13 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
 // Card returns one card.
 func (s *Store) Card(ctx context.Context, id int64) (model.Card, error) {
-	return scanCard(s.db.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM cards c WHERE c.id = ?`, id))
+	return scanCard(s.db.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM cards c`+cardJudgment+` WHERE c.id = ?`, id))
 }
 
 // Cards lists a workspace's cards in board order.
 func (s *Store) Cards(ctx context.Context, workspaceID int64) ([]model.Card, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+cardColumns+` FROM cards c WHERE c.workspace_id = ? ORDER BY `+boardOrder, workspaceID)
+		`SELECT `+cardColumns+` FROM cards c`+cardJudgment+` WHERE c.workspace_id = ? ORDER BY `+boardOrder, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list cards: %w", err)
 	}
@@ -294,7 +298,7 @@ type AttentionCard struct {
 func (s *Store) AttentionCards(ctx context.Context) ([]AttentionCard, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT `+cardColumns+`, w.owner || '/' || w.repo
-FROM cards c JOIN workspaces w ON w.id = c.workspace_id
+FROM cards c JOIN workspaces w ON w.id = c.workspace_id`+cardJudgment+`
 WHERE c.column_name NOT IN ('done', 'dismissed')
   AND c.verdict <> 'ignore'
   AND (c.verdict IN ('breaking', 'act_by_date') OR c.deadline IS NOT NULL OR c.kind = 'security')
@@ -381,10 +385,10 @@ func (s *Store) Moves(ctx context.Context, cardID int64) ([]Move, error) {
 
 func scanCard(row scanner, extra ...any) (model.Card, error) {
 	var c model.Card
-	var kind, verdict, column, evidence, created, updated string
+	var kind, verdict, column, evidence, created, updated, probs string
 	var deadline, severity sql.NullString
 	dest := append([]any{&c.ID, &c.WorkspaceID, &c.Title, &c.Summary, &kind, &verdict, &c.Confidence, &deadline,
-		&severity, &column, &evidence, &c.SourceURL, &created, &updated}, extra...)
+		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Card{}, ErrNotFound
@@ -400,6 +404,9 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	}
 	if err := json.Unmarshal([]byte(evidence), &c.Evidence); err != nil {
 		return model.Card{}, fmt.Errorf("decode evidence of card %d: %w", c.ID, err)
+	}
+	if err := json.Unmarshal([]byte(probs), &c.Probabilities); err != nil || len(c.Probabilities) == 0 {
+		c.Probabilities = nil
 	}
 	c.CreatedAt, c.UpdatedAt = parseTime(created), parseTime(updated)
 	return c, nil
