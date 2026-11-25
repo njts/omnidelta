@@ -20,6 +20,7 @@ packages:
       model.StackItem: "model.StackItem"
       model.ItemKind: "model.ItemKind"
       model.ItemState: "model.ItemState"
+      model.Kind: "model.Kind"
     frontmatter: |
       // Generated from internal/api by tygo. Do not edit: change the Go structs and run `make types`.
       import type * as model from "./model.gen";

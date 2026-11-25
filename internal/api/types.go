@@ -78,6 +78,30 @@ type AddItemRequest struct {
 	Ecosystem string         `json:"ecosystem"` // required for libraries: npm, PyPI, Go and so on
 }
 
+// Change is one change an official source announced, with the verbatim
+// quote it was read from. The answer of GET /api/workspaces/{id}/changes is
+// a list of them, newest first.
+type Change struct {
+	ID         int64      `json:"id"`
+	Kind       model.Kind `json:"kind"`
+	Title      string     `json:"title"`
+	Summary    string     `json:"summary"`
+	Quote      string     `json:"quote"`
+	QuoteURL   string     `json:"quoteUrl"`
+	Deadline   string     `json:"deadline,omitempty"` // YYYY-MM-DD
+	Versions   string     `json:"versions,omitempty"`
+	Symbols    []string   `json:"symbols"`
+	Source     string     `json:"source"` // the source it was read from
+	Entry      string     `json:"entry"`  // the release, changelog version or page it was in
+	EntryURL   string     `json:"entryUrl"`
+	Dependency []string   `json:"dependency"` // the watched items the source belongs to
+}
+
+// TickResponse is the answer of POST /api/tick.
+type TickResponse struct {
+	Started bool `json:"started"` // false when a tick ran less than a minute ago
+}
+
 // ItemStateRequest is the body of PATCH /api/items/{id}.
 type ItemStateRequest struct {
 	State model.ItemState `json:"state"`
@@ -96,6 +120,7 @@ const (
 	EventTypeWorkspaceCreated EventType = "workspace.created"
 	EventTypeWorkspaceUpdated EventType = "workspace.updated" // mapping progress, or the stack confirmed
 	EventTypeStackUpdated     EventType = "stack.updated"     // an item added, confirmed or removed
+	EventTypeChangesFound     EventType = "changes.found"     // sources were read and changes listed
 	EventTypeCardCreated      EventType = "card.created"
 	EventTypeCardUpdated      EventType = "card.updated"
 	EventTypeCardMoved        EventType = "card.moved"

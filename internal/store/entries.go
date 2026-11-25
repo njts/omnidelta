@@ -1,0 +1,281 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/njts/omnidelta/internal/model"
+)
+
+// Fetch is the last read of one source.
+type Fetch struct {
+	URL         string
+	FetchedAt   time.Time
+	OK          bool
+	Error       string
+	SnapshotKey string // where the page's last text is kept, for pages
+	Entries     int    // entries found in that read
+}
+
+// LastFetch returns the last read of a source, if it was ever read.
+func (s *Store) LastFetch(ctx context.Context, url string) (Fetch, bool, error) {
+	var f Fetch
+	var at string
+	err := s.db.QueryRowContext(ctx, `SELECT url, fetched_at, ok, error, snapshot_key, entries FROM source_fetches WHERE url = ?`, url).
+		Scan(&f.URL, &at, &f.OK, &f.Error, &f.SnapshotKey, &f.Entries)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fetch{}, false, nil
+	}
+	if err != nil {
+		return Fetch{}, false, fmt.Errorf("last fetch: %w", err)
+	}
+	f.FetchedAt = parseTime(at)
+	return f, true, nil
+}
+
+// SaveFetch records a read of a source. A failed read keeps the last good
+// snapshot, so the next diff is against what was last seen.
+func (s *Store) SaveFetch(ctx context.Context, f Fetch) error {
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO source_fetches (url, fetched_at, ok, error, snapshot_key, entries) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (url) DO UPDATE SET fetched_at = excluded.fetched_at, ok = excluded.ok, error = excluded.error,
+	snapshot_key = CASE WHEN excluded.snapshot_key = '' THEN source_fetches.snapshot_key ELSE excluded.snapshot_key END,
+	entries = excluded.entries`,
+		f.URL, now(), f.OK, f.Error, f.SnapshotKey, f.Entries)
+	if err != nil {
+		return fmt.Errorf("save fetch: %w", err)
+	}
+	return nil
+}
+
+// Doc is one document of an entry.
+type Doc struct {
+	URL  string `json:"url"`
+	Text string `json:"text"`
+}
+
+// Entry is one announcement read from a source.
+type Entry struct {
+	ID        int64
+	SourceURL string
+	Key       string // the release tag, changelog version or page digest
+	Title     string
+	URL       string
+	Version   string
+	Published *time.Time
+	Docs      []Doc
+	Status    string // new, read, failed or skipped
+	Note      string
+	ReadBy    string
+	Dropped   int
+}
+
+// AddEntries stores the entries not already known for their source and
+// reports how many were new.
+func (s *Store) AddEntries(ctx context.Context, entries []Entry) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("add entries: %w", err)
+	}
+	defer tx.Rollback()
+	added := 0
+	ts := now()
+	for _, e := range entries {
+		docs, err := json.Marshal(e.Docs)
+		if err != nil {
+			return 0, err
+		}
+		var published any
+		if e.Published != nil && !e.Published.IsZero() {
+			published = e.Published.UTC().Format(timeLayout)
+		}
+		res, err := tx.ExecContext(ctx, `
+INSERT INTO entries (source_url, entry_key, title, url, version, published_at, docs, fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_url, entry_key) DO NOTHING`,
+			e.SourceURL, e.Key, e.Title, e.URL, e.Version, published, string(docs), ts)
+		if err != nil {
+			return 0, fmt.Errorf("add entry %s: %w", e.Key, err)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			added++
+		}
+	}
+	return added, tx.Commit()
+}
+
+const entryColumns = `id, source_url, entry_key, title, url, version, published_at, docs, status, note, read_by, dropped`
+
+func scanEntry(row scanner) (Entry, error) {
+	var e Entry
+	var published sql.NullString
+	var docs string
+	if err := row.Scan(&e.ID, &e.SourceURL, &e.Key, &e.Title, &e.URL, &e.Version, &published, &docs, &e.Status, &e.Note, &e.ReadBy, &e.Dropped); err != nil {
+		return Entry{}, fmt.Errorf("scan entry: %w", err)
+	}
+	e.Published = parseNullTime(published)
+	if err := json.Unmarshal([]byte(docs), &e.Docs); err != nil {
+		return Entry{}, fmt.Errorf("decode entry %d: %w", e.ID, err)
+	}
+	return e, nil
+}
+
+// NewEntries lists the entries of the given sources that have not been
+// read, oldest first.
+func (s *Store) NewEntries(ctx context.Context, urls []string) ([]Entry, error) {
+	if len(urls) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(urls))
+	for i, u := range urls {
+		args[i] = u
+	}
+	in := strings.TrimSuffix(strings.Repeat("?,", len(urls)), ",")
+	rows, err := s.db.QueryContext(ctx, `SELECT `+entryColumns+` FROM entries WHERE status = 'new' AND source_url IN (`+in+`) ORDER BY id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("new entries: %w", err)
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// VersionRead reports whether an entry for version was already read from
+// one of urls, so the same release is not read twice from two sources.
+func (s *Store) VersionRead(ctx context.Context, urls []string, version string) (bool, error) {
+	if version == "" || len(urls) == 0 {
+		return false, nil
+	}
+	args := []any{version}
+	for _, u := range urls {
+		args = append(args, u)
+	}
+	in := strings.TrimSuffix(strings.Repeat("?,", len(urls)), ",")
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE status = 'read' AND version = ? AND source_url IN (`+in+`)`, args...).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("version read: %w", err)
+	}
+	return n > 0, nil
+}
+
+// Change is one change an entry announces.
+type Change struct {
+	ID       int64
+	EntryID  int64
+	Kind     model.Kind
+	Title    string
+	Summary  string
+	Quote    string
+	QuoteURL string
+	Deadline *time.Time
+	Versions string
+	Symbols  []string
+
+	// From the entry, when listed.
+	SourceURL    string
+	EntryTitle   string
+	EntryURL     string
+	EntryVersion string
+}
+
+// SaveRead records the changes read from an entry and marks it read.
+func (s *Store) SaveRead(ctx context.Context, entryID int64, changes []Change, readBy string, dropped int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("save read: %w", err)
+	}
+	defer tx.Rollback()
+	ts := now()
+	for _, c := range changes {
+		if !c.Kind.Valid() {
+			return fmt.Errorf("save read: unknown kind %q", c.Kind)
+		}
+		symbols, err := json.Marshal(c.Symbols)
+		if err != nil {
+			return err
+		}
+		var deadline any
+		if c.Deadline != nil {
+			deadline = c.Deadline.UTC().Format(dateLayout)
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO changes (entry_id, kind, title, summary, quote, quote_url, deadline, versions, symbols, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			entryID, string(c.Kind), c.Title, c.Summary, c.Quote, c.QuoteURL, deadline, c.Versions, string(symbols), ts); err != nil {
+			return fmt.Errorf("save change: %w", err)
+		}
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'read', read_by = ?, dropped = ?, read_at = ? WHERE id = ?`, readBy, dropped, ts, entryID)
+	if err != nil {
+		return fmt.Errorf("save read: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// MarkEntry sets an entry's status without changes: failed, with why, or
+// skipped, for example as a copy of a version already read elsewhere.
+func (s *Store) MarkEntry(ctx context.Context, entryID int64, status, note string) error {
+	if status != "failed" && status != "skipped" && status != "new" {
+		return fmt.Errorf("mark entry: unknown status %q", status)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE entries SET status = ?, note = ?, read_at = ? WHERE id = ?`, status, note, now(), entryID)
+	return err
+}
+
+// Changes lists the changes read from the given sources, newest entry first.
+func (s *Store) Changes(ctx context.Context, urls []string) ([]Change, error) {
+	if len(urls) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(urls))
+	for i, u := range urls {
+		args[i] = u
+	}
+	in := strings.TrimSuffix(strings.Repeat("?,", len(urls)), ",")
+	rows, err := s.db.QueryContext(ctx, `
+SELECT c.id, c.entry_id, c.kind, c.title, c.summary, c.quote, c.quote_url, c.deadline, c.versions, c.symbols,
+       e.source_url, e.title, e.url, e.version
+FROM changes c JOIN entries e ON e.id = c.entry_id
+WHERE e.source_url IN (`+in+`)
+ORDER BY e.published_at DESC, c.id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list changes: %w", err)
+	}
+	defer rows.Close()
+	var out []Change
+	for rows.Next() {
+		var c Change
+		var kind, symbols string
+		var deadline sql.NullString
+		if err := rows.Scan(&c.ID, &c.EntryID, &kind, &c.Title, &c.Summary, &c.Quote, &c.QuoteURL, &deadline, &c.Versions, &symbols,
+			&c.SourceURL, &c.EntryTitle, &c.EntryURL, &c.EntryVersion); err != nil {
+			return nil, fmt.Errorf("scan change: %w", err)
+		}
+		c.Kind = model.Kind(kind)
+		if deadline.Valid {
+			if t, err := time.Parse(dateLayout, deadline.String); err == nil {
+				c.Deadline = &t
+			}
+		}
+		if err := json.Unmarshal([]byte(symbols), &c.Symbols); err != nil {
+			return nil, fmt.Errorf("decode change %d: %w", c.ID, err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

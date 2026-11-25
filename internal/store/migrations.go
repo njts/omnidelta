@@ -96,4 +96,51 @@ CREATE TABLE discoveries (
 	checked_at TEXT NOT NULL
 );
 `,
+
+	// 4: what was fetched from each source, the entries read from it, and
+	// the changes those entries announce.
+	`
+CREATE TABLE source_fetches (
+	url           TEXT PRIMARY KEY,
+	fetched_at    TEXT NOT NULL,
+	ok            INTEGER NOT NULL,
+	error         TEXT NOT NULL DEFAULT '',
+	snapshot_key  TEXT NOT NULL DEFAULT '',
+	entries       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE entries (
+	id           INTEGER PRIMARY KEY,
+	source_url   TEXT NOT NULL,
+	entry_key    TEXT NOT NULL,
+	title        TEXT NOT NULL,
+	url          TEXT NOT NULL,
+	version      TEXT NOT NULL DEFAULT '',
+	published_at TEXT,
+	docs         TEXT NOT NULL DEFAULT '[]',
+	status       TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'read', 'failed', 'skipped')),
+	note         TEXT NOT NULL DEFAULT '',
+	read_by      TEXT NOT NULL DEFAULT '',
+	dropped      INTEGER NOT NULL DEFAULT 0,
+	fetched_at   TEXT NOT NULL,
+	read_at      TEXT,
+	UNIQUE (source_url, entry_key)
+);
+
+CREATE TABLE changes (
+	id         INTEGER PRIMARY KEY,
+	entry_id   INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+	kind       TEXT NOT NULL CHECK (kind IN ('api_change', 'deprecation', 'end_of_life', 'security', 'pricing', 'feature')),
+	title      TEXT NOT NULL,
+	summary    TEXT NOT NULL DEFAULT '',
+	quote      TEXT NOT NULL,
+	quote_url  TEXT NOT NULL,
+	deadline   TEXT,
+	versions   TEXT NOT NULL DEFAULT '',
+	symbols    TEXT NOT NULL DEFAULT '[]',
+	created_at TEXT NOT NULL
+);
+
+CREATE INDEX changes_by_entry ON changes (entry_id);
+`,
 }

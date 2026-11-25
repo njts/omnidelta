@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -183,4 +184,106 @@ func (c *Client) HasReleases(ctx context.Context, owner, repo string) (bool, err
 		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo)+"/releases?per_page=1", nil, &releases)
 	})
 	return len(releases) > 0, err
+}
+
+// Release is one GitHub release.
+type Release struct {
+	Tag         string    `json:"tag_name"`
+	Name        string    `json:"name"`
+	Body        string    `json:"body"`
+	URL         string    `json:"html_url"`
+	PublishedAt time.Time `json:"published_at"`
+	Draft       bool      `json:"draft"`
+	Prerelease  bool      `json:"prerelease"`
+}
+
+// Releases returns the repo's newest releases, up to n (at most 100).
+func (c *Client) Releases(ctx context.Context, owner, repo string, n int) ([]Release, error) {
+	var out []Release
+	err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, fmt.Sprintf("%s/releases?per_page=%d", repoPath(owner, repo), min(max(n, 1), 100)), nil, &out)
+	})
+	return out, err
+}
+
+// ReleaseByTag returns the release for a tag.
+func (c *Client) ReleaseByTag(ctx context.Context, owner, repo, tag string) (Release, error) {
+	var out Release
+	err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo)+"/releases/tags/"+url.PathEscape(tag), nil, &out)
+	})
+	return out, err
+}
+
+// File returns a text file from the repo at ref (the default branch when
+// empty). Files up to 1 MB are served this way.
+func (c *Client) File(ctx context.Context, owner, repo, path, ref string) (string, error) {
+	p := repoPath(owner, repo) + "/contents/" + escapePath(path)
+	if ref != "" {
+		p += "?ref=" + url.QueryEscape(ref)
+	}
+	var out struct {
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, p, nil, &out)
+	}); err != nil {
+		return "", err
+	}
+	if out.Encoding != "base64" {
+		return "", fmt.Errorf("github: %s/%s %s: unexpected encoding %q", owner, repo, path, out.Encoding)
+	}
+	b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(out.Content, "\n", ""))
+	if err != nil {
+		return "", fmt.Errorf("github: %s/%s %s: %w", owner, repo, path, err)
+	}
+	return string(b), nil
+}
+
+func escapePath(p string) string {
+	parts := strings.Split(p, "/")
+	for i, s := range parts {
+		parts[i] = url.PathEscape(s)
+	}
+	return strings.Join(parts, "/")
+}
+
+// Discussion is one GitHub discussion.
+type Discussion struct {
+	Title     string    `json:"title"`
+	URL       string    `json:"url"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Discussion reads a discussion. The REST API has none, so this asks
+// GraphQL, which the connector forwards.
+func (c *Client) Discussion(ctx context.Context, owner, repo string, number int) (Discussion, error) {
+	in := map[string]any{
+		"query":     `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { discussion(number: $number) { title url body createdAt } } }`,
+		"variables": map[string]any{"owner": owner, "name": repo, "number": number},
+	}
+	var out struct {
+		Data struct {
+			Repository struct {
+				Discussion *Discussion `json:"discussion"`
+			} `json:"repository"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodPost, "/graphql", in, &out)
+	}); err != nil {
+		return Discussion{}, err
+	}
+	if len(out.Errors) > 0 {
+		return Discussion{}, fmt.Errorf("github: discussion %s/%s#%d: %s", owner, repo, number, out.Errors[0].Message)
+	}
+	if out.Data.Repository.Discussion == nil {
+		return Discussion{}, fmt.Errorf("github: discussion %s/%s#%d not found", owner, repo, number)
+	}
+	return *out.Data.Repository.Discussion, nil
 }

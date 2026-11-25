@@ -3,11 +3,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,6 +34,11 @@ type SourceFinder interface {
 	Start(workspaceID int64) bool
 }
 
+// Ticker starts whatever work is due, as the outside waker asks it to.
+type Ticker interface {
+	Now(ctx context.Context) bool
+}
+
 // Config is what the API needs. Mapper and Sources may be nil, and then
 // repos are not mapped or their sources not looked for.
 type Config struct {
@@ -39,6 +46,7 @@ type Config struct {
 	Hub     *Hub
 	Mapper  Mapper
 	Sources SourceFinder
+	Ticker  Ticker // nil: POST /api/tick answers 503
 	Log     *slog.Logger
 	Version string
 }
@@ -49,6 +57,7 @@ type Server struct {
 	hub     *Hub
 	mapper  Mapper
 	sources SourceFinder
+	ticker  Ticker
 	log     *slog.Logger
 	version string
 	mux     *http.ServeMux
@@ -56,7 +65,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -69,6 +78,8 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("POST /api/workspaces/{id}/stack/confirm", s.confirmStack)
 	s.mux.HandleFunc("PATCH /api/items/{id}", s.setItemState)
 	s.mux.HandleFunc("POST /api/workspaces/{id}/sources/refresh", s.refreshSources)
+	s.mux.HandleFunc("GET /api/workspaces/{id}/changes", s.changes)
+	s.mux.HandleFunc("POST /api/tick", s.tick)
 	s.mux.HandleFunc("POST /api/cards/{id}/move", s.moveCard)
 	s.mux.HandleFunc("GET /api/attention", s.attention)
 	s.mux.HandleFunc("GET /api/events", s.events)
@@ -189,6 +200,64 @@ func (s *Server) stackItems(r *http.Request, workspaceID int64) ([]model.StackIt
 		}
 	}
 	return items, nil
+}
+
+// changes lists what the official sources of a workspace's watched items
+// announced, as read so far.
+func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.stackItems(r, ws.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	deps := map[string][]string{} // source URL → labels of the items it serves
+	var urls []string
+	for _, it := range items {
+		for _, src := range it.Sources {
+			if src.Status != model.SourceStatusOfficial {
+				continue
+			}
+			if _, seen := deps[src.URL]; !seen {
+				urls = append(urls, src.URL)
+			}
+			if !slices.Contains(deps[src.URL], it.Label) {
+				deps[src.URL] = append(deps[src.URL], it.Label)
+			}
+		}
+	}
+	found, err := s.store.Changes(r.Context(), urls)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]Change, 0, len(found))
+	for _, c := range found {
+		ch := Change{ID: c.ID, Kind: c.Kind, Title: c.Title, Summary: c.Summary, Quote: c.Quote, QuoteURL: c.QuoteURL,
+			Versions: c.Versions, Symbols: c.Symbols, Source: c.SourceURL, Entry: c.EntryTitle, EntryURL: c.EntryURL,
+			Dependency: deps[c.SourceURL]}
+		if ch.Symbols == nil {
+			ch.Symbols = []string{}
+		}
+		if c.Deadline != nil {
+			ch.Deadline = c.Deadline.Format("2006-01-02")
+		}
+		out = append(out, ch)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// tick starts whatever work is due. The outside waker calls it every hour,
+// which is also what wakes a paused Sprite.
+func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
+	if s.ticker == nil {
+		writeError(w, http.StatusServiceUnavailable, "no scheduled work on this server")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, TickResponse{Started: s.ticker.Now(context.WithoutCancel(r.Context()))})
 }
 
 // refreshSources forgets the sources of a workspace's confirmed items and

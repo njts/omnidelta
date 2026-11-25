@@ -90,6 +90,32 @@ export interface AddItemRequest {
   ecosystem: string; // required for libraries: npm, PyPI, Go and so on
 }
 /**
+ * Change is one change an official source announced, with the verbatim
+ * quote it was read from. The answer of GET /api/workspaces/{id}/changes is
+ * a list of them, newest first.
+ */
+export interface Change {
+  id: number /* int64 */;
+  kind: model.Kind;
+  title: string;
+  summary: string;
+  quote: string;
+  quoteUrl: string;
+  deadline?: string; // YYYY-MM-DD
+  versions?: string;
+  symbols: string[];
+  source: string; // the source it was read from
+  entry: string; // the release, changelog version or page it was in
+  entryUrl: string;
+  dependency: string[]; // the watched items the source belongs to
+}
+/**
+ * TickResponse is the answer of POST /api/tick.
+ */
+export interface TickResponse {
+  started: boolean; // false when a tick ran less than a minute ago
+}
+/**
  * ItemStateRequest is the body of PATCH /api/items/{id}.
  */
 export interface ItemStateRequest {
@@ -108,10 +134,11 @@ export interface AttentionCard {
 export const EventTypeWorkspaceCreated = "workspace.created";
 export const EventTypeWorkspaceUpdated = "workspace.updated"; // mapping progress, or the stack confirmed
 export const EventTypeStackUpdated = "stack.updated"; // an item added, confirmed or removed
+export const EventTypeChangesFound = "changes.found"; // sources were read and changes listed
 export const EventTypeCardCreated = "card.created";
 export const EventTypeCardUpdated = "card.updated";
 export const EventTypeCardMoved = "card.moved";
-export type EventType = typeof EventTypeWorkspaceCreated | typeof EventTypeWorkspaceUpdated | typeof EventTypeStackUpdated | typeof EventTypeCardCreated | typeof EventTypeCardUpdated | typeof EventTypeCardMoved;
+export type EventType = typeof EventTypeWorkspaceCreated | typeof EventTypeWorkspaceUpdated | typeof EventTypeStackUpdated | typeof EventTypeChangesFound | typeof EventTypeCardCreated | typeof EventTypeCardUpdated | typeof EventTypeCardMoved;
 /**
  * Event is one message on GET /api/events (server-sent events). The SSE
  * event name is Type; the data is this struct as JSON.

@@ -2,6 +2,7 @@ package discover
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -62,4 +63,25 @@ func (f *Finder) searchCandidates(ctx context.Context, it model.StackItem) []can
 		out = append(out, candidate{url: h.URL, kind: "page", title: h.Title, foundBy: "web search"})
 	}
 	return out
+}
+
+// Contents returns a page's text as Exa's crawler rendered it, for pages a
+// plain fetch cannot read.
+func (e *Exa) Contents(ctx context.Context, url string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	in := map[string]any{"ids": []string{url}, "text": true}
+	var out struct {
+		Results []struct {
+			Title string `json:"title"`
+			Text  string `json:"text"`
+		} `json:"results"`
+	}
+	if err := e.GW.JSON(ctx, "exa", http.MethodPost, "/contents", in, &out); err != nil {
+		return "", "", err
+	}
+	if len(out.Results) == 0 || out.Results[0].Text == "" {
+		return "", "", fmt.Errorf("exa: no contents for %s", url)
+	}
+	return out.Results[0].Title, out.Results[0].Text, nil
 }

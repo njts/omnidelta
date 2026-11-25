@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -22,13 +23,18 @@ import (
 	"github.com/njts/omnidelta/internal/decide"
 	"github.com/njts/omnidelta/internal/discover"
 	"github.com/njts/omnidelta/internal/doctor"
+	"github.com/njts/omnidelta/internal/extract"
+	"github.com/njts/omnidelta/internal/fetch"
 	"github.com/njts/omnidelta/internal/gateway"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
+	"github.com/njts/omnidelta/internal/objstore"
+	"github.com/njts/omnidelta/internal/sched"
 	"github.com/njts/omnidelta/internal/server"
 	"github.com/njts/omnidelta/internal/stack"
 	"github.com/njts/omnidelta/internal/store"
 	"github.com/njts/omnidelta/internal/ui"
+	"github.com/njts/omnidelta/internal/watch"
 	"github.com/njts/omnidelta/internal/workspace"
 )
 
@@ -112,37 +118,93 @@ func serve(args []string) error {
 		log.Warn("no connectors: GitHub, Jev and search are not available", "err", err)
 		conns = map[string]gateway.Connection{}
 	}
+	_, hasGitHub := conns["github"]
+	_, hasExa := conns["exa"]
+	var ghClient *github.Client
+	if hasGitHub {
+		ghClient = github.NewClient()
+	}
+	var exa *discover.Exa
+	if hasExa {
+		exa = &discover.Exa{GW: gw}
+	}
+
+	// Reading sources: fetch, keep snapshots, and have Claude list changes.
+	objects := chooseObjects(base, conns, gw, *dataDir, log)
+	reading := &fetch.Fetcher{Web: fetch.NewWeb()}
+	if ghClient != nil {
+		reading.GitHub = ghClient
+	}
+	if exa != nil {
+		reading.Pages = exa
+	}
+	watcher := &watch.Watcher{Store: st, Fetch: reading, Objects: objects, Log: log}
+	if hasToken(*claudeToken) {
+		watcher.Reader = &extract.Reader{Runner: claude.Runner{TokenFile: *claudeToken, Model: readerModel}}
+	} else {
+		log.Warn("no Claude token: sources are fetched but not read")
+	}
+	watching := watch.NewRunner(base, watcher, log, func(id int64, rep watch.Report) {
+		hub.Publish(api.Event{Type: api.EventTypeChangesFound, WorkspaceID: id})
+	})
+	defer watching.Wait()
+
 	var sources api.SourceFinder
+	var finding *discover.Runner
 	if decider := chooseDecider(conns, gw, *claudeToken, log); decider != nil {
 		var repoAPI discover.RepoAPI
-		if _, ok := conns["github"]; ok {
-			repoAPI = github.NewClient()
+		if ghClient != nil {
+			repoAPI = ghClient
 		}
 		var search discover.Searcher
-		if _, ok := conns["exa"]; ok {
-			search = &discover.Exa{GW: gw}
+		if exa != nil {
+			search = exa
 		}
 		finder := discover.NewFinder(repoAPI, search, decider)
-		found := discover.NewRunner(base, st, finder, log, func(id int64) {
+		finding = discover.NewRunner(base, st, finder, log, func(id int64) {
 			hub.Publish(api.Event{Type: api.EventTypeStackUpdated, WorkspaceID: id})
 		})
-		defer found.Wait()
-		sources = found
-		if all, err := st.WorkspaceSummaries(base); err == nil {
-			for _, ws := range all {
-				if ws.ConfirmedAt != nil {
-					found.Start(ws.ID)
-				}
-			}
-		}
+		finding.OnDone = func(id int64) { watching.Start(id) } // read new sources at once
+		defer finding.Wait()
+		sources = finding
 	}
+
+	// Each tick starts what is due for every confirmed workspace and keeps
+	// the Sprite awake until that work is done.
+	var awake atomic.Bool
+	busy := func() bool { return watching.Busy() || finding != nil && finding.Busy() }
+	ticker := &sched.Ticker{Log: log, Tick: func(ctx context.Context) {
+		all, err := st.WorkspaceSummaries(ctx)
+		if err != nil {
+			log.Error("tick: list workspaces", "err", err)
+			return
+		}
+		for _, ws := range all {
+			if ws.ConfirmedAt == nil {
+				continue
+			}
+			if finding != nil {
+				finding.Start(ws.ID)
+			}
+			watching.Start(ws.ID)
+		}
+		if awake.CompareAndSwap(false, true) {
+			go func() {
+				defer awake.Store(false)
+				time.Sleep(2 * time.Second) // let the work start before checking it
+				sched.KeepAwake(base, log, "omnidelta-work", busy)
+			}()
+		}
+	}}
 	defer cancelBase()
 
-	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Log: log, Version: version, App: ui.Built()})
+	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Log: log,
+		Version: version, App: ui.Built()})
 	if err != nil {
 		return err
 	}
 	runner.Resume(base)
+	go ticker.Run(base)
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -167,6 +229,32 @@ func serve(args []string) error {
 	return nil
 }
 
+func hasToken(file string) bool {
+	fi, err := os.Stat(file)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// chooseObjects keeps snapshots in Tigris when its connector reaches this
+// Sprite, and on local disk otherwise.
+func chooseObjects(ctx context.Context, conns map[string]gateway.Connection, gw *gateway.Client, dataDir string, log *slog.Logger) objstore.Store {
+	disk := objstore.Disk{Root: filepath.Join(dataDir, "objects")}
+	if _, ok := conns["tigris"]; !ok {
+		return disk
+	}
+	bucket, err := objstore.BucketName(filepath.Join(dataDir, "tigris_bucket"))
+	if err != nil {
+		log.Warn("tigris: no bucket name, keeping objects on disk", "err", err)
+		return disk
+	}
+	t := &objstore.Tigris{GW: gw, Bucket: bucket}
+	if err := t.EnsureBucket(ctx); err != nil {
+		log.Warn("tigris: bucket not ready, keeping objects on disk", "bucket", bucket, "err", err)
+		return disk
+	}
+	log.Info("objects in Tigris", "bucket", bucket)
+	return t
+}
+
 // chooseDecider picks Jev when its connector reaches this Sprite, and the
 // LLM decider with the Claude token otherwise. With neither, sources are not
 // looked for.
@@ -175,7 +263,7 @@ func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, toke
 		log.Info("decisions by Jev")
 		return &decide.Jev{GW: gw}
 	}
-	if fi, err := os.Stat(tokenFile); err == nil && fi.Mode().IsRegular() {
+	if hasToken(tokenFile) {
 		log.Info("decisions by the LLM fallback", "model", readerModel)
 		return &decide.LLM{Runner: claude.Runner{TokenFile: tokenFile, Model: readerModel}}
 	}

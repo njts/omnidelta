@@ -35,6 +35,10 @@ type Runner struct {
 	notify func(workspaceID int64)
 	ctx    context.Context
 
+	// OnDone, when set, is called after each run for a workspace, whether or
+	// not anything was due.
+	OnDone func(workspaceID int64)
+
 	mu      sync.Mutex
 	running map[int64]bool
 	again   map[int64]bool
@@ -66,10 +70,20 @@ func (r *Runner) Start(workspaceID int64) bool {
 // Wait blocks until every run has stopped.
 func (r *Runner) Wait() { r.wg.Wait() }
 
+// Busy reports whether any run is going.
+func (r *Runner) Busy() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.running) > 0
+}
+
 func (r *Runner) loop(id int64) {
 	defer r.wg.Done()
 	for {
 		r.run(id)
+		if r.OnDone != nil && r.ctx.Err() == nil {
+			r.OnDone(id)
+		}
 		r.mu.Lock()
 		if !r.again[id] || r.ctx.Err() != nil {
 			delete(r.running, id)
