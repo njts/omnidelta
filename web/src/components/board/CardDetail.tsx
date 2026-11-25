@@ -1,20 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Card, Column, Evidence, Finding, Workspace } from "../../api/model.gen";
-import { dueText, location, percent } from "../../lib/format";
+import { dueText, location, percent, sourceName } from "../../lib/format";
 import { blobURL } from "../../lib/stack";
 import { Path } from "../Path";
 import type { Labels } from "./CardView";
 import { Highlight } from "./Highlight";
 
-/** Where a quote was published, short enough to read: host and path. */
-function sourceName(u: string): string {
-  try {
-    const url = new URL(u);
-    return (url.hostname.replace(/^www\./, "") + url.pathname).replace(/\/$/, "");
-  } catch {
-    return u;
-  }
-}
 
 /** Every verdict's probability, as the decider gave them, chosen one first in weight. */
 function Probabilities({ card, labels }: { card: Card; labels: Labels }) {
@@ -153,8 +144,19 @@ function sourceAction(card: Card): string {
 
 /** A card in full: the verdict and how sure it is, the lines of code it touches, and the source's own words. */
 /** The fix: drafting it, the draft pull request and its tests, or why it failed. */
-function Fix({ card, onMove, onRetry }: { card: Card; onMove: (to: Column) => void; onRetry: () => void }) {
+function Fix({ card, ws, onMove, onRetry }: { card: Card; ws: Workspace; onMove: (to: Column) => void; onRetry: () => void }) {
   const w = card.work;
+  if (ws.reportOnly) {
+    return (
+      <section className="detail-section" aria-labelledby="detail-fix">
+        <h3 id="detail-fix">Fix</h3>
+        <p className="detail-line">
+          Report only. You do not own this repo, so Omnidelta drafts no fix and posts nothing to it: no pull requests, issues or
+          comments.
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="detail-section" aria-labelledby="detail-fix">
       <h3 id="detail-fix">Fix</h3>
@@ -257,7 +259,7 @@ export function CardDetail({
 
           {findings.length > 0 && <Findings card={card} ws={ws} />}
 
-          <Fix card={card} onMove={onMove} onRetry={onRetry} />
+          <Fix card={card} ws={ws} onMove={onMove} onRetry={onRetry} />
 
           {code.length > 0 && (
             <section className="detail-section" aria-labelledby="detail-code">

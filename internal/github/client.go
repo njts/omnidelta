@@ -292,6 +292,35 @@ func (c *Client) Discussion(ctx context.Context, owner, repo string, number int)
 	return *out.Data.Repository.Discussion, nil
 }
 
+// Owns reports whether the repo belongs to the connector's account, which
+// may push to it: the only repos Omnidelta ever writes to.
+func (c *Client) Owns(ctx context.Context, owner, repo string) (bool, error) {
+	_, _, owned, err := c.ownership(ctx, owner, repo)
+	return owned, err
+}
+
+func (c *Client) ownership(ctx context.Context, owner, repo string) (login, branch string, owned bool, err error) {
+	login, err = c.Login(ctx)
+	if err != nil {
+		return "", "", false, err
+	}
+	var r struct {
+		DefaultBranch string `json:"default_branch"`
+		Owner         struct {
+			Login string `json:"login"`
+		} `json:"owner"`
+		Permissions struct {
+			Push bool `json:"push"`
+		} `json:"permissions"`
+	}
+	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo), nil, &r)
+	}); err != nil {
+		return "", "", false, err
+	}
+	return login, r.DefaultBranch, strings.EqualFold(r.Owner.Login, login) && r.Permissions.Push, nil
+}
+
 // ErrNotOwner means the repo does not belong to the connector's account.
 // Omnidelta writes only to repos the user owns.
 var ErrNotOwner = errors.New("github: the repo is not yours, so nothing is written to it")
@@ -328,28 +357,14 @@ type Writer struct {
 // installed on the repo, the writer acts as the app, so pull requests show
 // as Omnidelta's; otherwise it writes through the connector, as the owner.
 func (c *Client) ForOwnedRepo(ctx context.Context, owner, repo string, app *App, hc *http.Client) (*Writer, error) {
-	login, err := c.Login(ctx)
+	login, branch, owned, err := c.ownership(ctx, owner, repo)
 	if err != nil {
 		return nil, err
 	}
-	var r struct {
-		DefaultBranch string `json:"default_branch"`
-		Owner         struct {
-			Login string `json:"login"`
-		} `json:"owner"`
-		Permissions struct {
-			Push bool `json:"push"`
-		} `json:"permissions"`
-	}
-	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
-		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo), nil, &r)
-	}); err != nil {
-		return nil, err
-	}
-	if !strings.EqualFold(r.Owner.Login, login) || !r.Permissions.Push {
+	if !owned {
 		return nil, ErrNotOwner
 	}
-	w := &Writer{owner: owner, repo: repo, Branch: r.DefaultBranch, As: login,
+	w := &Writer{owner: owner, repo: repo, Branch: branch, As: login,
 		do: func(ctx context.Context, method, path string, in, out any) error {
 			return c.GW.JSON(ctx, provider, method, path, in, out)
 		}}

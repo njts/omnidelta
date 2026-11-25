@@ -45,6 +45,12 @@ type Checker interface {
 	Start(workspaceID int64) bool
 }
 
+// Owners tells whether the user owns a repo, which decides whether
+// Omnidelta may ever write to it.
+type Owners interface {
+	Owns(ctx context.Context, owner, repo string) (bool, error)
+}
+
 // Fixes drafts a fix for a card and opens a draft pull request, in the
 // background.
 type Fixes interface {
@@ -62,6 +68,7 @@ type Config struct {
 	Checker Checker         // nil: changes are not judged again on request
 	Fixes   Fixes           // nil: cards in Do it are not worked on
 	Busy    func() []string // the work in progress, which a restart would cut short; may be nil
+	Owners  Owners          // nil: every new repo is report-only
 	Log     *slog.Logger
 	Version string
 }
@@ -76,6 +83,7 @@ type Server struct {
 	checker Checker
 	fixes   Fixes
 	busy    func() []string
+	owners  Owners
 	log     *slog.Logger
 	version string
 	mux     *http.ServeMux
@@ -83,7 +91,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -164,6 +172,24 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	// A repo the user does not own, or whose owner cannot be told, is
+	// watched in report-only mode. A repo seen before keeps its mode when
+	// the check fails.
+	reportOnly, known := true, false
+	if s.owners != nil {
+		owned, err := s.owners.Owns(r.Context(), owner, repo)
+		if err != nil {
+			s.log.Warn("could not tell who owns the repo", "repo", owner+"/"+repo, "err", err)
+		} else {
+			reportOnly, known = !owned, true
+		}
+	}
+	if (known || ws.MapState == model.MapStateNone) && reportOnly != ws.ReportOnly {
+		if ws, err = s.store.SetReportOnly(r.Context(), ws.ID, reportOnly); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	s.hub.Publish(Event{Type: EventTypeWorkspaceCreated, WorkspaceID: ws.ID, Workspace: &ws})
 	// A new repo is mapped at once; one that failed before is tried again.
@@ -501,9 +527,12 @@ func (s *Server) moveCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(Event{Type: EventTypeCardMoved, WorkspaceID: c.WorkspaceID, Card: &c})
-	// A card put in Do it gets its fix drafted, unless one is open already.
+	// A card put in Do it gets its fix drafted, unless one is open already
+	// or the repo is not the user's.
 	if req.Column == model.ColumnDoIt && s.fixes != nil && (c.Work == nil || c.Work.State == "failed") {
-		s.fixes.Start(c.ID)
+		if ws, err := s.store.Workspace(r.Context(), c.WorkspaceID); err == nil && !ws.ReportOnly {
+			s.fixes.Start(c.ID)
+		}
 	}
 	writeJSON(w, http.StatusOK, c)
 }
@@ -526,6 +555,15 @@ func (s *Server) fixCard(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.fixes == nil {
 		writeError(w, http.StatusServiceUnavailable, "drafting fixes is not available on this server")
+		return
+	}
+	ws, err := s.store.Workspace(r.Context(), c.WorkspaceID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if ws.ReportOnly {
+		writeError(w, http.StatusConflict, "this repo is watched in report-only mode: Omnidelta never writes to a repo you do not own")
 		return
 	}
 	if c.Work != nil && c.Work.State == "running" {

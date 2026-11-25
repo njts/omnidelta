@@ -86,7 +86,8 @@ type scanner interface{ Scan(dest ...any) error }
 
 // ---- workspaces ----
 
-const workspaceColumns = `w.id, w.owner, w.repo, w.created_at, w.map_state, w.map_error, w.commit_sha, w.mapped_at, w.confirmed_at`
+const workspaceColumns = `w.id, w.owner, w.repo, w.created_at, w.map_state, w.map_error, w.commit_sha, w.mapped_at, w.confirmed_at,
+w.report_only`
 
 // CreateWorkspace adds owner/repo, or returns the existing workspace for it.
 // Names compare case-insensitively, as on GitHub.
@@ -98,6 +99,37 @@ func (s *Store) CreateWorkspace(ctx context.Context, owner, repo string) (model.
 	}
 	return scanWorkspace(s.db.QueryRowContext(ctx,
 		`SELECT `+workspaceColumns+` FROM workspaces w WHERE w.owner = ? AND w.repo = ?`, owner, repo))
+}
+
+// Workspaces lists every workspace.
+func (s *Store) Workspaces(ctx context.Context) ([]model.Workspace, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+workspaceColumns+` FROM workspaces w ORDER BY w.id`)
+	if err != nil {
+		return nil, fmt.Errorf("list workspaces: %w", err)
+	}
+	defer rows.Close()
+	var out []model.Workspace
+	for rows.Next() {
+		ws, err := scanWorkspace(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ws)
+	}
+	return out, rows.Err()
+}
+
+// SetReportOnly records whether a workspace is watched in report-only
+// mode, because the user does not own the repo.
+func (s *Store) SetReportOnly(ctx context.Context, id int64, reportOnly bool) (model.Workspace, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE workspaces SET report_only = ? WHERE id = ?`, reportOnly, id)
+	if err != nil {
+		return model.Workspace{}, fmt.Errorf("set report-only: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.Workspace{}, ErrNotFound
+	}
+	return s.Workspace(ctx, id)
 }
 
 // Workspace returns one workspace.
@@ -166,7 +198,7 @@ func scanWorkspace(row scanner, extra ...any) (model.Workspace, error) {
 	var w model.Workspace
 	var created, state string
 	var mapped, confirmed sql.NullString
-	dest := append([]any{&w.ID, &w.Owner, &w.Repo, &created, &state, &w.MapError, &w.CommitSHA, &mapped, &confirmed}, extra...)
+	dest := append([]any{&w.ID, &w.Owner, &w.Repo, &created, &state, &w.MapError, &w.CommitSHA, &mapped, &confirmed, &w.ReportOnly}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Workspace{}, ErrNotFound

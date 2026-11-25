@@ -167,6 +167,7 @@ func TestAdvisoriesAndEndOfLifeDatesBecomeCards(t *testing.T) {
 
 	py := byDep["runtime:python"]
 	if py.Title != "Python 3.8 reached its end of life on 2024-10-07" || py.Kind != model.KindEndOfLife || py.Deadline == nil ||
+		py.SourceURL != "https://endoflife.date/python" ||
 		py.Deadline.Format("2006-01-02") != "2024-10-07" {
 		t.Errorf("Python card = %+v", py)
 	}

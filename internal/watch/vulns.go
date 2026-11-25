@@ -151,7 +151,9 @@ func (w *Watcher) fetchEOL(ctx context.Context, s *source) (int, error) {
 			continue
 		}
 		found++
-		e := store.Entry{SourceURL: s.URL, Key: "eol@" + rel.Name + "@" + rel.EOLFrom, Title: c.Title, URL: rel.RecordURL(),
+		// The card links to the product's page; its quote, to the record
+		// that holds the quote's exact text.
+		e := store.Entry{SourceURL: s.URL, Key: "eol@" + rel.Name + "@" + rel.EOLFrom, Title: c.Title, URL: s.URL,
 			Docs: []store.Doc{{URL: rel.RecordURL(), Text: rel.Raw}}}
 		ok, err = w.Store.AddReadEntry(ctx, e, []store.Change{c}, "endoflife.date")
 		if err != nil {

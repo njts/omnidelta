@@ -285,8 +285,13 @@ func serve(args []string) error {
 		}
 		return out
 	}
+	var owners api.Owners // without the GitHub connector, every new repo is report-only
+	if ghClient != nil {
+		owners = ghClient
+		go checkOwnership(base, st, ghClient, hub, log)
+	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
-		Fixes: fixes, Setup: appSetup, Log: log, Version: version, App: ui.Built(), Busy: inProgress})
+		Fixes: fixes, Setup: appSetup, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners})
 	if err != nil {
 		return err
 	}
@@ -314,6 +319,34 @@ func serve(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// checkOwnership asks GitHub, at start, whether the user owns each watched
+// repo: a repo changes hands rarely, and every repo is report-only until a
+// check says otherwise. A failed check leaves a repo as it was.
+func checkOwnership(ctx context.Context, st *store.Store, gh *github.Client, hub *api.Hub, log *slog.Logger) {
+	all, err := st.Workspaces(ctx)
+	if err != nil {
+		log.Error("ownership: list workspaces", "err", err)
+		return
+	}
+	for _, ws := range all {
+		owned, err := gh.Owns(ctx, ws.Owner, ws.Repo)
+		if err != nil {
+			log.Warn("ownership: could not check", "repo", ws.FullName(), "err", err)
+			continue
+		}
+		if owned == !ws.ReportOnly {
+			continue
+		}
+		updated, err := st.SetReportOnly(ctx, ws.ID, !owned)
+		if err != nil {
+			log.Error("ownership: save", "repo", ws.FullName(), "err", err)
+			continue
+		}
+		log.Info("ownership checked", "repo", ws.FullName(), "report_only", !owned)
+		hub.Publish(api.Event{Type: api.EventTypeWorkspaceCreated, WorkspaceID: ws.ID, Workspace: &updated})
+	}
 }
 
 func hasToken(file string) bool {

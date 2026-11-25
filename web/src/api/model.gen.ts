@@ -102,6 +102,7 @@ export interface Workspace {
   createdAt: string /* RFC 3339 */;
   mapState: MapState;
   mapError?: string; // why the last mapping failed
+  reportOnly: boolean; // the user does not own the repo: nothing is ever written to it
   commitSha?: string; // the commit the stack was mapped from
   mappedAt?: string /* RFC 3339 */; // when the stack was last mapped
   confirmedAt?: string /* RFC 3339 */; // when you last confirmed the stack

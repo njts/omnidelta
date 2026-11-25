@@ -29,3 +29,13 @@ export function location(e: Evidence): string {
   if (!e.file) return "";
   return e.line ? `${e.file}:${e.line}` : e.file;
 }
+
+/** Where a page was published, short enough to read: host and path. */
+export function sourceName(u: string): string {
+  try {
+    const url = new URL(u);
+    return (url.hostname.replace(/^www\./, "") + url.pathname).replace(/\/$/, "");
+  } catch {
+    return u;
+  }
+}

@@ -18,6 +18,11 @@
   grid-column: 1 / -1;
 }
 
+.ws-mode {
+  display: block;
+  color: var(--color-ink);
+}
+
 .tabs {
   display: flex;
   gap: var(--space-3);

@@ -57,6 +57,7 @@ export function ReposPage() {
                     <Link to={`/w/${ws.id}`}>
                       {ws.owner}/{ws.repo}
                     </Link>
+                    {ws.reportOnly && <span className="muted"> Report only</span>}
                   </td>
                   <Count n={open} />
                   <Count n={breaking} tone="breaking" />

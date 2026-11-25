@@ -200,6 +200,7 @@ type Workspace struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 	MapState    MapState   `json:"mapState"`
 	MapError    string     `json:"mapError,omitempty"`    // why the last mapping failed
+	ReportOnly  bool       `json:"reportOnly"`            // the user does not own the repo: nothing is ever written to it
 	CommitSHA   string     `json:"commitSha,omitempty"`   // the commit the stack was mapped from
 	MappedAt    *time.Time `json:"mappedAt,omitempty"`    // when the stack was last mapped
 	ConfirmedAt *time.Time `json:"confirmedAt,omitempty"` // when you last confirmed the stack

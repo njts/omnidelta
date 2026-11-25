@@ -194,4 +194,14 @@ CREATE INDEX runs_by_card ON runs (card_id, id);
 ALTER TABLE changes ADD COLUMN advisory TEXT;
 ALTER TABLE cards ADD COLUMN findings TEXT NOT NULL DEFAULT '[]';
 `,
+
+	// 8: repos the user does not own are watched in report-only mode:
+	// mapped, read and judged, and never written to. Every repo starts in
+	// it until a check through GitHub says the user owns it.
+	`
+ALTER TABLE workspaces ADD COLUMN report_only INTEGER NOT NULL DEFAULT 1;
+
+UPDATE entries SET url = source_url
+WHERE source_url LIKE 'https://endoflife.date/%' AND url LIKE 'https://endoflife.date/api/%';
+`,
 }
