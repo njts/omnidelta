@@ -1,0 +1,312 @@
+/* A repo's header with its Board and Stack tabs, and the stack itself:
+   groups read like the sections of a timetable, and every group's table
+   shares the same columns, so versions and evidence line up down the page. */
+
+.ws-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1) var(--space-3);
+}
+
+.ws-title {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ws-head .tabs {
+  grid-column: 1 / -1;
+}
+
+.tabs {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.tabs a {
+  margin-bottom: calc(-1 * var(--line-hairline));
+  padding-bottom: var(--space-1);
+  border-bottom: var(--line-rule) solid transparent;
+  color: var(--color-grey-1);
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  color: var(--color-ink);
+}
+
+.tabs a[aria-current="page"] {
+  border-bottom-color: var(--color-ink);
+  color: var(--color-ink);
+}
+
+.sha {
+  font-family: var(--font-mono);
+}
+
+.stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.stack-group h2,
+.add-item h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: var(--space-1);
+  border-bottom: var(--line-rule) solid var(--color-ink);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+}
+
+.stack-none {
+  padding-top: var(--space-2);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.stack-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.stack-table .c-name {
+  width: 26%;
+}
+
+.stack-table .c-version {
+  width: 18%;
+}
+
+.stack-table .c-action {
+  width: 10%;
+}
+
+.stack-table th,
+.stack-table td {
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  text-align: left;
+  vertical-align: top;
+  font-weight: var(--weight-regular);
+  overflow-wrap: anywhere;
+}
+
+.item-label {
+  display: block;
+  font-weight: var(--weight-bold);
+}
+
+.item-note {
+  display: block;
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.item-evidence p {
+  display: grid;
+}
+
+.item-evidence p + p,
+.item-evidence p + .link-button {
+  margin-top: var(--space-1);
+}
+
+.item-evidence .loc {
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  text-decoration: none;
+}
+
+.item-evidence .loc:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+
+.item-evidence code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The yellow highlighter is kept for the board, where it marks code a change
+   touches. Here every line has a version, so the mark is an underline. */
+.item-evidence mark {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-accent);
+  text-decoration-thickness: var(--line-rule);
+  text-underline-offset: var(--line-rule);
+}
+
+.stack-table .item-action {
+  padding-right: 0;
+  text-align: right;
+}
+
+.muted {
+  color: var(--color-grey-1);
+}
+
+/* Removed items keep their place, struck through, so nothing on the page moves. */
+.is-removed .item-label {
+  color: var(--color-grey-1);
+  text-decoration: line-through;
+}
+
+.is-removed .item-version,
+.is-removed .item-evidence code {
+  color: var(--color-grey-1);
+}
+
+.is-removed .item-evidence mark {
+  text-decoration: none;
+}
+
+.stack-table .indirect-toggle td {
+  padding: var(--space-1) 0;
+}
+
+.mapping {
+  display: grid;
+  gap: var(--space-1);
+  max-width: var(--measure);
+  color: var(--color-grey-1);
+}
+
+.stack-skeleton {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.stack-skeleton .stack-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.skeleton-heading {
+  width: 25%;
+}
+
+/* Adding an item */
+
+.add-item {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.add-item-fields {
+  display: grid;
+  grid-template-columns: var(--menu-width) var(--menu-width) minmax(0, 1fr) var(--menu-width) auto;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+select {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: var(--line-hairline) solid var(--color-ink);
+  border-radius: var(--radius);
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+select:disabled {
+  border-color: var(--color-grey-2);
+  color: var(--color-grey-1);
+}
+
+@media (max-width: 52rem) {
+  .add-item-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .add-item-fields .btn-quiet {
+    justify-self: start;
+  }
+}
+
+/* On a phone each item stacks: name and action, then version, then evidence. */
+@media (max-width: 40rem) {
+  .ws-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ws-action {
+    grid-row: 3;
+  }
+
+  .stack-table,
+  .stack-table tbody,
+  .stack-table th,
+  .stack-table td {
+    display: block;
+    width: auto;
+  }
+
+  .stack-table colgroup {
+    display: none;
+  }
+
+  .stack-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-2);
+    padding: var(--space-2) 0;
+    border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  }
+
+  .stack-table th,
+  .stack-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .stack-table .item-action {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .stack-table .item-version,
+  .stack-table .item-evidence {
+    grid-column: 1 / -1;
+  }
+
+  .stack-table .no-version {
+    display: none;
+  }
+
+  .stack-table .item-evidence {
+    margin-top: var(--space-1);
+  }
+
+  .stack-table .indirect-toggle {
+    display: block;
+  }
+
+  .add-item-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

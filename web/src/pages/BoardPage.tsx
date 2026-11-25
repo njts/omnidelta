@@ -7,6 +7,7 @@ import { Board, BoardSkeleton } from "../components/board/Board";
 import type { Labels } from "../components/board/CardView";
 import { EmptyState, ErrorState } from "../components/States";
 import { Toast, type ToastMessage } from "../components/Toast";
+import { WorkspaceHead } from "../components/WorkspaceHead";
 import { findCard } from "../lib/board";
 import { summary } from "../lib/summary";
 
@@ -65,19 +66,22 @@ export function BoardPage() {
   const total = board.data?.columns.reduce((n, c) => n + c.cards.length, 0) ?? 0;
   return (
     <div className="page">
-      <div className="page-head">
-        <h1>{ws ? `${ws.owner}/${ws.repo}` : "\u00a0"}</h1>
-        <p className="meta">
-          {ws ? <a href={`https://github.com/${ws.owner}/${ws.repo}`}>github.com/{`${ws.owner}/${ws.repo}`}</a> : "\u00a0"}
-        </p>
-        <p className="lead">{board.data ? summary(board.data) : "\u00a0"}</p>
-      </div>
+      <WorkspaceHead id={id} ws={ws} />
+      <p className="lead">{board.data ? summary(board.data) : "\u00a0"}</p>
       {board.isPending && <BoardSkeleton columns={labels.columns} />}
       {board.isError && <ErrorState title="The board did not load" error={board.error} onRetry={() => void board.refetch()} />}
       {board.data && (
         <>
           <Board board={board.data} labels={labels} onMove={onMove} />
-          {total === 0 && <p className="empty">No cards yet. Cards appear once the stack is mapped and its sources are watched.</p>}
+          {total === 0 &&
+            (ws?.confirmedAt ? (
+              <p className="empty">No cards yet. A card appears when a change in a watched source touches this code.</p>
+            ) : (
+              <p className="empty">
+                No cards yet. Confirm what this repo depends on, and Omnidelta starts watching each item's sources.{" "}
+                <Link to={`/w/${id}/stack`}>Review the stack</Link>
+              </p>
+            ))}
         </>
       )}
       <Toast message={toast} />

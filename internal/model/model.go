@@ -152,10 +152,15 @@ func (e Evidence) Location() string {
 
 // Workspace is one watched GitHub repo with its own board.
 type Workspace struct {
-	ID        int64     `json:"id"`
-	Owner     string    `json:"owner"`
-	Repo      string    `json:"repo"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID          int64      `json:"id"`
+	Owner       string     `json:"owner"`
+	Repo        string     `json:"repo"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	MapState    MapState   `json:"mapState"`
+	MapError    string     `json:"mapError,omitempty"`    // why the last mapping failed
+	CommitSHA   string     `json:"commitSha,omitempty"`   // the commit the stack was mapped from
+	MappedAt    *time.Time `json:"mappedAt,omitempty"`    // when the stack was last mapped
+	ConfirmedAt *time.Time `json:"confirmedAt,omitempty"` // when you last confirmed the stack
 }
 
 // FullName is "owner/repo".

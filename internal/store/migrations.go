@@ -40,4 +40,33 @@ CREATE TABLE card_moves (
 	at          TEXT NOT NULL
 );
 `,
+
+	// 2: what each repo depends on, and how far mapping it has got.
+	`
+ALTER TABLE workspaces ADD COLUMN map_state TEXT NOT NULL DEFAULT 'none'
+	CHECK (map_state IN ('none', 'mapping', 'mapped', 'failed'));
+ALTER TABLE workspaces ADD COLUMN map_error TEXT NOT NULL DEFAULT '';
+ALTER TABLE workspaces ADD COLUMN commit_sha TEXT NOT NULL DEFAULT '';
+ALTER TABLE workspaces ADD COLUMN mapped_at TEXT;
+ALTER TABLE workspaces ADD COLUMN confirmed_at TEXT;
+
+CREATE TABLE stack_items (
+	id              INTEGER PRIMARY KEY,
+	workspace_id    INTEGER NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+	kind            TEXT NOT NULL CHECK (kind IN ('runtime', 'service', 'platform', 'library', 'image', 'action')),
+	ecosystem       TEXT NOT NULL,
+	name            TEXT NOT NULL,
+	label           TEXT NOT NULL,
+	version         TEXT NOT NULL DEFAULT '',
+	constraint_text TEXT NOT NULL DEFAULT '',
+	direct          INTEGER NOT NULL DEFAULT 1,
+	dev             INTEGER NOT NULL DEFAULT 0,
+	state           TEXT NOT NULL DEFAULT 'proposed' CHECK (state IN ('proposed', 'confirmed', 'removed')),
+	added           INTEGER NOT NULL DEFAULT 0,
+	evidence        TEXT NOT NULL DEFAULT '[]',
+	created_at      TEXT NOT NULL,
+	updated_at      TEXT NOT NULL,
+	UNIQUE (workspace_id, kind, ecosystem, name, version)
+);
+`,
 }

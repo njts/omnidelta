@@ -50,3 +50,38 @@ func TestStylesUseOnlyTokens(t *testing.T) {
 		t.Fatal("found no stylesheets or components under web/src")
 	}
 }
+
+// Every custom property the web app reads must be defined in tokens.css: an
+// undefined one makes the whole declaration invalid, silently.
+func TestStylesUseOnlyDefinedTokens(t *testing.T) {
+	tokens, err := os.ReadFile("../../assets/tokens.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defined := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(--[a-z0-9-]+)\s*:`).FindAllStringSubmatch(string(tokens), -1) {
+		defined[m[1]] = true
+	}
+	use := regexp.MustCompile(`var\((--[a-z0-9-]+)`)
+	src := os.DirFS("../../web/src")
+	err = fs.WalkDir(src, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !(strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".tsx")) {
+			return err
+		}
+		b, err := fs.ReadFile(src, path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			for _, m := range use.FindAllStringSubmatch(line, -1) {
+				if !defined[m[1]] {
+					t.Errorf("web/src/%s:%d uses %s, which tokens.css does not define", path, i+1, m[1])
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

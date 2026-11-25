@@ -26,7 +26,15 @@ func newAPI(t *testing.T) (*Server, *store.Store, *Hub) {
 	}
 	t.Cleanup(func() { st.Close() })
 	hub := NewHub()
-	return New(st, hub, slog.New(slog.NewTextHandler(io.Discard, nil)), "test"), st, hub
+	return New(st, hub, &fakeMapper{}, slog.New(slog.NewTextHandler(io.Discard, nil)), "test"), st, hub
+}
+
+// fakeMapper records which workspaces were sent for mapping.
+type fakeMapper struct{ started []int64 }
+
+func (f *fakeMapper) Start(ws model.Workspace) bool {
+	f.started = append(f.started, ws.ID)
+	return true
 }
 
 func call(t *testing.T, h http.Handler, method, target, body string) *httptest.ResponseRecorder {

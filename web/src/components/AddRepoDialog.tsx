@@ -15,7 +15,7 @@ export function AddRepoDialog({ label = "Watch a repo" }: { label?: string }) {
       onSuccess: (ws) => {
         setOpen(false);
         setRepo("");
-        navigate(`/w/${ws.id}`);
+        navigate(`/w/${ws.id}/stack`);
       },
     });
   };

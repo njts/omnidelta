@@ -24,6 +24,7 @@ export interface ErrorResponse {
 export interface Label {
   key: string;
   label: string;
+  one?: string; // the singular, where Label names a group
 }
 /**
  * Meta is the answer of GET /api/meta: the labels for every enum, in display order.
@@ -32,6 +33,7 @@ export interface Meta {
   columns: Label[];
   kinds: Label[];
   verdicts: Label[];
+  itemKinds: Label[];
 }
 /**
  * WorkspaceSummary is a workspace with counts of its open cards.
@@ -71,6 +73,29 @@ export interface MoveCardRequest {
   column: model.Column;
 }
 /**
+ * Stack is the answer of GET /api/workspaces/{id}/stack: what the repo
+ * depends on, in the order the confirm screen shows it.
+ */
+export interface Stack {
+  workspace: model.Workspace;
+  items: model.StackItem[];
+}
+/**
+ * AddItemRequest is the body of POST /api/workspaces/{id}/stack/items.
+ */
+export interface AddItemRequest {
+  kind: model.ItemKind;
+  name: string;
+  version: string;
+  ecosystem: string; // required for libraries: npm, PyPI, Go and so on
+}
+/**
+ * ItemStateRequest is the body of PATCH /api/items/{id}.
+ */
+export interface ItemStateRequest {
+  state: model.ItemState;
+}
+/**
  * AttentionCard is a card on the all-repos view, with its repo name.
  */
 export interface AttentionCard {
@@ -81,10 +106,12 @@ export interface AttentionCard {
  * EventType names a board event.
  */
 export const EventTypeWorkspaceCreated = "workspace.created";
+export const EventTypeWorkspaceUpdated = "workspace.updated"; // mapping progress, or the stack confirmed
+export const EventTypeStackUpdated = "stack.updated"; // an item added, confirmed or removed
 export const EventTypeCardCreated = "card.created";
 export const EventTypeCardUpdated = "card.updated";
 export const EventTypeCardMoved = "card.moved";
-export type EventType = typeof EventTypeWorkspaceCreated | typeof EventTypeCardCreated | typeof EventTypeCardUpdated | typeof EventTypeCardMoved;
+export type EventType = typeof EventTypeWorkspaceCreated | typeof EventTypeWorkspaceUpdated | typeof EventTypeStackUpdated | typeof EventTypeCardCreated | typeof EventTypeCardUpdated | typeof EventTypeCardMoved;
 /**
  * Event is one message on GET /api/events (server-sent events). The SSE
  * event name is Type; the data is this struct as JSON.
@@ -94,4 +121,5 @@ export interface Event {
   workspaceId: number /* int64 */;
   card?: model.Card;
   workspace?: model.Workspace;
+  item?: model.StackItem;
 }

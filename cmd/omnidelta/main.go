@@ -21,9 +21,13 @@ import (
 	"github.com/njts/omnidelta/internal/claude"
 	"github.com/njts/omnidelta/internal/doctor"
 	"github.com/njts/omnidelta/internal/gateway"
+	"github.com/njts/omnidelta/internal/github"
+	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/server"
+	"github.com/njts/omnidelta/internal/stack"
 	"github.com/njts/omnidelta/internal/store"
 	"github.com/njts/omnidelta/internal/ui"
+	"github.com/njts/omnidelta/internal/workspace"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -70,7 +74,8 @@ commands:
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", ":8080", "listen address")
-	dataDir := fs.String("data", "data", "directory for the SQLite database")
+	dataDir := fs.String("data", "data", "directory for the SQLite database and repo snapshots")
+	repos := fs.String("repos", "", "development only: read owner/repo from this folder's repo subfolder instead of GitHub")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -82,13 +87,25 @@ func serve(args []string) error {
 		return err
 	}
 	defer st.Close()
-	handler, err := server.New(server.Config{Store: st, Hub: api.NewHub(), Log: log, Version: version, App: ui.Built()})
+
+	// Cancelling the base context ends open event streams and running
+	// mappings, so shutdown does not wait on them.
+	base, cancelBase := context.WithCancel(context.Background())
+	hub := api.NewHub()
+	var fetcher workspace.Fetcher = &workspace.GitHub{API: github.NewClient(), Root: filepath.Join(*dataDir, "repos"), Limits: workspace.DefaultLimits}
+	if *repos != "" {
+		fetcher = workspace.Dir{Root: *repos}
+	}
+	runner := stack.New(base, st, fetcher, log, func(ws model.Workspace) { hub.Publish(api.WorkspaceUpdated(ws)) })
+	defer runner.Wait() // after cancelBase below, before the store closes
+	defer cancelBase()
+
+	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Log: log, Version: version, App: ui.Built()})
 	if err != nil {
 		return err
 	}
+	runner.Resume(base)
 
-	// Cancelling the base context ends open event streams, so shutdown does not wait on them.
-	base, cancelBase := context.WithCancel(context.Background())
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,

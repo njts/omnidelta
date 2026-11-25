@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/njts/omnidelta/internal/model"
 )
 
 // Hub fans board events out to every connected client.
@@ -86,4 +88,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// WorkspaceUpdated is the event for a changed workspace, such as one whose
+// mapping moved on.
+func WorkspaceUpdated(ws model.Workspace) Event {
+	return Event{Type: EventTypeWorkspaceUpdated, WorkspaceID: ws.ID, Workspace: &ws}
 }

@@ -1,10 +1,11 @@
-import { Fragment, type KeyboardEvent, type PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import type { Label } from "../../api/api.gen";
 import type { Card, Column } from "../../api/model.gen";
 import { dueText, location, percent } from "../../lib/format";
+import { Path } from "../Path";
 import { Highlight } from "./Highlight";
 
 export interface Labels {
@@ -17,21 +18,6 @@ const maxEvidence = 2;
 
 // Controls inside a draggable card; keep their keys and presses from starting a drag.
 const stop = (e: KeyboardEvent | PointerEvent) => e.stopPropagation();
-
-/** A file path that may wrap after each slash instead of widening its column. */
-function Path({ text }: { text: string }) {
-  const parts = text.split("/");
-  return parts.map((part, i) => (
-    <Fragment key={i}>
-      {part}
-      {i < parts.length - 1 && (
-        <>
-          /<wbr />
-        </>
-      )}
-    </Fragment>
-  ));
-}
 
 function MoveMenu({ card, labels, onMove }: { card: Card; labels: Labels; onMove: (column: Column) => void }) {
   return (

@@ -20,13 +20,15 @@ type ErrorResponse struct {
 type Label struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
+	One   string `json:"one,omitempty"` // the singular, where Label names a group
 }
 
 // Meta is the answer of GET /api/meta: the labels for every enum, in display order.
 type Meta struct {
-	Columns  []Label `json:"columns"`
-	Kinds    []Label `json:"kinds"`
-	Verdicts []Label `json:"verdicts"`
+	Columns   []Label `json:"columns"`
+	Kinds     []Label `json:"kinds"`
+	Verdicts  []Label `json:"verdicts"`
+	ItemKinds []Label `json:"itemKinds"`
 }
 
 // WorkspaceSummary is a workspace with counts of its open cards.
@@ -61,6 +63,26 @@ type MoveCardRequest struct {
 	Column model.Column `json:"column"`
 }
 
+// Stack is the answer of GET /api/workspaces/{id}/stack: what the repo
+// depends on, in the order the confirm screen shows it.
+type Stack struct {
+	Workspace model.Workspace   `json:"workspace"`
+	Items     []model.StackItem `json:"items"`
+}
+
+// AddItemRequest is the body of POST /api/workspaces/{id}/stack/items.
+type AddItemRequest struct {
+	Kind      model.ItemKind `json:"kind"`
+	Name      string         `json:"name"`
+	Version   string         `json:"version"`
+	Ecosystem string         `json:"ecosystem"` // required for libraries: npm, PyPI, Go and so on
+}
+
+// ItemStateRequest is the body of PATCH /api/items/{id}.
+type ItemStateRequest struct {
+	State model.ItemState `json:"state"`
+}
+
 // AttentionCard is a card on the all-repos view, with its repo name.
 type AttentionCard struct {
 	Card      model.Card `json:"card"`
@@ -72,6 +94,8 @@ type EventType string
 
 const (
 	EventTypeWorkspaceCreated EventType = "workspace.created"
+	EventTypeWorkspaceUpdated EventType = "workspace.updated" // mapping progress, or the stack confirmed
+	EventTypeStackUpdated     EventType = "stack.updated"     // an item added, confirmed or removed
 	EventTypeCardCreated      EventType = "card.created"
 	EventTypeCardUpdated      EventType = "card.updated"
 	EventTypeCardMoved        EventType = "card.moved"
@@ -84,4 +108,5 @@ type Event struct {
 	WorkspaceID int64            `json:"workspaceId"`
 	Card        *model.Card      `json:"card,omitempty"`
 	Workspace   *model.Workspace `json:"workspace,omitempty"`
+	Item        *model.StackItem `json:"item,omitempty"`
 }

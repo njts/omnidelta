@@ -5,6 +5,7 @@ import { AllReposPage } from "./pages/AllReposPage";
 import { BoardPage } from "./pages/BoardPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ReposPage } from "./pages/ReposPage";
+import { StackPage } from "./pages/StackPage";
 
 export function App() {
   const live = useLiveEvents();
@@ -18,6 +19,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<ReposPage />} />
           <Route path="/w/:id" element={<BoardPage />} />
+          <Route path="/w/:id/stack" element={<StackPage />} />
           <Route path="/all" element={<AllReposPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

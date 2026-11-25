@@ -63,6 +63,11 @@ export interface Workspace {
   owner: string;
   repo: string;
   createdAt: string /* RFC 3339 */;
+  mapState: MapState;
+  mapError?: string; // why the last mapping failed
+  commitSha?: string; // the commit the stack was mapped from
+  mappedAt?: string /* RFC 3339 */; // when the stack was last mapped
+  confirmedAt?: string /* RFC 3339 */; // when you last confirmed the stack
 }
 /**
  * Card is one change that touches a workspace's code.
@@ -83,3 +88,50 @@ export interface Card {
   createdAt: string /* RFC 3339 */;
   updatedAt: string /* RFC 3339 */;
 }
+
+//////////
+// source: stack.go
+
+/**
+ * ItemKind is what sort of thing a repo depends on.
+ */
+export const ItemKindRuntime = "runtime"; // language runtimes, such as Python 3.8
+export const ItemKindService = "service"; // hosted APIs the code calls, such as Stripe
+export const ItemKindPlatform = "platform"; // where the code runs or is built, such as Fly.io
+export const ItemKindLibrary = "library"; // packages from a registry
+export const ItemKindImage = "image"; // container base images
+export const ItemKindAction = "action"; // GitHub Actions used by workflows
+export type ItemKind = typeof ItemKindRuntime | typeof ItemKindService | typeof ItemKindPlatform | typeof ItemKindLibrary | typeof ItemKindImage | typeof ItemKindAction;
+/**
+ * ItemState is where an item stands on the confirm screen.
+ */
+export const ItemStateProposed = "proposed"; // found by the mapper, not confirmed yet
+export const ItemStateConfirmed = "confirmed"; // watched
+export const ItemStateRemoved = "removed"; // not watched
+export type ItemState = typeof ItemStateProposed | typeof ItemStateConfirmed | typeof ItemStateRemoved;
+/**
+ * StackItem is one thing a repo depends on, with the lines that show it.
+ */
+export interface StackItem {
+  id: number /* int64 */;
+  workspaceId: number /* int64 */;
+  kind: ItemKind;
+  ecosystem: string; // npm, PyPI, Go, docker, github-actions, runtime, platform, service or env
+  name: string; // the registry or machine name, such as "lodash" or "nodejs"
+  label: string; // the name as shown, such as "Node.js"
+  version: string; // exact when pinned or locked
+  constraint?: string; // the requirement as written, when it is not just Version
+  direct: boolean; // named by the repo itself, not only by a lockfile
+  dev: boolean; // only used in development, tests or CI
+  state: ItemState;
+  added: boolean; // added by hand on the confirm screen
+  evidence: Evidence[];
+}
+/**
+ * MapState is how far mapping a workspace's repo has got.
+ */
+export const MapStateNone = "none"; // never mapped
+export const MapStateMapping = "mapping"; // fetching and reading the repo
+export const MapStateMapped = "mapped";
+export const MapStateFailed = "failed";
+export type MapState = typeof MapStateNone | typeof MapStateMapping | typeof MapStateMapped | typeof MapStateFailed;

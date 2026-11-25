@@ -4,14 +4,23 @@ import {
   EventTypeCardCreated,
   EventTypeCardMoved,
   EventTypeCardUpdated,
+  EventTypeStackUpdated,
   EventTypeWorkspaceCreated,
+  EventTypeWorkspaceUpdated,
   type Event,
 } from "./api.gen";
 import { keys } from "./queries";
 
 export type LiveState = "connecting" | "live" | "paused" | "offline";
 
-const eventTypes = [EventTypeWorkspaceCreated, EventTypeCardCreated, EventTypeCardUpdated, EventTypeCardMoved];
+const eventTypes = [
+  EventTypeWorkspaceCreated,
+  EventTypeWorkspaceUpdated,
+  EventTypeStackUpdated,
+  EventTypeCardCreated,
+  EventTypeCardUpdated,
+  EventTypeCardMoved,
+];
 
 function parse(data: string): Event | undefined {
   try {
@@ -27,6 +36,14 @@ function apply(qc: QueryClient, e: Event): void {
   switch (e.type) {
     case EventTypeWorkspaceCreated:
       void qc.invalidateQueries({ queryKey: keys.workspaces });
+      return;
+    case EventTypeWorkspaceUpdated:
+      void qc.invalidateQueries({ queryKey: keys.workspaces });
+      void qc.invalidateQueries({ queryKey: keys.stack(e.workspaceId) });
+      void qc.invalidateQueries({ queryKey: keys.board(e.workspaceId) });
+      return;
+    case EventTypeStackUpdated:
+      void qc.invalidateQueries({ queryKey: keys.stack(e.workspaceId) });
       return;
     case EventTypeCardCreated:
     case EventTypeCardUpdated:

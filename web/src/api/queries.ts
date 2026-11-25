@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Board } from "./api.gen";
-import type { Column } from "./model.gen";
+import type { AddItemRequest, Board, Stack } from "./api.gen";
+import type { Column, ItemState } from "./model.gen";
 import { client } from "./client";
 import { moveCardInBoard } from "../lib/board";
 
@@ -9,6 +9,7 @@ export const keys = {
   workspaces: ["workspaces"] as const,
   board: (workspaceId: number) => ["board", workspaceId] as const,
   attention: ["attention"] as const,
+  stack: (workspaceId: number) => ["stack", workspaceId] as const,
 };
 
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: client.meta, staleTime: Infinity });
@@ -51,6 +52,77 @@ export function useMoveCard(workspaceId: number) {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: keys.attention });
+      void qc.invalidateQueries({ queryKey: keys.workspaces });
+    },
+  });
+}
+
+/** A workspace's stack. While the repo is being read it polls as well, in case an event is missed. */
+export const useStack = (workspaceId: number) =>
+  useQuery({
+    queryKey: keys.stack(workspaceId),
+    queryFn: () => client.stack(workspaceId),
+    refetchInterval: (q) => (q.state.data?.workspace.mapState === "mapping" ? 2000 : false),
+  });
+
+/** Reads the repo again at the head of its default branch. */
+export function useMapStack(workspaceId: number) {
+  const qc = useQueryClient();
+  const key = keys.stack(workspaceId);
+  return useMutation({
+    mutationFn: () => client.mapStack(workspaceId),
+    onSuccess: () => {
+      const previous = qc.getQueryData<Stack>(key);
+      if (previous) qc.setQueryData<Stack>(key, { ...previous, workspace: { ...previous.workspace, mapState: "mapping" } });
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+}
+
+export function useAddItem(workspaceId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: AddItemRequest) => client.addItem(workspaceId, req),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.stack(workspaceId) }),
+  });
+}
+
+export interface ItemStateVars {
+  itemId: number;
+  state: ItemState;
+}
+
+/** Removes or restores an item at once on screen, then on the server; undoes it if the server refuses. */
+export function useSetItemState(workspaceId: number) {
+  const qc = useQueryClient();
+  const key = keys.stack(workspaceId);
+  return useMutation({
+    mutationFn: ({ itemId, state }: ItemStateVars) => client.setItemState(itemId, { state }),
+    onMutate: async ({ itemId, state }: ItemStateVars) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<Stack>(key);
+      if (previous) {
+        qc.setQueryData<Stack>(key, {
+          ...previous,
+          items: previous.items.map((it) => (it.id === itemId ? { ...it, state } : it)),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) qc.setQueryData<Stack>(key, ctx.previous);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+}
+
+export function useConfirmStack(workspaceId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.confirmStack(workspaceId),
+    onSuccess: (stack) => {
+      qc.setQueryData<Stack>(keys.stack(workspaceId), stack);
+      void qc.invalidateQueries({ queryKey: keys.board(workspaceId) });
       void qc.invalidateQueries({ queryKey: keys.workspaces });
     },
   });

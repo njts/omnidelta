@@ -86,6 +86,8 @@ type scanner interface{ Scan(dest ...any) error }
 
 // ---- workspaces ----
 
+const workspaceColumns = `w.id, w.owner, w.repo, w.created_at, w.map_state, w.map_error, w.commit_sha, w.mapped_at, w.confirmed_at`
+
 // CreateWorkspace adds owner/repo, or returns the existing workspace for it.
 // Names compare case-insensitively, as on GitHub.
 func (s *Store) CreateWorkspace(ctx context.Context, owner, repo string) (model.Workspace, error) {
@@ -95,13 +97,30 @@ func (s *Store) CreateWorkspace(ctx context.Context, owner, repo string) (model.
 		return model.Workspace{}, fmt.Errorf("insert workspace: %w", err)
 	}
 	return scanWorkspace(s.db.QueryRowContext(ctx,
-		`SELECT id, owner, repo, created_at FROM workspaces WHERE owner = ? AND repo = ?`, owner, repo))
+		`SELECT `+workspaceColumns+` FROM workspaces w WHERE w.owner = ? AND w.repo = ?`, owner, repo))
 }
 
 // Workspace returns one workspace.
 func (s *Store) Workspace(ctx context.Context, id int64) (model.Workspace, error) {
-	return scanWorkspace(s.db.QueryRowContext(ctx,
-		`SELECT id, owner, repo, created_at FROM workspaces WHERE id = ?`, id))
+	return scanWorkspace(s.db.QueryRowContext(ctx, `SELECT `+workspaceColumns+` FROM workspaces w WHERE w.id = ?`, id))
+}
+
+// WorkspacesInState lists the workspaces whose mapping is in state.
+func (s *Store) WorkspacesInState(ctx context.Context, state model.MapState) ([]model.Workspace, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+workspaceColumns+` FROM workspaces w WHERE w.map_state = ? ORDER BY w.id`, string(state))
+	if err != nil {
+		return nil, fmt.Errorf("list workspaces: %w", err)
+	}
+	defer rows.Close()
+	var out []model.Workspace
+	for rows.Next() {
+		ws, err := scanWorkspace(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ws)
+	}
+	return out, rows.Err()
 }
 
 // WorkspaceSummary is a workspace with counts of its open cards: all of
@@ -117,7 +136,7 @@ type WorkspaceSummary struct {
 // WorkspaceSummaries lists every workspace, sorted by name.
 func (s *Store) WorkspaceSummaries(ctx context.Context) ([]WorkspaceSummary, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT w.id, w.owner, w.repo, w.created_at,
+SELECT `+workspaceColumns+`,
        COUNT(c.id),
        COUNT(c.id) FILTER (WHERE c.verdict = 'breaking'),
        COUNT(c.id) FILTER (WHERE c.verdict <> 'ignore' AND (c.verdict = 'act_by_date' OR c.deadline IS NOT NULL)),
@@ -133,27 +152,40 @@ ORDER BY w.owner, w.repo`)
 	var out []WorkspaceSummary
 	for rows.Next() {
 		var ws WorkspaceSummary
-		var created string
-		if err := rows.Scan(&ws.ID, &ws.Owner, &ws.Repo, &created, &ws.Open, &ws.Breaking, &ws.Dated, &ws.Security); err != nil {
-			return nil, fmt.Errorf("scan workspace: %w", err)
+		w, err := scanWorkspace(rows, &ws.Open, &ws.Breaking, &ws.Dated, &ws.Security)
+		if err != nil {
+			return nil, err
 		}
-		ws.CreatedAt = parseTime(created)
+		ws.Workspace = w
 		out = append(out, ws)
 	}
 	return out, rows.Err()
 }
 
-func scanWorkspace(row scanner) (model.Workspace, error) {
+func scanWorkspace(row scanner, extra ...any) (model.Workspace, error) {
 	var w model.Workspace
-	var created string
-	if err := row.Scan(&w.ID, &w.Owner, &w.Repo, &created); err != nil {
+	var created, state string
+	var mapped, confirmed sql.NullString
+	dest := append([]any{&w.ID, &w.Owner, &w.Repo, &created, &state, &w.MapError, &w.CommitSHA, &mapped, &confirmed}, extra...)
+	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Workspace{}, ErrNotFound
 		}
 		return model.Workspace{}, fmt.Errorf("scan workspace: %w", err)
 	}
 	w.CreatedAt = parseTime(created)
+	w.MapState = model.MapState(state)
+	w.MappedAt = parseNullTime(mapped)
+	w.ConfirmedAt = parseNullTime(confirmed)
 	return w, nil
+}
+
+func parseNullTime(s sql.NullString) *time.Time {
+	if !s.Valid {
+		return nil
+	}
+	t := parseTime(s.String)
+	return &t
 }
 
 // ---- cards ----

@@ -9,6 +9,7 @@ import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/board.css";
 import "./styles/components.css";
+import "./styles/stack.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

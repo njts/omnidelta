@@ -39,7 +39,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+const post = (body?: unknown): RequestInit => ({ method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+const patch = (body: unknown): RequestInit => ({ method: "PATCH", body: JSON.stringify(body) });
 
 export const client = {
   meta: () => request<api.Meta>("/api/meta"),
@@ -48,4 +49,10 @@ export const client = {
   board: (workspaceId: number) => request<api.Board>(`/api/workspaces/${workspaceId}/board`),
   moveCard: (cardId: number, body: api.MoveCardRequest) => request<model.Card>(`/api/cards/${cardId}/move`, post(body)),
   attention: () => request<api.AttentionCard[]>("/api/attention"),
+  stack: (workspaceId: number) => request<api.Stack>(`/api/workspaces/${workspaceId}/stack`),
+  mapStack: (workspaceId: number) => request<model.Workspace>(`/api/workspaces/${workspaceId}/map`, post()),
+  addItem: (workspaceId: number, body: api.AddItemRequest) =>
+    request<model.StackItem>(`/api/workspaces/${workspaceId}/stack/items`, post(body)),
+  setItemState: (itemId: number, body: api.ItemStateRequest) => request<model.StackItem>(`/api/items/${itemId}`, patch(body)),
+  confirmStack: (workspaceId: number) => request<api.Stack>(`/api/workspaces/${workspaceId}/stack/confirm`, post()),
 };

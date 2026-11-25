@@ -9,7 +9,7 @@ const card = (id: number, over: Partial<Card> = {}): Card => ({
 });
 
 const board = (cards: Card[]): Board => ({
-  workspace: { id: 1, owner: "njts", repo: "omnidelta-demo", createdAt: "" },
+  workspace: { id: 1, owner: "njts", repo: "omnidelta-demo", createdAt: "", mapState: "mapped" },
   columns: (["new", "needs_you", "do_it", "in_review", "done", "dismissed"] as const).map((key) => ({
     key, label: key, cards: cards.filter((c) => c.column === key),
   })),

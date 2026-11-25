@@ -17,6 +17,9 @@ packages:
       model.Workspace: "model.Workspace"
       model.Card: "model.Card"
       model.Column: "model.Column"
+      model.StackItem: "model.StackItem"
+      model.ItemKind: "model.ItemKind"
+      model.ItemState: "model.ItemState"
     frontmatter: |
       // Generated from internal/api by tygo. Do not edit: change the Go structs and run `make types`.
       import type * as model from "./model.gen";

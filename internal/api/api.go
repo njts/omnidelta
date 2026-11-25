@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
@@ -18,24 +19,37 @@ import (
 // maxBody caps request bodies; every request we accept is small.
 const maxBody = 64 << 10
 
+// Mapper maps a workspace's repo in the background.
+type Mapper interface {
+	// Start begins mapping ws, unless it is being mapped already.
+	Start(ws model.Workspace) bool
+}
+
 // Server is the /api handler.
 type Server struct {
 	store   *store.Store
 	hub     *Hub
+	mapper  Mapper
 	log     *slog.Logger
 	version string
 	mux     *http.ServeMux
 }
 
-// New builds the API handler.
-func New(st *store.Store, hub *Hub, log *slog.Logger, version string) *Server {
-	s := &Server{store: st, hub: hub, log: log, version: version, mux: http.NewServeMux()}
+// New builds the API handler. mapper may be nil, and then repos are not
+// mapped.
+func New(st *store.Store, hub *Hub, mapper Mapper, log *slog.Logger, version string) *Server {
+	s := &Server{store: st, hub: hub, mapper: mapper, log: log, version: version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
 	s.mux.HandleFunc("POST /api/workspaces", s.createWorkspace)
 	s.mux.HandleFunc("GET /api/workspaces/{id}", s.getWorkspace)
 	s.mux.HandleFunc("GET /api/workspaces/{id}/board", s.board)
+	s.mux.HandleFunc("GET /api/workspaces/{id}/stack", s.stack)
+	s.mux.HandleFunc("POST /api/workspaces/{id}/map", s.mapStack)
+	s.mux.HandleFunc("POST /api/workspaces/{id}/stack/items", s.addItem)
+	s.mux.HandleFunc("POST /api/workspaces/{id}/stack/confirm", s.confirmStack)
+	s.mux.HandleFunc("PATCH /api/items/{id}", s.setItemState)
 	s.mux.HandleFunc("POST /api/cards/{id}/move", s.moveCard)
 	s.mux.HandleFunc("GET /api/attention", s.attention)
 	s.mux.HandleFunc("GET /api/events", s.events)
@@ -61,6 +75,9 @@ func (s *Server) meta(w http.ResponseWriter, _ *http.Request) {
 	}
 	for _, v := range model.Verdicts {
 		m.Verdicts = append(m.Verdicts, Label{Key: string(v), Label: v.Label()})
+	}
+	for _, k := range model.ItemKinds {
+		m.ItemKinds = append(m.ItemKinds, Label{Key: string(k), Label: k.Label(), One: k.One()})
 	}
 	w.Header().Set("Cache-Control", "max-age=3600")
 	writeJSON(w, http.StatusOK, m)
@@ -95,7 +112,122 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(Event{Type: EventTypeWorkspaceCreated, WorkspaceID: ws.ID, Workspace: &ws})
+	// A new repo is mapped at once; one that failed before is tried again.
+	if s.mapper != nil && (ws.MapState == model.MapStateNone || ws.MapState == model.MapStateFailed) {
+		s.mapper.Start(ws)
+	}
 	writeJSON(w, http.StatusCreated, ws)
+}
+
+func (s *Server) stack(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.store.StackItems(r.Context(), ws.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, Stack{Workspace: ws, Items: items})
+}
+
+func (s *Server) mapStack(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	if s.mapper == nil {
+		writeError(w, http.StatusServiceUnavailable, "mapping is not available on this server")
+		return
+	}
+	s.mapper.Start(ws)
+	writeJSON(w, http.StatusAccepted, ws)
+}
+
+func (s *Server) addItem(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	var req AddItemRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	it := model.StackItem{WorkspaceID: ws.ID, Kind: req.Kind, Name: strings.TrimSpace(req.Name),
+		Version: strings.TrimSpace(req.Version), Ecosystem: strings.TrimSpace(req.Ecosystem)}
+	switch {
+	case !it.Kind.Valid():
+		writeError(w, http.StatusBadRequest, "unknown kind")
+		return
+	case it.Name == "":
+		writeError(w, http.StatusBadRequest, "a name is required")
+		return
+	case it.Kind == model.ItemKindLibrary && it.Ecosystem == "":
+		writeError(w, http.StatusBadRequest, "a library needs its registry, such as npm or PyPI")
+		return
+	}
+	added, err := s.store.AddStackItem(r.Context(), it)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "workspace not found")
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.Publish(Event{Type: EventTypeStackUpdated, WorkspaceID: ws.ID, Item: &added})
+	writeJSON(w, http.StatusCreated, added)
+}
+
+func (s *Server) setItemState(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "item not found")
+		return
+	}
+	var req ItemStateRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if !req.State.Valid() {
+		writeError(w, http.StatusBadRequest, "unknown state")
+		return
+	}
+	it, err := s.store.SetStackItemState(r.Context(), id, req.State)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "item not found")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.hub.Publish(Event{Type: EventTypeStackUpdated, WorkspaceID: it.WorkspaceID, Item: &it})
+	writeJSON(w, http.StatusOK, it)
+}
+
+func (s *Server) confirmStack(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	if ws.MapState != model.MapStateMapped {
+		writeError(w, http.StatusConflict, "the repo has not been mapped yet")
+		return
+	}
+	ws, err := s.store.ConfirmStack(r.Context(), ws.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	items, err := s.store.StackItems(r.Context(), ws.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.hub.Publish(Event{Type: EventTypeWorkspaceUpdated, WorkspaceID: ws.ID, Workspace: &ws})
+	writeJSON(w, http.StatusOK, Stack{Workspace: ws, Items: items})
 }
 
 func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
