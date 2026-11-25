@@ -267,9 +267,15 @@ export interface AppUpdates {
   updates: Update[];
   working: boolean;
   deploy?: model.Deploy;
+  /**
+   * Closed lists the updates done or skipped lately, newest first, when
+   * asked for with ?closed=1: the board shows them.
+   */
+  closed?: Update[];
 }
 /**
- * Updates is the answer of GET /api/updates.
+ * Updates is the answer of GET /api/updates. With ?closed=1, Apps also
+ * holds watched apps whose updates are all closed.
  */
 export interface Updates {
   apps: AppUpdates[]; // watched apps with open updates, the most urgent first

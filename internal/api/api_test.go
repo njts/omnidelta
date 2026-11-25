@@ -146,7 +146,7 @@ func TestBoard(t *testing.T) {
 		t.Error("empty columns must be [] not null")
 	}
 	b := decode[Board](t, rec)
-	if len(b.Columns) != 6 || b.Columns[0].Key != model.ColumnNew || b.Columns[5].Label != "Dismissed" {
+	if len(b.Columns) != 6 || b.Columns[0].Key != model.ColumnNew || b.Columns[5].Label != "Skipped" {
 		t.Fatalf("columns = %+v", b.Columns)
 	}
 	if len(b.Columns[0].Cards) != 1 || b.Columns[0].Cards[0].Evidence[0].Highlight != "_.template" {

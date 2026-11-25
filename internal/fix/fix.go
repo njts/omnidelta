@@ -315,9 +315,13 @@ func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card,
 	if skipped := workflowFiles(patch); err != nil && len(skipped) > 0 && github.Forbidden(err) {
 		// GitHub lets an app change CI workflow files only with their own
 		// permission. The rest of the change still goes in, and the pull
-		// request says what to change by hand.
+		// request says what to change by hand. A change made only of such
+		// files has no rest.
 		left = skipped
 		patch = withoutFiles(patch, skipped)
+		if len(patch.Files) == 0 && len(patch.Deleted) == 0 {
+			return github.PullRequest{}, "", nil, &workflowsOnlyError{files: skipped}
+		}
 		notes += "\n\n**Change by hand:** Omnidelta could not change " + strings.Join(skipped, ", ") +
 			": its GitHub App lacks the Workflows permission. The tests ran with the change to these files. Grant the permission in the app's settings to have such files changed too."
 		commit, err = s.commit(ctx, w, base, dir, patch, title+"\n\n"+notes)
@@ -366,8 +370,17 @@ func (s *Service) commit(ctx context.Context, w *github.Writer, base, dir string
 	return w.CreateCommit(ctx, message, newTree, base)
 }
 
+// workflowsOnlyError is a change made only of CI workflow files, which the
+// GitHub App may not write without the Workflows permission.
+type workflowsOnlyError struct{ files []string }
+
+func (e *workflowsOnlyError) Error() string {
+	return "github: the change is only to workflow files, which need the Workflows permission: " + strings.Join(e.files, ", ")
+}
+
 // explain turns a run's error into a sentence for the card.
 func explain(err error) string {
+	var wo *workflowsOnlyError
 	switch {
 	case errors.Is(err, github.ErrNotOwner):
 		return "Omnidelta opens pull requests only on repos you own, so this repo is in report-only mode."
@@ -375,8 +388,19 @@ func explain(err error) string {
 		return "Claude found nothing to change in the code for this card."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "The run took too long and was stopped."
+	case errors.As(err, &wo):
+		return "The change is only to " + strings.Join(wo.files, ", ") + ", and Omnidelta's GitHub App may change CI workflow files only with the Workflows permission. Grant it in the app's settings on GitHub, then try again."
 	case github.Forbidden(err):
 		return "GitHub refused the change: Omnidelta's GitHub App is not allowed to change these files. If they are CI workflow files, grant the app the Workflows permission."
+	}
+	if status, message, ok := github.StatusOf(err); ok {
+		switch {
+		case status >= 500:
+			return fmt.Sprintf("GitHub had a problem on its side (HTTP %d). Try again in a few minutes.", status)
+		case message != "":
+			return fmt.Sprintf("GitHub refused the change: %s (HTTP %d).", strings.TrimSuffix(message, "."), status)
+		}
+		return fmt.Sprintf("GitHub refused the change (HTTP %d).", status)
 	}
 	msg := err.Error()
 	if i := strings.Index(msg, "?"); i >= 0 {

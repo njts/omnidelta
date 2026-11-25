@@ -96,7 +96,7 @@ func TestSaveAndLoadApp(t *testing.T) {
 type fakeHub struct {
 	mu        sync.Mutex
 	installed bool
-	workflows bool // the installation granted the Workflows permission
+	workflows bool     // the installation granted the Workflows permission
 	asApp     []string // requests made with the installation token
 	asOwner   []string // requests made through the connector
 	tokenReq  map[string]any

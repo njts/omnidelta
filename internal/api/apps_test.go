@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -129,4 +130,48 @@ func waitFor(ok func() bool) bool {
 		time.Sleep(10 * time.Millisecond)
 	}
 	return false
+}
+
+func TestTheBoardGetsClosedUpdatesAndMovesWholeUpgrades(t *testing.T) {
+	srv, st, _ := newAppsAPI(t)
+	ctx := context.Background()
+	shop, _ := st.CreateWorkspace(ctx, "njts", "shop")
+	st.SetReportOnly(ctx, shop.ID, false)
+	st.ConfirmStack(ctx, shop.ID)
+	quiet, _ := st.CreateWorkspace(ctx, "njts", "quiet")
+	st.SetReportOnly(ctx, quiet.ID, false)
+	st.ConfirmStack(ctx, quiet.ID)
+	add := func(ws int64, title, target string, v model.Verdict, col model.Column) model.Card {
+		c, err := st.InsertCard(ctx, model.Card{WorkspaceID: ws, Title: title, Kind: model.KindAPIChange, Verdict: v, Confidence: 0.9,
+			Column: col, Dependency: "PyPI:openai", Target: target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	lead := add(shop.ID, "client renamed", "1.0.0", model.VerdictBreaking, model.ColumnNeedsYou)
+	add(shop.ID, "errors moved", "1.0.0", model.VerdictWorthImplementing, model.ColumnNeedsYou)
+	add(shop.ID, "merged earlier", "0.9.0", model.VerdictWorthImplementing, model.ColumnDone)
+	add(quiet.ID, "merged", "1.0.0", model.VerdictWorthImplementing, model.ColumnDone)
+
+	plain := decode[Updates](t, call(t, srv, http.MethodGet, "/api/updates", ""))
+	if len(plain.Apps) != 1 || len(plain.Apps[0].Closed) != 0 {
+		t.Fatalf("without ?closed=1: %+v", plain)
+	}
+	board := decode[Updates](t, call(t, srv, http.MethodGet, "/api/updates?closed=1", ""))
+	if len(board.Apps) != 2 || len(board.Apps[0].Closed) != 1 || board.Apps[1].Workspace.Repo != "quiet" || len(board.Apps[1].Closed) != 1 {
+		t.Fatalf("with ?closed=1, want both apps with their closed updates: %+v", board)
+	}
+
+	// Skipping the upgrade skips both of its changes.
+	rec := call(t, srv, http.MethodPost, fmt.Sprintf("/api/cards/%d/move", lead.ID), `{"column":"dismissed"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	after := decode[Updates](t, call(t, srv, http.MethodGet, "/api/updates?closed=1", ""))
+	for _, a := range after.Apps {
+		if a.Workspace.Repo == "shop" && (len(a.Updates) != 0 || len(a.Closed) != 3) {
+			t.Errorf("after skipping: %d open, %d closed; want 0 and 3", len(a.Updates), len(a.Closed))
+		}
+	}
 }

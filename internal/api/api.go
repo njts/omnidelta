@@ -547,7 +547,17 @@ func (s *Server) moveCard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unknown column")
 		return
 	}
-	c, err := s.store.MoveCard(r.Context(), id, req.Column)
+	// An upgrade shows as one row or card, so a move takes the other
+	// changes of the upgrade with it. Do it is the exception: the fix
+	// gathers them itself, into one pull request.
+	var c model.Card
+	var others []int64
+	var err error
+	if req.Column == model.ColumnDoIt {
+		c, err = s.store.MoveCard(r.Context(), id, req.Column)
+	} else {
+		c, others, err = s.store.MoveUpgrade(r.Context(), id, req.Column)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "card not found")
 		return
@@ -557,6 +567,11 @@ func (s *Server) moveCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(Event{Type: EventTypeCardMoved, WorkspaceID: c.WorkspaceID, Card: &c})
+	for _, o := range others {
+		if oc, err := s.store.Card(r.Context(), o); err == nil {
+			s.hub.Publish(Event{Type: EventTypeCardMoved, WorkspaceID: oc.WorkspaceID, Card: &oc})
+		}
+	}
 	// A card put in Do it gets its fix drafted, unless one is open already
 	// or the repo is not the user's. A pull request closed without merging
 	// counts as no fix.

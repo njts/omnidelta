@@ -364,8 +364,6 @@ type Move struct {
 	At     time.Time
 }
 
-// MoveCard puts a card in another column and records the move. Moving a
-// card to its current column changes nothing.
 // MoveCardIf moves a card only while it is in column from, so a move
 // Omnidelta makes on its own never undoes one a person made meanwhile. It
 // reports whether the card moved.
@@ -396,6 +394,8 @@ func (s *Store) MoveCardIf(ctx context.Context, id int64, from, to model.Column)
 	return c, err == nil, err
 }
 
+// MoveCard puts a card in another column and records the move. Moving a
+// card to its current column changes nothing.
 func (s *Store) MoveCard(ctx context.Context, id int64, to model.Column) (model.Card, error) {
 	if !to.Valid() {
 		return model.Card{}, fmt.Errorf("unknown column %q", to)

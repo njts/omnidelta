@@ -98,17 +98,17 @@ func (c Column) Valid() bool { return slices.Contains(Columns, c) }
 func (c Column) Label() string {
 	switch c {
 	case ColumnNew:
-		return "New"
+		return "To do"
 	case ColumnNeedsYou:
 		return "Needs you"
 	case ColumnDoIt:
-		return "Do it"
+		return "Updating"
 	case ColumnInReview:
 		return "In review"
 	case ColumnDone:
 		return "Done"
 	case ColumnDismissed:
-		return "Dismissed"
+		return "Skipped"
 	}
 	return string(c)
 }

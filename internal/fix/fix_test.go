@@ -2,10 +2,12 @@ package fix
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/workers"
 )
@@ -125,5 +127,23 @@ func TestWorkflowFilesAreSplitOut(t *testing.T) {
 	}
 	if len(p.Files) != 2 {
 		t.Error("the original patch changed")
+	}
+}
+
+func TestExplainSaysWhatGitHubRefusedInWords(t *testing.T) {
+	for _, tt := range []struct {
+		err  error
+		want string
+	}{
+		{&workflowsOnlyError{files: []string{".github/workflows/ci.yml"}},
+			"The change is only to .github/workflows/ci.yml, and Omnidelta's GitHub App may change CI workflow files only with the Workflows permission. Grant it in the app's settings on GitHub, then try again."},
+		{fmt.Errorf("open: %w", &github.StatusError{Status: 422, Body: `{"message":"Invalid tree info","status":"422"}`}),
+			"GitHub refused the change: Invalid tree info (HTTP 422)."},
+		{&github.StatusError{Status: 500, Body: ""}, "GitHub had a problem on its side (HTTP 500). Try again in a few minutes."},
+		{&github.StatusError{Status: 409, Body: "not json"}, "GitHub refused the change (HTTP 409)."},
+	} {
+		if got := explain(tt.err); got != tt.want {
+			t.Errorf("explain(%v)\n got %q\nwant %q", tt.err, got, tt.want)
+		}
 	}
 }

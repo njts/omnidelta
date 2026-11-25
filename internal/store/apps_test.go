@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/njts/omnidelta/internal/model"
@@ -34,5 +35,95 @@ func TestAppCountsCountUpgradesAsTheUpdatesPageShowsThem(t *testing.T) {
 	}
 	if got := counts[ws.ID]; got.Updates != 3 || got.NeedsYou != 1 {
 		t.Errorf("counts = %+v, want 3 updates, 1 for you to decide", got)
+	}
+}
+
+func TestMovingAnUpgradeTakesItsOtherChangesAlong(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ws, err := s.CreateWorkspace(ctx, "njts", "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(dep, target string, col model.Column) model.Card {
+		t.Helper()
+		c, err := s.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: dep + " " + target, Kind: model.KindAPIChange,
+			Verdict: model.VerdictWorthImplementing, Confidence: 0.8, Column: col, Dependency: dep, Target: target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	lead := add("npm:axios", "1.0.0", model.ColumnNeedsYou)
+	sib := add("npm:axios", "1.0.0", model.ColumnNew)
+	worked := add("npm:axios", "1.0.0", model.ColumnNew) // has a run of its own: it moves only by itself
+	if _, err := s.StartRun(ctx, worked.ID, "Drafting"); err != nil {
+		t.Fatal(err)
+	}
+	other := add("npm:axios", "1.1.0", model.ColumnNew) // another version: another upgrade
+	column := func(id int64) model.Column {
+		t.Helper()
+		c, err := s.Card(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Column
+	}
+
+	moved, others, err := s.MoveUpgrade(ctx, lead.ID, model.ColumnDismissed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Column != model.ColumnDismissed || len(others) != 1 || others[0] != sib.ID {
+		t.Fatalf("skipping moved %v and others %v, want the card and %d", moved.Column, others, sib.ID)
+	}
+	if column(worked.ID) != model.ColumnNew || column(other.ID) != model.ColumnNew {
+		t.Errorf("a change with its own run, or of another version, moved with the upgrade")
+	}
+
+	// Bringing it back brings back what was skipped with it.
+	if _, others, err = s.MoveUpgrade(ctx, lead.ID, model.ColumnNew); err != nil {
+		t.Fatal(err)
+	}
+	if len(others) != 1 || column(sib.ID) != model.ColumnNew {
+		t.Errorf("bringing back moved %v; the other change is in %s", others, column(sib.ID))
+	}
+}
+
+func TestClosedUpdatesLeaveOutWhatTheDeciderSetAside(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ws, err := s.CreateWorkspace(ctx, "njts", "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(title string, v model.Verdict, col model.Column) model.Card {
+		t.Helper()
+		c, err := s.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: title, Kind: model.KindAPIChange,
+			Verdict: v, Confidence: 0.8, Column: col, Dependency: "npm:" + title, Target: "2.0.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	add("merged", model.VerdictWorthImplementing, model.ColumnDone)
+	add("set-aside", model.VerdictIgnore, model.ColumnDismissed) // the decider's call, never a person's
+	add("skipped", model.VerdictBreaking, model.ColumnDismissed)
+	unsure := add("unsure-skipped", model.VerdictIgnore, model.ColumnNeedsYou)
+	if _, err := s.MoveCard(ctx, unsure.ID, model.ColumnDismissed); err != nil {
+		t.Fatal(err)
+	}
+	add("open", model.VerdictBreaking, model.ColumnNew)
+
+	cards, err := s.ClosedUpdates(ctx, ws.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range cards {
+		got = append(got, c.Title)
+	}
+	if strings.Join(got, ",") != "unsure-skipped,skipped,merged" {
+		t.Errorf("closed updates = %v, want the one skipped last first, then skipped, then merged", got)
 	}
 }

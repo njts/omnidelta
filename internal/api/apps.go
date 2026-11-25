@@ -284,6 +284,9 @@ func (s *Server) startDeploy(w http.ResponseWriter, r *http.Request, launch bool
 	s.appAnswer(w, r, http.StatusAccepted, rp, ws)
 }
 
+// closedShown is how many closed updates of an app the board shows.
+const closedShown = 30
+
 // updates lists every watched app's open updates, the most urgent first.
 func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -297,6 +300,7 @@ func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	withClosed := r.URL.Query().Get("closed") != ""
 	out := Updates{Apps: []AppUpdates{}, UpToDate: []string{}}
 	for _, ws := range all {
 		if !ws.Watching {
@@ -308,12 +312,21 @@ func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+		var closed []model.Card
+		if withClosed {
+			if closed, err = s.store.ClosedUpdates(ctx, ws.ID, closedShown); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
 		working, _ := s.store.WorkspaceBusy(ctx, ws.ID)
 		if len(cards) == 0 {
 			if ws.ConfirmedAt != nil && !working {
 				out.UpToDate = append(out.UpToDate, ws.FullName())
 			}
-			continue
+			if len(closed) == 0 {
+				continue
+			}
 		}
 		items, err := s.store.StackItems(ctx, ws.ID)
 		if err != nil {
@@ -327,18 +340,24 @@ func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 				names[k] = it
 			}
 		}
-		au := AppUpdates{Workspace: ws, Updates: make([]Update, 0, len(cards)), Working: working}
-		if d, ok := deploys[ws.ID]; ok {
-			au.Deploy = &d
-		}
-		for _, c := range cards {
+		update := func(c model.Card) Update {
 			u := Update{Card: c, Name: c.Dependency}
 			if it, ok := names[c.Dependency]; ok {
 				u.Name, u.Current = it.Label, it.Version
 			} else if _, after, ok := strings.Cut(c.Dependency, ":"); ok {
 				u.Name = after
 			}
-			au.Updates = append(au.Updates, u)
+			return u
+		}
+		au := AppUpdates{Workspace: ws, Updates: make([]Update, 0, len(cards)), Working: working}
+		if d, ok := deploys[ws.ID]; ok {
+			au.Deploy = &d
+		}
+		for _, c := range cards {
+			au.Updates = append(au.Updates, update(c))
+		}
+		for _, c := range closed {
+			au.Closed = append(au.Closed, update(c))
 		}
 		out.Apps = append(out.Apps, au)
 	}

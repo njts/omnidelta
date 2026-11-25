@@ -240,9 +240,13 @@ type AppUpdates struct {
 	Updates   []Update        `json:"updates"`
 	Working   bool            `json:"working"`
 	Deploy    *model.Deploy   `json:"deploy,omitempty"`
+	// Closed lists the updates done or skipped lately, newest first, when
+	// asked for with ?closed=1: the board shows them.
+	Closed []Update `json:"closed,omitempty"`
 }
 
-// Updates is the answer of GET /api/updates.
+// Updates is the answer of GET /api/updates. With ?closed=1, Apps also
+// holds watched apps whose updates are all closed.
 type Updates struct {
 	Apps     []AppUpdates `json:"apps"`     // watched apps with open updates, the most urgent first
 	UpToDate []string     `json:"upToDate"` // watched apps with none, as owner/repo

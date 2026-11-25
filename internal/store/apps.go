@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -454,6 +455,89 @@ func (s *Store) OpenUpdates(ctx context.Context, workspaceID int64) ([]model.Car
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// closedUpdate is a card that left the updates: done, or skipped by a
+// person. Changes the decider judged not to matter go straight to
+// Dismissed with no recorded move, and stay out.
+const closedUpdate = `(c.column_name = 'done' OR c.column_name = 'dismissed' AND (c.verdict <> 'ignore'
+  OR EXISTS (SELECT 1 FROM card_moves m WHERE m.card_id = c.id AND m.to_column = 'dismissed')))`
+
+// ClosedUpdates lists a workspace's most recently closed updates, newest
+// first, at most limit of them.
+func (s *Store) ClosedUpdates(ctx context.Context, workspaceID int64, limit int) ([]model.Card, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+cardColumns+` FROM cards c`+cardJudgment+` WHERE c.workspace_id = ? AND `+closedUpdate+` ORDER BY c.updated_at DESC, c.id DESC LIMIT ?`,
+		workspaceID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("closed updates: %w", err)
+	}
+	defer rows.Close()
+	var out []model.Card
+	for rows.Next() {
+		c, err := scanCard(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// openColumns are the columns of updates still to be done.
+var openColumns = []model.Column{model.ColumnNew, model.ColumnNeedsYou, model.ColumnDoIt, model.ColumnInReview}
+
+// MoveUpgrade moves a card and, with it, the other changes of its upgrade:
+// the cards of the same dependency and version that have no run of their
+// own and are open while the card is open, or sit in the card's closed
+// column while it is closed. A person sees one upgrade, so skipping it
+// or bringing it back moves all of it. It returns the card and the ids of
+// the others that moved.
+func (s *Store) MoveUpgrade(ctx context.Context, id int64, to model.Column) (model.Card, []int64, error) {
+	card, err := s.Card(ctx, id)
+	if err != nil {
+		return model.Card{}, nil, err
+	}
+	from := card.Column
+	moved, err := s.MoveCard(ctx, id, to)
+	if err != nil || from == to || card.Dependency == "" || card.Target == "" {
+		return moved, nil, err
+	}
+	kind := []model.Column{from}
+	if slices.Contains(openColumns, from) {
+		kind = openColumns
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(kind)), ", ")
+	args := []any{card.WorkspaceID, id, card.Dependency, card.Target, string(to)}
+	for _, k := range kind {
+		args = append(args, string(k))
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id FROM cards
+WHERE workspace_id = ? AND id <> ? AND dep_key = ? AND target = ? AND column_name <> ?
+  AND column_name IN (`+marks+`)
+  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.card_id = cards.id)`, args...)
+	if err != nil {
+		return moved, nil, fmt.Errorf("move upgrade: %w", err)
+	}
+	var ids []int64
+	for rows.Next() {
+		var sib int64
+		if err := rows.Scan(&sib); err != nil {
+			rows.Close()
+			return moved, nil, fmt.Errorf("move upgrade: %w", err)
+		}
+		ids = append(ids, sib)
+	}
+	rows.Close()
+	var others []int64
+	for _, sib := range ids {
+		if _, err := s.MoveCard(ctx, sib, to); err != nil {
+			return moved, others, err
+		}
+		others = append(others, sib)
+	}
+	return moved, others, nil
 }
 
 // MoveSiblingsDone moves to Done the other cards of the same dependency and

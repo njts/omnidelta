@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -567,6 +568,29 @@ func Forbidden(err error) bool {
 	var se *StatusError
 	var ge *gateway.StatusError
 	return errors.As(err, &se) && se.Status == http.StatusForbidden || errors.As(err, &ge) && ge.Status == http.StatusForbidden
+}
+
+// StatusOf reports the HTTP status of GitHub's answer behind err, and the
+// message GitHub gave with it, when err is such an answer.
+func StatusOf(err error) (status int, message string, ok bool) {
+	var se *StatusError
+	var ge *gateway.StatusError
+	var body string
+	switch {
+	case errors.As(err, &se):
+		status, body = se.Status, se.Body
+	case errors.As(err, &ge):
+		status, body = ge.Status, ge.Body
+	default:
+		return 0, "", false
+	}
+	var answer struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal([]byte(body), &answer) == nil {
+		message = strings.TrimSpace(answer.Message)
+	}
+	return status, message, true
 }
 
 // ErrNotMergeable means GitHub would not merge: branch protection, a
