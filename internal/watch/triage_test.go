@@ -77,13 +77,13 @@ func TestTriageMakesCardsOnlyForChangesThatTouchTheCode(t *testing.T) {
 	for _, c := range cards {
 		byTitle[c.Title] = c
 	}
-	hero := byTitle["openai 1.0 replaces openai.ChatCompletion.create with a client"]
-	if hero.Column != model.ColumnNew || hero.Verdict != model.VerdictBreaking || hero.Confidence != 0.92 || hero.SourceURL != rel+"/tag/v1.0.0" {
-		t.Errorf("hero card = %+v", hero)
+	migration := byTitle["openai 1.0 replaces openai.ChatCompletion.create with a client"]
+	if migration.Column != model.ColumnNew || migration.Verdict != model.VerdictBreaking || migration.Confidence != 0.92 || migration.SourceURL != rel+"/tag/v1.0.0" {
+		t.Errorf("migration card = %+v", migration)
 	}
-	if len(hero.Evidence) != 2 || hero.Evidence[0].File != "api/crumb/products.py" || hero.Evidence[0].Line != 3 ||
-		hero.Evidence[0].Highlight != "openai.ChatCompletion.create" || hero.Evidence[1].Quote == "" {
-		t.Errorf("hero evidence = %+v", hero.Evidence)
+	if len(migration.Evidence) != 2 || migration.Evidence[0].File != "api/crumb/products.py" || migration.Evidence[0].Line != 3 ||
+		migration.Evidence[0].Highlight != "openai.ChatCompletion.create" || migration.Evidence[1].Quote == "" {
+		t.Errorf("migration evidence = %+v", migration.Evidence)
 	}
 	py38 := byTitle["Python 3.8 reached end of life"]
 	if len(py38.Evidence) != 2 || py38.Evidence[0].File != "api/.python-version" || py38.Deadline == nil {
@@ -92,7 +92,7 @@ func TestTriageMakesCardsOnlyForChangesThatTouchTheCode(t *testing.T) {
 	for _, c := range d.Cases {
 		if c.Change.Title == "openai 1.0 replaces openai.ChatCompletion.create with a client" &&
 			(len(c.Code) != 1 || c.Code[0].Location != "api/crumb/products.py:3" || len(c.InUse) != 1 || c.Dependency.Version != "0.28.1") {
-			t.Errorf("hero case sent to the decider = %+v", c)
+			t.Errorf("migration case sent to the decider = %+v", c)
 		}
 	}
 
