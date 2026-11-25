@@ -25,6 +25,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -71,7 +73,7 @@ type Sprites struct {
 }
 
 func (s *Sprites) New(ctx context.Context, name string, allow []string) (Machine, error) {
-	sp, err := s.Client.CreateSprite(ctx, name, nil)
+	sp, err := s.create(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("create worker %s: %w", name, err)
 	}
@@ -88,6 +90,51 @@ func (s *Sprites) New(ctx context.Context, name string, allow []string) (Machine
 		return nil, fmt.Errorf("limit worker %s's network: %w", name, err)
 	}
 	return m, nil
+}
+
+// createTries is how many times a worker's creation is tried: a dropped
+// connection or a busy API should not cost a whole run.
+const createTries = 3
+
+// createPause is the wait before the second try; each later one waits longer.
+var createPause = 3 * time.Second
+
+// create makes a worker Sprite, trying again after a failure that may pass.
+// A Sprite whose creation answer was lost is used as it is.
+func (s *Sprites) create(ctx context.Context, name string) (*sprites.Sprite, error) {
+	for try := 1; ; try++ {
+		sp, err := s.Client.CreateSprite(ctx, name, nil)
+		if err == nil {
+			return sp, nil
+		}
+		if try == createTries || !passing(err) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(time.Duration(try) * createPause):
+		}
+		if got, gerr := s.Client.GetSprite(ctx, name); gerr == nil {
+			return got, nil
+		}
+	}
+}
+
+// passing reports whether a failed call may work when tried again: the
+// connection failed or timed out, or the API was busy (429) or failed
+// on its side (5xx).
+func passing(err error) bool {
+	var ne net.Error
+	var api *sprites.APIError
+	switch {
+	case errors.As(err, &api):
+		return api.StatusCode == http.StatusTooManyRequests || api.StatusCode >= 500
+	case errors.As(err, &ne):
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "(status 429)") || strings.Contains(msg, "(status 5")
 }
 
 type spriteMachine struct {
