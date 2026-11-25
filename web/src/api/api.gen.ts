@@ -11,6 +11,7 @@ import type * as model from "./model.gen";
 export interface Health {
   ok: boolean;
   version: string;
+  busy?: string[]; // work a restart would cut short, such as "drafting fixes"
 }
 /**
  * ErrorResponse is the body of every error answer.

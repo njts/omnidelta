@@ -77,3 +77,29 @@ func TestMentionsVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestFindAllCollectsEveryNameAndAroundShowsTheUse(t *testing.T) {
+	ix, _ := NewIndex(fstest.MapFS{
+		"api/suppliers.py": {Data: []byte("import requests\n\ndef prices(url):\n    with requests.Session() as session:\n        session.headers['X'] = 'y'\n        r = session.get(url, verify=False)\n    return r.json()\n")},
+		"api/notes.py":     {Data: []byte("# requests.Session reuses connections\n")},
+	})
+	hits, found := ix.FindAll(Loose([]string{"requests.Session", "verify=False", "verify=True"}), 6)
+	if len(hits) != 2 || hits[0].Line != 4 || hits[1].Line != 6 || len(found) != 2 || found[1] != "verify=False" {
+		t.Fatalf("hits = %+v, found %v", hits, found)
+	}
+	// The same line is not listed twice, and max holds.
+	if hits, _ := ix.FindAll([]string{"requests.Session", "Session"}, 6); len(hits) != 1 {
+		t.Errorf("a line found by two names: %+v", hits)
+	}
+	if hits, _ := ix.FindAll([]string{"requests.Session", "verify=False"}, 1); len(hits) != 1 {
+		t.Errorf("max 1: %+v", hits)
+	}
+	got := ix.Around("api/suppliers.py", 4, 1, 2)
+	want := "def prices(url):\n    with requests.Session() as session:\n        session.headers['X'] = 'y'\n        r = session.get(url, verify=False)"
+	if got != want {
+		t.Errorf("Around = %q", got)
+	}
+	if ix.Around("api/suppliers.py", 1, 5, 0) != "import requests" || ix.Around("nope.py", 1, 1, 1) != "" || ix.Around("api/suppliers.py", 99, 1, 1) != "" {
+		t.Error("Around at the edges")
+	}
+}

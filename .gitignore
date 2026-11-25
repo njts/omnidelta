@@ -10,3 +10,6 @@ data/
 web/node_modules/
 internal/ui/dist/*
 !internal/ui/dist/.gitkeep
+
+# TypeScript incremental build state
+*.tsbuildinfo

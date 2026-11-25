@@ -389,6 +389,104 @@ input[aria-invalid="true"] {
   margin-top: 0;
 }
 
+/* A security card's advisories. Whether the code reaches one is the
+   decision, so it carries the colour; severity stays in words. */
+.findings {
+  display: grid;
+  list-style: none;
+}
+
+.finding {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.finding:first-child {
+  padding-top: var(--space-1);
+}
+
+.finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.finding-id {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-bold);
+  color: var(--color-ink);
+}
+
+.finding-fixed {
+  margin-left: auto;
+}
+
+.finding-summary {
+  max-width: var(--measure);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  overflow-wrap: anywhere;
+}
+
+.finding .detail-evidence,
+.finding .item-note {
+  margin: 0;
+}
+
+.reach {
+  font-weight: var(--weight-bold);
+}
+
+.reach-reachable {
+  color: var(--color-status-breaking);
+}
+
+.reach-unclear {
+  color: var(--color-status-dated);
+}
+
+.reach-not_reachable {
+  color: var(--color-status-ignore);
+}
+
+.findings-group summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.findings-group summary .card-note {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.findings-group summary:hover .card-note {
+  color: var(--color-ink);
+}
+
+.findings-group + .findings-group {
+  margin-top: var(--space-1);
+}
+
+.inline-code {
+  font-family: var(--font-mono);
+}
+
+.detail-title:focus {
+  outline: none;
+}
+
 /* The source's own words. Yellow stays with the code a change touches. */
 .quote {
   display: grid;

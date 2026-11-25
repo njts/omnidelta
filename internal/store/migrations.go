@@ -186,4 +186,12 @@ CREATE TABLE runs (
 
 CREATE INDEX runs_by_card ON runs (card_id, id);
 `,
+
+	// 7: vulnerabilities from a database rather than from reading text:
+	// each change may carry its advisory, and each security card its
+	// advisories with whether the code reaches them.
+	`
+ALTER TABLE changes ADD COLUMN advisory TEXT;
+ALTER TABLE cards ADD COLUMN findings TEXT NOT NULL DEFAULT '[]';
+`,
 }

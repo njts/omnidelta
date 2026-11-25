@@ -192,7 +192,7 @@ func parseNullTime(s sql.NullString) *time.Time {
 
 const cardColumns = `c.id, c.workspace_id, c.title, c.summary, c.kind, c.verdict, c.confidence, c.deadline,
 c.severity, c.column_name, c.evidence, c.source_url, c.created_at, c.updated_at,
-COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, ''), c.dep_key,
+COALESCE(j.probabilities, '{}'), COALESCE(j.decided_by, ''), c.dep_key, c.findings,
 r.id, r.state, r.step, r.error, r.pr_url, r.pr_number, r.tests, r.started_at, r.finished_at`
 
 // cardJudgment joins each card to the judgment it was made from and to its
@@ -252,10 +252,10 @@ func (s *Store) InsertCard(ctx context.Context, c model.Card) (model.Card, error
 	ts := now()
 	res, err := s.db.ExecContext(ctx, `
 INSERT INTO cards (workspace_id, title, summary, kind, verdict, confidence, deadline, severity,
-                   column_name, evidence, source_url, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   column_name, evidence, source_url, dep_key, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.WorkspaceID, c.Title, c.Summary, string(c.Kind), string(c.Verdict), c.Confidence, deadline, severity,
-		string(c.Column), string(ev), c.SourceURL, ts, ts)
+		string(c.Column), string(ev), c.SourceURL, c.Dependency, ts, ts)
 	if err != nil {
 		return model.Card{}, fmt.Errorf("insert card: %w", err)
 	}
@@ -388,12 +388,12 @@ func (s *Store) Moves(ctx context.Context, cardID int64) ([]Move, error) {
 
 func scanCard(row scanner, extra ...any) (model.Card, error) {
 	var c model.Card
-	var kind, verdict, column, evidence, created, updated, probs string
+	var kind, verdict, column, evidence, created, updated, probs, findings string
 	var deadline, severity sql.NullString
 	var runID, prNumber sql.NullInt64
 	var runState, runStep, runErr, prURL, tests, runStarted, runFinished sql.NullString
 	dest := append([]any{&c.ID, &c.WorkspaceID, &c.Title, &c.Summary, &kind, &verdict, &c.Confidence, &deadline,
-		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy, &c.Dependency,
+		&severity, &column, &evidence, &c.SourceURL, &created, &updated, &probs, &c.DecidedBy, &c.Dependency, &findings,
 		&runID, &runState, &runStep, &runErr, &prURL, &prNumber, &tests, &runStarted, &runFinished}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -410,6 +410,9 @@ func scanCard(row scanner, extra ...any) (model.Card, error) {
 	}
 	if err := json.Unmarshal([]byte(evidence), &c.Evidence); err != nil {
 		return model.Card{}, fmt.Errorf("decode evidence of card %d: %w", c.ID, err)
+	}
+	if err := json.Unmarshal([]byte(findings), &c.Findings); err != nil || len(c.Findings) == 0 {
+		c.Findings = nil
 	}
 	if err := json.Unmarshal([]byte(probs), &c.Probabilities); err != nil || len(c.Probabilities) == 0 {
 		c.Probabilities = nil

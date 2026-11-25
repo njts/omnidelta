@@ -56,6 +56,43 @@ export interface Evidence {
   highlight?: string; // the part of Snippet to mark, such as the matched symbol
 }
 /**
+ * Advisory is a known vulnerability in the version of a library in use, as
+ * a vulnerability database describes it.
+ */
+export interface Advisory {
+  id: string; // such as GHSA-35jh-r3h4-6jhm
+  aliases?: string[]; // the same vulnerability's other ids, CVE first
+  summary: string; // verbatim from the database
+  severity?: Severity; // when the database rates it
+  fixed?: string; // the first version after the one in use that fixes it
+  published?: string; // YYYY-MM-DD
+  url: string;
+}
+/**
+ * Reach is whether a repo's code reaches a vulnerability.
+ */
+export const ReachReachable = "reachable";
+export const ReachNotReachable = "not_reachable";
+export const ReachUnclear = "unclear";
+export type Reach = typeof ReachReachable | typeof ReachNotReachable | typeof ReachUnclear;
+/**
+ * Finding is one advisory on a security card, with whether the code
+ * reaches it and the lines that show it.
+ */
+export interface Finding {
+  id: string;
+  aliases?: string[];
+  summary: string;
+  severity?: Severity;
+  fixed?: string;
+  url: string;
+  reach: Reach;
+  reachP: number /* float64 */; // the decider's probability for Reach; 0 when nobody judged it
+  search?: string; // what was searched for in the code, and how much was found
+  evidence?: Evidence[]; // the lines that use what the advisory names
+  decidedBy?: string;
+}
+/**
  * Workspace is one watched GitHub repo with its own board.
  */
 export interface Workspace {
@@ -93,6 +130,7 @@ export interface Card {
   probabilities?: { [key: string]: number /* float64 */}; // every verdict's probability
   decidedBy?: string; // such as jev-1.14.0
   dependency?: string; // the dependency key the change belongs to, such as PyPI:openai
+  findings?: Finding[]; // a security card's advisories, most severe first
   work?: Work; // the latest attempt to fix it
 }
 /**

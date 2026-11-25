@@ -24,6 +24,7 @@ import (
 	"github.com/njts/omnidelta/internal/decide"
 	"github.com/njts/omnidelta/internal/discover"
 	"github.com/njts/omnidelta/internal/doctor"
+	"github.com/njts/omnidelta/internal/eol"
 	"github.com/njts/omnidelta/internal/extract"
 	"github.com/njts/omnidelta/internal/fetch"
 	"github.com/njts/omnidelta/internal/fix"
@@ -37,6 +38,7 @@ import (
 	"github.com/njts/omnidelta/internal/stack"
 	"github.com/njts/omnidelta/internal/store"
 	"github.com/njts/omnidelta/internal/ui"
+	"github.com/njts/omnidelta/internal/vuln"
 	"github.com/njts/omnidelta/internal/watch"
 	"github.com/njts/omnidelta/internal/workers"
 	"github.com/njts/omnidelta/internal/workspace"
@@ -167,6 +169,10 @@ func serve(args []string) error {
 		OnCard: func(c model.Card) {
 			hub.Publish(api.Event{Type: api.EventTypeCardCreated, WorkspaceID: c.WorkspaceID, Card: &c})
 		},
+		// Known vulnerabilities and end-of-life dates are public records
+		// read directly; neither needs a credential.
+		Vulns:      &vuln.Client{HTTP: &http.Client{}},
+		Lifecycles: &eol.Client{HTTP: &http.Client{}},
 	}
 	if hasToken(*claudeToken) {
 		// Long release notes take a while to read; six minutes covers the largest.
@@ -265,8 +271,22 @@ func serve(args []string) error {
 	}}
 	defer cancelBase()
 
+	// What a restart would cut short, for the health check a deploy reads.
+	inProgress := func() []string {
+		var out []string
+		if fixing != nil && fixing.Busy() {
+			out = append(out, "drafting fixes")
+		}
+		if watching.Busy() {
+			out = append(out, "checking sources")
+		}
+		if finding != nil && finding.Busy() {
+			out = append(out, "finding sources")
+		}
+		return out
+	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
-		Fixes: fixes, Setup: appSetup, Log: log, Version: version, App: ui.Built()})
+		Fixes: fixes, Setup: appSetup, Log: log, Version: version, App: ui.Built(), Busy: inProgress})
 	if err != nil {
 		return err
 	}

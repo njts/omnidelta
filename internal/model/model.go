@@ -138,6 +138,48 @@ type Evidence struct {
 	Highlight string `json:"highlight,omitempty"` // the part of Snippet to mark, such as the matched symbol
 }
 
+// Advisory is a known vulnerability in the version of a library in use, as
+// a vulnerability database describes it.
+type Advisory struct {
+	ID        string   `json:"id"`                  // such as GHSA-35jh-r3h4-6jhm
+	Aliases   []string `json:"aliases,omitempty"`   // the same vulnerability's other ids, CVE first
+	Summary   string   `json:"summary"`             // verbatim from the database
+	Severity  Severity `json:"severity,omitempty"`  // when the database rates it
+	Fixed     string   `json:"fixed,omitempty"`     // the first version after the one in use that fixes it
+	Published string   `json:"published,omitempty"` // YYYY-MM-DD
+	URL       string   `json:"url"`
+}
+
+// Reach is whether a repo's code reaches a vulnerability.
+type Reach string
+
+const (
+	ReachReachable    Reach = "reachable"
+	ReachNotReachable Reach = "not_reachable"
+	ReachUnclear      Reach = "unclear"
+)
+
+// Finding is one advisory on a security card, with whether the code
+// reaches it and the lines that show it.
+type Finding struct {
+	ID        string     `json:"id"`
+	Aliases   []string   `json:"aliases,omitempty"`
+	Summary   string     `json:"summary"`
+	Severity  Severity   `json:"severity,omitempty"`
+	Fixed     string     `json:"fixed,omitempty"`
+	URL       string     `json:"url"`
+	Reach     Reach      `json:"reach"`
+	ReachP    float64    `json:"reachP"`             // the decider's probability for Reach; 0 when nobody judged it
+	Search    string     `json:"search,omitempty"`   // what was searched for in the code, and how much was found
+	Evidence  []Evidence `json:"evidence,omitempty"` // the lines that use what the advisory names
+	DecidedBy string     `json:"decidedBy,omitempty"`
+}
+
+// SeverityRank orders severities, unrated lowest.
+func SeverityRank(s Severity) int {
+	return slices.Index([]Severity{SeverityLow, SeverityMedium, SeverityHigh, SeverityCritical}, s) + 1
+}
+
 // Location is "file:line", "file", or "" when the evidence has no file.
 func (e Evidence) Location() string {
 	switch {
@@ -190,8 +232,9 @@ type Card struct {
 	Probabilities map[string]float64 `json:"probabilities,omitempty"` // every verdict's probability
 	DecidedBy     string             `json:"decidedBy,omitempty"`     // such as jev-1.14.0
 
-	Dependency string `json:"dependency,omitempty"` // the dependency key the change belongs to, such as PyPI:openai
-	Work       *Work  `json:"work,omitempty"`       // the latest attempt to fix it
+	Dependency string    `json:"dependency,omitempty"` // the dependency key the change belongs to, such as PyPI:openai
+	Findings   []Finding `json:"findings,omitempty"`   // a security card's advisories, most severe first
+	Work       *Work     `json:"work,omitempty"`       // the latest attempt to fix it
 }
 
 // Work is an attempt to draft, test and propose a fix for a card.

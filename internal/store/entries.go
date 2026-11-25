@@ -182,6 +182,7 @@ type Change struct {
 	Deadline *time.Time
 	Versions string
 	Symbols  []string
+	Advisory *model.Advisory // when the change is a vulnerability a database lists
 
 	// From the entry, when listed.
 	SourceURL    string
@@ -198,6 +199,20 @@ func (s *Store) SaveRead(ctx context.Context, entryID int64, changes []Change, r
 	}
 	defer tx.Rollback()
 	ts := now()
+	if err := insertChanges(ctx, tx, entryID, changes, ts); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'read', read_by = ?, dropped = ?, read_at = ? WHERE id = ?`, readBy, dropped, ts, entryID)
+	if err != nil {
+		return fmt.Errorf("save read: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+func insertChanges(ctx context.Context, tx *sql.Tx, entryID int64, changes []Change, ts string) error {
 	for _, c := range changes {
 		if !c.Kind.Valid() {
 			return fmt.Errorf("save read: unknown kind %q", c.Kind)
@@ -209,25 +224,63 @@ func (s *Store) SaveRead(ctx context.Context, entryID int64, changes []Change, r
 		if err != nil {
 			return err
 		}
-		var deadline any
+		var deadline, advisory any
 		if c.Deadline != nil {
 			deadline = c.Deadline.UTC().Format(dateLayout)
 		}
+		if c.Advisory != nil {
+			b, err := json.Marshal(c.Advisory)
+			if err != nil {
+				return err
+			}
+			advisory = string(b)
+		}
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO changes (entry_id, kind, title, summary, quote, quote_url, deadline, versions, symbols, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			entryID, string(c.Kind), c.Title, c.Summary, c.Quote, c.QuoteURL, deadline, c.Versions, string(symbols), ts); err != nil {
+INSERT INTO changes (entry_id, kind, title, summary, quote, quote_url, deadline, versions, symbols, advisory, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			entryID, string(c.Kind), c.Title, c.Summary, c.Quote, c.QuoteURL, deadline, c.Versions, string(symbols), advisory, ts); err != nil {
 			return fmt.Errorf("save change: %w", err)
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'read', read_by = ?, dropped = ?, read_at = ? WHERE id = ?`, readBy, dropped, ts, entryID)
+	return nil
+}
+
+// AddReadEntry stores an entry whose changes are known without reading it,
+// such as an advisory from a vulnerability database, with those changes.
+// It reports false, and stores nothing, when the entry is already known.
+func (s *Store) AddReadEntry(ctx context.Context, e Entry, changes []Change, readBy string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("save read: %w", err)
+		return false, fmt.Errorf("add read entry: %w", err)
+	}
+	defer tx.Rollback()
+	docs, err := json.Marshal(e.Docs)
+	if err != nil {
+		return false, err
+	}
+	var published any
+	if e.Published != nil && !e.Published.IsZero() {
+		published = e.Published.UTC().Format(timeLayout)
+	}
+	ts := now()
+	res, err := tx.ExecContext(ctx, `
+INSERT INTO entries (source_url, entry_key, title, url, version, published_at, docs, status, read_by, fetched_at, read_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, 'read', ?, ?, ?) ON CONFLICT (source_url, entry_key) DO NOTHING`,
+		e.SourceURL, e.Key, e.Title, e.URL, e.Version, published, string(docs), readBy, ts, ts)
+	if err != nil {
+		return false, fmt.Errorf("add read entry %s: %w", e.Key, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+		return false, nil
 	}
-	return tx.Commit()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return false, err
+	}
+	if err := insertChanges(ctx, tx, id, changes, ts); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // MarkEntry sets an entry's status without changes: failed, with why, or
@@ -252,7 +305,7 @@ func (s *Store) Changes(ctx context.Context, urls []string) ([]Change, error) {
 	in := strings.TrimSuffix(strings.Repeat("?,", len(urls)), ",")
 	rows, err := s.db.QueryContext(ctx, `
 SELECT c.id, c.entry_id, c.kind, c.title, c.summary, c.quote, c.quote_url, c.deadline, c.versions, c.symbols,
-       e.source_url, e.title, e.url, e.version
+       c.advisory, e.source_url, e.title, e.url, e.version
 FROM changes c JOIN entries e ON e.id = c.entry_id
 WHERE e.source_url IN (`+in+`)
 ORDER BY e.published_at DESC, c.id`, args...)
@@ -264,9 +317,9 @@ ORDER BY e.published_at DESC, c.id`, args...)
 	for rows.Next() {
 		var c Change
 		var kind, symbols string
-		var deadline sql.NullString
+		var deadline, advisory sql.NullString
 		if err := rows.Scan(&c.ID, &c.EntryID, &kind, &c.Title, &c.Summary, &c.Quote, &c.QuoteURL, &deadline, &c.Versions, &symbols,
-			&c.SourceURL, &c.EntryTitle, &c.EntryURL, &c.EntryVersion); err != nil {
+			&advisory, &c.SourceURL, &c.EntryTitle, &c.EntryURL, &c.EntryVersion); err != nil {
 			return nil, fmt.Errorf("scan change: %w", err)
 		}
 		c.Kind = model.Kind(kind)
@@ -277,6 +330,12 @@ ORDER BY e.published_at DESC, c.id`, args...)
 		}
 		if err := json.Unmarshal([]byte(symbols), &c.Symbols); err != nil {
 			return nil, fmt.Errorf("decode change %d: %w", c.ID, err)
+		}
+		if advisory.Valid && advisory.String != "" {
+			c.Advisory = &model.Advisory{}
+			if err := json.Unmarshal([]byte(advisory.String), c.Advisory); err != nil {
+				return nil, fmt.Errorf("decode advisory of change %d: %w", c.ID, err)
+			}
 		}
 		out = append(out, c)
 	}
@@ -361,6 +420,14 @@ ON CONFLICT (workspace_id, change_id) DO NOTHING`,
 		if err != nil {
 			return model.Card{}, err
 		}
+		findings := c.Findings
+		if findings == nil {
+			findings = []model.Finding{}
+		}
+		fs, err := json.Marshal(findings)
+		if err != nil {
+			return model.Card{}, err
+		}
 		var deadline, severity any
 		if c.Deadline != nil {
 			deadline = c.Deadline.UTC().Format(dateLayout)
@@ -371,11 +438,11 @@ ON CONFLICT (workspace_id, change_id) DO NOTHING`,
 		ts := now()
 		res, err := tx.ExecContext(ctx, `
 INSERT INTO cards (workspace_id, title, summary, kind, verdict, confidence, deadline, severity, column_name, evidence,
-                   source_url, change_id, dep_key, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   source_url, change_id, dep_key, findings, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (workspace_id, change_id) WHERE change_id IS NOT NULL DO NOTHING`,
 			c.WorkspaceID, c.Title, c.Summary, string(c.Kind), string(c.Verdict), c.Confidence, deadline, severity,
-			string(c.Column), ev, c.SourceURL, j.ChangeID, c.Dependency, ts, ts)
+			string(c.Column), ev, c.SourceURL, j.ChangeID, c.Dependency, string(fs), ts, ts)
 		if err != nil {
 			return model.Card{}, fmt.Errorf("add card: %w", err)
 		}
@@ -388,6 +455,43 @@ ON CONFLICT (workspace_id, change_id) WHERE change_id IS NOT NULL DO NOTHING`,
 		return model.Card{}, nil
 	}
 	return s.Card(ctx, id)
+}
+
+// CardDependencies lists the dependencies that have a card of the given
+// kind in the workspace, in any column.
+func (s *Store) CardDependencies(ctx context.Context, workspaceID int64, kind model.Kind) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT dep_key FROM cards WHERE workspace_id = ? AND kind = ? AND dep_key != ''`, workspaceID, string(kind))
+	if err != nil {
+		return nil, fmt.Errorf("card dependencies: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
+}
+
+// EntryKeys lists the keys of a source's entries.
+func (s *Store) EntryKeys(ctx context.Context, sourceURL string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT entry_key FROM entries WHERE source_url = ?`, sourceURL)
+	if err != nil {
+		return nil, fmt.Errorf("entry keys: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
 }
 
 // ForgetJudgments drops a workspace's judgments and the cards made from

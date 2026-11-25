@@ -107,7 +107,11 @@ function CardBody({
       </h3>
       <p className="card-verdict">
         <span className={`verdict verdict-${card.verdict}`}>{labels.verdicts.get(card.verdict) ?? card.verdict}</span>
-        {!compact && card.severity && <span className="card-note">{card.severity} severity</span>}
+        {!compact && card.severity && (
+          <span className="card-note">
+            {card.severity.charAt(0).toUpperCase() + card.severity.slice(1)} severity
+          </span>
+        )}
         {!compact && card.deadline && <span className="card-note">{dueText(card.deadline)}</span>}
       </p>
       {!compact && <WorkLine card={card} />}

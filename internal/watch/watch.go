@@ -40,6 +40,12 @@ type Watcher struct {
 	Thresholds decide.Thresholds
 	RepoDir    func(ws model.Workspace) string
 	OnCard     func(model.Card)
+
+	// Records that need no reading: known vulnerabilities in the libraries
+	// in use, and end-of-life dates of runtimes and images. Either may be
+	// nil.
+	Vulns      Advisories
+	Lifecycles Lifecycles
 }
 
 // Report counts what one check did.
@@ -257,6 +263,7 @@ func (w *Watcher) sources(ctx context.Context, workspaceID int64) ([]*source, er
 			deps[k].urls = append(deps[k].urls, src.URL)
 		}
 	}
+	w.recordSources(deps, keys, byURL)
 	out := make([]*source, 0, len(byURL))
 	for _, s := range byURL {
 		out = append(out, s)
@@ -288,6 +295,10 @@ func siblingURLs(s *source, self string) []string {
 
 func (w *Watcher) fetch(ctx context.Context, s *source, last store.Fetch) (int, error) {
 	switch s.Kind {
+	case kindAdvisories:
+		return w.fetchAdvisories(ctx, s)
+	case kindEOL:
+		return w.fetchEOL(ctx, s)
 	case "releases", "changelog":
 		used := ""
 		for _, d := range s.deps {

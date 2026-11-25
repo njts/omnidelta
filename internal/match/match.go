@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -112,7 +113,17 @@ var common = map[string]bool{
 // Patterns turns a change's symbols into what to search for, most specific
 // first: the symbol as written, then its last two dotted parts, and single
 // words only when they are distinctive.
-func Patterns(symbols []string) []string {
+func Patterns(symbols []string) []string { return patterns(symbols, distinctive) }
+
+// Loose is Patterns for symbols that a vulnerability database or an
+// advisory marks as code, which need less proof of being code: a single
+// word is searched for when it has four letters and is not common, so
+// template and xmlattr count.
+func Loose(symbols []string) []string {
+	return patterns(symbols, func(s string) bool { return len(s) >= 4 && !common[strings.ToLower(s)] })
+}
+
+func patterns(symbols []string, single func(string) bool) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {
@@ -136,7 +147,7 @@ func Patterns(symbols []string) []string {
 			}
 			continue
 		}
-		if distinctive(s) {
+		if single(s) {
 			add(s)
 		}
 	}
@@ -193,6 +204,73 @@ func (ix *Index) Find(patterns []string, max int) ([]Hit, string) {
 		}
 	}
 	return nil, ""
+}
+
+// FindAll returns the lines that use any of the patterns as a whole word,
+// up to max, each line once: every use of what an advisory names, not only
+// of the first name found. It returns the patterns that were found.
+func (ix *Index) FindAll(patterns []string, max int) ([]Hit, []string) {
+	seen := map[string]bool{}
+	var hits []Hit
+	var found []string
+	for _, p := range patterns {
+		if len(hits) == max {
+			break
+		}
+		hs, _ := ix.Find([]string{p}, max+8)
+		n := 0
+		for _, h := range hs {
+			k := h.File + ":" + strconv.Itoa(h.Line)
+			if seen[k] || len(hits) == max || comment(h.Snippet) {
+				continue
+			}
+			seen[k] = true
+			hits = append(hits, h)
+			n++
+		}
+		if n > 0 {
+			found = append(found, p)
+		}
+	}
+	return hits, found
+}
+
+// comment reports whether a line is only a comment, which names things
+// without using them.
+func comment(line string) bool {
+	l := strings.TrimSpace(line)
+	for _, p := range []string{"//", "#", "/*", "<!--", "{#", "* "} {
+		if strings.HasPrefix(l, p) {
+			return true
+		}
+	}
+	return l == "*"
+}
+
+// Around returns a line of a file with up to before lines above it and
+// after lines below it, as the file has them, for judging how the line is
+// used. It is empty when the file is not in the index.
+func (ix *Index) Around(file string, line, before, after int) string {
+	for _, f := range ix.files {
+		if f.path != file {
+			continue
+		}
+		from, to := max(line-1-before, 0), min(line+after, len(f.lines))
+		if line < 1 || line > len(f.lines) {
+			return ""
+		}
+		var b strings.Builder
+		for i := from; i < to; i++ {
+			l := f.lines[i]
+			if r := []rune(l); len(r) > 160 {
+				l = string(r[:160]) + "…"
+			}
+			b.WriteString(l)
+			b.WriteByte('\n')
+		}
+		return strings.TrimRight(b.String(), "\n")
+	}
+	return ""
 }
 
 func snippet(l string) string {

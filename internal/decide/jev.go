@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/njts/omnidelta/internal/gateway"
@@ -97,6 +98,40 @@ func (j *Jev) Verdict(ctx context.Context, c Case) (Choice, error) {
 		return Choice{}, fmt.Errorf("jev: no verdict")
 	}
 	return Choice{Answer: a.Choice, P: a.Probabilities[a.Choice], Probabilities: a.Probabilities, Model: resp.Model}, nil
+}
+
+// reachBatch is how many advisories one request asks about.
+const reachBatch = 10
+
+// Reachability asks one choice question per advisory, ten to a request.
+func (j *Jev) Reachability(ctx context.Context, c ReachCase) (map[string]Choice, error) {
+	keys := make([]string, 0, len(c.Advisories))
+	for k := range c.Advisories {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := map[string]Choice{}
+	for start := 0; start < len(keys); start += reachBatch {
+		part := keys[start:min(start+reachBatch, len(keys))]
+		state := ReachCase{Dependency: c.Dependency, InUse: c.InUse, Advisories: map[string]CaseAdvisory{}}
+		questions := map[string]jevQuestion{}
+		for _, k := range part {
+			state.Advisories[k] = c.Advisories[k]
+			questions[k] = jevQuestion{Type: "choice", Instructions: reachQuestion(k), Criteria: reachCriteria}
+		}
+		resp, err := j.ask(ctx, jevRequest{State: state, Questions: questions})
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range part {
+			a, ok := resp.Answers[k]
+			if !ok || a.Choice == "" {
+				return nil, fmt.Errorf("jev: no reachability answer for %s", c.Advisories[k].ID)
+			}
+			out[k] = Choice{Answer: a.Choice, P: a.Probabilities[a.Choice], Probabilities: a.Probabilities, Model: resp.Model}
+		}
+	}
+	return out, nil
 }
 
 func (j *Jev) OfficialSources(ctx context.Context, dep Dependency, cands []Candidate) (map[string]Answer, error) {

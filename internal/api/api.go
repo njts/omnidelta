@@ -58,9 +58,10 @@ type Config struct {
 	Hub     *Hub
 	Mapper  Mapper
 	Sources SourceFinder
-	Ticker  Ticker  // nil: POST /api/tick answers 503
-	Checker Checker // nil: changes are not judged again on request
-	Fixes   Fixes   // nil: cards in Do it are not worked on
+	Ticker  Ticker          // nil: POST /api/tick answers 503
+	Checker Checker         // nil: changes are not judged again on request
+	Fixes   Fixes           // nil: cards in Do it are not worked on
+	Busy    func() []string // the work in progress, which a restart would cut short; may be nil
 	Log     *slog.Logger
 	Version string
 }
@@ -74,6 +75,7 @@ type Server struct {
 	ticker  Ticker
 	checker Checker
 	fixes   Fixes
+	busy    func() []string
 	log     *slog.Logger
 	version string
 	mux     *http.ServeMux
@@ -81,7 +83,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -110,7 +112,11 @@ func New(c Config) *Server {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, Health{OK: true, Version: s.version})
+	h := Health{OK: true, Version: s.version}
+	if s.busy != nil {
+		h.Busy = s.busy()
+	}
+	writeJSON(w, http.StatusOK, h)
 }
 
 func (s *Server) meta(w http.ResponseWriter, _ *http.Request) {

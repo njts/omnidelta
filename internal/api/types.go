@@ -7,8 +7,9 @@ import "github.com/njts/omnidelta/internal/model"
 
 // Health is the answer of GET /api/health.
 type Health struct {
-	OK      bool   `json:"ok"`
-	Version string `json:"version"`
+	OK      bool     `json:"ok"`
+	Version string   `json:"version"`
+	Busy    []string `json:"busy,omitempty"` // work a restart would cut short, such as "drafting fixes"
 }
 
 // ErrorResponse is the body of every error answer.

@@ -142,7 +142,7 @@ func TestSecurityFixesOfALibraryBecomeOneUpgrade(t *testing.T) {
 		{dep: run, c: store.Change{ID: 6, Kind: model.KindEndOfLife, Title: "Node.js  16 is end of life", Quote: "Node.js 16 EOL again"}},
 	}
 	var repeated []int64
-	cases := (&Watcher{}).cases(found, func(c store.Change) { repeated = append(repeated, c.ID) })
+	cases := (&Watcher{}).cases(found, map[string]bool{}, func(c store.Change) { repeated = append(repeated, c.ID) })
 	if len(cases) != 2 || len(repeated) != 2 || repeated[0] != 3 || repeated[1] != 6 {
 		t.Fatalf("cases %d, repeated %v", len(cases), repeated)
 	}

@@ -25,6 +25,7 @@ type Config struct {
 	Ticker  api.Ticker       // nil when no work is scheduled
 	Checker api.Checker      // nil when changes are not judged
 	Fixes   api.Fixes        // nil when fixes are not drafted
+	Busy    func() []string  // the work in progress; nil when not reported
 	Setup   *setup.GitHubApp // creates Omnidelta's GitHub App; nil without the GitHub connector
 	Log     *slog.Logger
 	Version string
@@ -39,7 +40,7 @@ func New(c Config) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
-		Version: c.Version}))
+		Version: c.Version, Busy: c.Busy}))
 	if c.Setup != nil {
 		mux.HandleFunc("GET /api/settings/github-app", c.Setup.Status)
 		mux.HandleFunc("GET /setup/github-app/callback", c.Setup.Callback)
