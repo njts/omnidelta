@@ -7,10 +7,11 @@ import { Flaps } from "../Flaps";
 
 /** What a dependency's node says beside its name: where its most pressing update stands, or that it has none. */
 function depState(d: FlowDep): string {
-  const first = d.items[0];
+  const own = d.items.length > 0 ? d.items : d.shared;
+  const first = own[0];
   if (!first) return d.covered ? "Up to date" : "No source found";
   const label = itemState(first.item).label;
-  return d.items.length > 1 ? `${label}, and ${d.items.length - 1} more` : label;
+  return own.length > 1 ? `${label}, and ${own.length - 1} more` : label;
 }
 
 /**
@@ -87,7 +88,7 @@ export function StackFlow({
         ))}
 
         {f.deps.map((d) => {
-          const first = d.items[0];
+          const first = d.items[0] ?? d.shared[0];
           const cls = ["flow-node flow-dep", !d.covered && "is-uncovered", lit(d.id) && "is-lit"].filter(Boolean).join(" ");
           const body = (
             <>

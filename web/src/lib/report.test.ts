@@ -30,10 +30,11 @@ describe("reportSections", () => {
         card(7, { verdict: "ignore" }),
         card(8, { verdict: "breaking", column: "done" }),
         card(9, { kind: "security", verdict: "worth_implementing" }), // read from release notes: no advisories
+        card(10, { verdict: "breaking", confidence: 0.38 }), // judged unsure, though not moved: a person decides
       ]),
     );
     expect(s.actNow.map((c) => c.id)).toEqual([2, 1]);
-    expect(s.needsYou.map((c) => c.id)).toEqual([3]);
+    expect(s.needsYou.map((c) => c.id).sort((a, b) => a - b)).toEqual([3, 10]);
     expect(s.worthDoing.map((c) => c.id)).toEqual([6, 9]);
     expect(s.vulnerabilities.map((v) => [v.card.id, v.reached.length, v.unclear, v.unreached])).toEqual([
       [5, 1, 1, 0],

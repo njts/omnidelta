@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppUpdates } from "../api/api.gen";
 import type { Card, StackItem } from "../api/model.gen";
-import { flowLayout, flowSize, linkPath } from "./flow";
+import { flowLayout, flowSize, linkPath, sameCycle } from "./flow";
 
 const item = (over: Partial<StackItem>): StackItem => ({
   id: 1,
@@ -127,5 +127,35 @@ describe("flowLayout", () => {
   it("draws a link as a level curve between its ends", () => {
     const l = f.links[0]!;
     expect(linkPath(l)).toMatch(new RegExp(`^M ${l.from.x} ${l.from.y} C .* ${l.to.x} ${l.to.y}$`));
+  });
+});
+
+describe("an end-of-life update shared across one release cycle", () => {
+  const eolUrl = "https://endoflife.date/api/v1/products/python";
+  const runtime = item({ id: 1, kind: "runtime", ecosystem: "runtime", name: "python", label: "Python", version: "3.8", eolUrl });
+  const image = item({ id: 2, kind: "image", ecosystem: "docker", name: "python", label: "python", version: "3.8-slim-bullseye", eolUrl });
+  const eol: AppUpdates = {
+    workspace: app.workspace,
+    updates: [{ name: "python", card: card({ id: 9, kind: "end_of_life", verdict: "act_by_date", dependency: "docker:python", column: "needs_you" }) }],
+    working: false,
+  };
+  it("gives the runtime the image's end of life, without counting it twice", () => {
+    const f = flowLayout([runtime, image], eol);
+    const r = f.deps.find((d) => d.id === "runtime:python");
+    expect(r?.items).toHaveLength(0);
+    expect(r?.shared.map((b) => b.card.id)).toEqual([9]);
+    expect(r?.tone).toBe("attention");
+    expect(f.stages.find((st) => st.key === "needs_you")?.count).toBe(1);
+  });
+  it("leaves a runtime in another cycle alone", () => {
+    const f = flowLayout([{ ...runtime, version: "3.11" }, image], eol);
+    expect(f.deps.find((d) => d.id === "runtime:python")?.shared).toHaveLength(0);
+  });
+  it("compares release cycles at the dots", () => {
+    expect(sameCycle("16", "16.20.2")).toBe(true);
+    expect(sameCycle("3.8-slim-bullseye", "3.8")).toBe(true);
+    expect(sameCycle("1.19-alpine", "v1.19.3")).toBe(true);
+    expect(sameCycle("3.1", "3.11")).toBe(false);
+    expect(sameCycle("", "3.8")).toBe(false);
   });
 });

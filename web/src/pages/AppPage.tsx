@@ -131,45 +131,58 @@ export function AppPage({ tab }: { tab: AppTab }) {
             </div>
             <p className="app-control-hint">Lists the updates that touch its code.</p>
           </div>
-          <div className="app-control">
-            <div className="app-control-top">
-              <span className="app-control-label">Auto-update</span>
-              <Switch
-                label={`Auto-update ${repo}`}
-                checked={Boolean(ws?.autoUpdate)}
-                saving={saving("autoUpdate")}
-                disabledReason={!watching ? "Turn on Watch first" : ws?.reportOnly ? "Not your repo" : undefined}
-                onChange={(v) => flip("autoUpdate", v)}
-              />
+          {ws?.reportOnly ? (
+            <div className="app-control app-control-wide">
+              <div className="app-control-top">
+                <span className="app-control-label">Report only</span>
+              </div>
+              <p className="app-control-hint">
+                Not your repo: Omnidelta reads it and writes nothing to it, so no pull request, issue or comment, and no deploy.
+              </p>
             </div>
-            <p className="app-control-hint">Merges an update once its tests pass, then deploys it.</p>
-          </div>
-          <div className="app-control">
-            <div className="app-control-top">
-              <span className="app-control-label">Fly.io</span>
-              {ws?.flyApp && flyReady && !deploying && !ws.reportOnly && (
-                <button type="button" className="btn-link" onClick={() => ship(false)} disabled={deploy.isPending}>
-                  Deploy now
-                </button>
-              )}
-            </div>
-            <div className="app-control-body">
-              {fly.data && <DeployCell app={a} fly={fly.data} busy={deploy.isPending} onDeploy={ship} />}
-              {flyApps.data && flyApps.data.length > 0 && (
-                <label className="fly-link">
-                  <span>or link an app</span>
-                  <select value="" onChange={(e) => e.target.value && flip("flyApp", e.target.value)}>
-                    <option value="">Choose a Fly.io app</option>
-                    {flyApps.data.map((f) => (
-                      <option key={f.name} value={f.name}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-          </div>
+          ) : (
+            <>
+              <div className="app-control">
+                <div className="app-control-top">
+                  <span className="app-control-label">Auto-update</span>
+                  <Switch
+                    label={`Auto-update ${repo}`}
+                    checked={Boolean(ws?.autoUpdate)}
+                    saving={saving("autoUpdate")}
+                    disabledReason={!watching ? "Turn on Watch first" : ws?.reportOnly ? "Not your repo" : undefined}
+                    onChange={(v) => flip("autoUpdate", v)}
+                  />
+                </div>
+                <p className="app-control-hint">Merges an update once its tests pass, then deploys it.</p>
+              </div>
+              <div className="app-control">
+                <div className="app-control-top">
+                  <span className="app-control-label">Fly.io</span>
+                  {ws?.flyApp && flyReady && !deploying && !ws.reportOnly && (
+                    <button type="button" className="btn-link" onClick={() => ship(false)} disabled={deploy.isPending}>
+                      Deploy now
+                    </button>
+                  )}
+                </div>
+                <div className="app-control-body">
+                  {fly.data && <DeployCell app={a} fly={fly.data} busy={deploy.isPending} onDeploy={ship} />}
+                  {flyApps.data && flyApps.data.length > 0 && (
+                    <label className="fly-link">
+                      <span>or link an app</span>
+                      <select value="" onChange={(e) => e.target.value && flip("flyApp", e.target.value)}>
+                        <option value="">Choose a Fly.io app</option>
+                        {flyApps.data.map((f) => (
+                          <option key={f.name} value={f.name}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 

@@ -169,6 +169,24 @@ export function githubInWords(text: string): string {
 const workerFailed = /^create worker \S+: /;
 
 /** An activity's detail as the timeline shows it: the pull request goes to the link, test results say so, and refusals are in words. */
+// How the tests went, as runs once wrote it: "api passed before the change and passed after".
+const oldTests = /^(\S+) (passed|failed|timed out|was not run) before the change and (passed|failed|timed out) after$/;
+
+/** A run's test summary in the words runs use now: "The api tests passed before the change and passed after it." */
+export function testsText(s: string): string {
+  const parts = s.replace(/\.$/, "").split("; ");
+  if (!s || !parts.every((p) => oldTests.test(p))) return s;
+  const text =
+    parts
+      .map((p) =>
+        p.replace(oldTests, (_m, job: string, before: string, after: string) =>
+          `the ${job} tests ${before === "was not run" ? "were not run" : before} before the change and ${after} after it`,
+        ),
+      )
+      .join("; ") + ".";
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function activityDetail(a: Activity): string {
   const d = (a.detail ?? "").replace(prAtStart, "").trim();
   if (!d) return "";
@@ -176,7 +194,7 @@ export function activityDetail(a: Activity): string {
     return "Omnidelta could not start a worker: the Sprites API did not answer in time. Try again.";
   }
   if (a.kind === "failed") return githubInWords(d);
-  if (a.kind === "drafted") return `Tests: ${d}`;
+  if (a.kind === "drafted") return testsText(d);
   return d;
 }
 
@@ -290,7 +308,8 @@ export function runSteps(card: Card, auto: boolean, deploy?: Deploy): RunStep[] 
   // A run that finished as a draft for review, such as one from before
   // Auto-update was on, has nothing to merge.
   const merged = w.prState === "merged" || w.step.startsWith("Merged");
-  const merges = auto && (w.state !== "done" || merged || w.step.startsWith("Not merged"));
+  // A merged run shows its merge even once Auto-update is off again.
+  const merges = merged || (auto && (w.state !== "done" || w.step.startsWith("Not merged")));
   const steps: RunStep[] = [
     { name: "Draft the change", state: "waiting" },
     { name: "Run the tests", state: "waiting" },
@@ -311,7 +330,8 @@ export function runSteps(card: Card, auto: boolean, deploy?: Deploy): RunStep[] 
     return steps;
   }
   upTo(3);
-  steps[1] = { ...steps[1]!, detail: w.tests || undefined };
+  steps[0] = { ...steps[0]!, detail: "By Claude Code, on a worker Sprite." };
+  steps[1] = { ...steps[1]!, detail: w.tests ? `On a worker Sprite. ${testsText(w.tests)}` : undefined };
   steps[2] = { ...steps[2]!, detail: w.prNumber ? `Pull request #${w.prNumber}` : undefined, href: w.prUrl || undefined };
   if (!merges) return steps;
   if (merged) {

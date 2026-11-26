@@ -38,6 +38,10 @@ export interface FlowDep {
   item: StackItem;
   y: number;
   items: BoardItem[]; // its updates, open or closed lately
+  // With none of its own: the end-of-life updates of another item in the same
+  // release cycle, read from the same end-of-life page, such as the python
+  // image's for the Python runtime. They set its status, not the stages' counts.
+  shared: BoardItem[];
   tone?: Tone; // the most pressing of their statuses
   covered: boolean; // an official source was found
 }
@@ -97,6 +101,32 @@ const eolSource = { id: "eol", url: "https://endoflife.date", title: "End-of-lif
 const osvSource = { id: "osv", url: "https://osv.dev", title: "Known vulnerabilities", host: "osv.dev", unsure: false };
 const advised = new Set(["npm", "PyPI", "Go", "crates.io", "RubyGems", "Maven", "NuGet", "Packagist"]);
 
+// A version's release cycle as written: 3.8 of 3.8-slim-bullseye, 16 of 16-alpine.
+const cycle = (v: string | undefined) => /^v?(\d+(?:\.\d+)*)/.exec(v ?? "")?.[1] ?? "";
+
+/** Whether two versions are in one release cycle: 16 and 16.20.2 are, 3.1 and 3.11 are not. */
+export function sameCycle(a: string | undefined, b: string | undefined): boolean {
+  const x = cycle(a);
+  const y = cycle(b);
+  return x !== "" && y !== "" && (x === y || x.startsWith(`${y}.`) || y.startsWith(`${x}.`));
+}
+
+// An end-of-life update speaks for every item in its release cycle read from
+// the same end-of-life page: the python:3.8 image's says the Python 3.8
+// runtime is past its end of life too, where the runtime has no update of
+// its own.
+function shareEndOfLife(deps: FlowDep[]) {
+  for (const d of deps) {
+    if (d.items.length > 0 || !d.item.eolUrl) continue;
+    d.shared = deps.flatMap((o) =>
+      o !== d && o.item.eolUrl === d.item.eolUrl && sameCycle(o.item.version, d.item.version)
+        ? o.items.filter((b) => b.card.kind === "end_of_life")
+        : [],
+    );
+    d.tone = d.shared.map((b) => itemState(b.item).tone).sort((a, b) => toneRank[a] - toneRank[b])[0];
+  }
+}
+
 export function flowLayout(stack: StackItem[], g: AppUpdates | undefined): FlowLayout {
   const s = flowSize;
   const x = { source: 0, dep: s.sourceWidth + s.gap, stage: s.sourceWidth + s.gap + s.depWidth + s.gap };
@@ -123,11 +153,12 @@ export function flowLayout(stack: StackItem[], g: AppUpdates | undefined): FlowL
       const id = `${item.ecosystem}:${item.name}`;
       const items = byDep.get(id) ?? [];
       const tones = items.map((b) => itemState(b.item).tone).sort((a, b) => toneRank[a] - toneRank[b]);
-      deps.push({ id, item, y, items, tone: tones[0], covered: item.coverage === "watched" });
+      deps.push({ id, item, y, items, shared: [], tone: tones[0], covered: item.coverage === "watched" });
       y += s.row;
     }
   }
   const depsBottom = y;
+  shareEndOfLife(deps);
 
   // The sources column: each source once, placed level with the dependencies it speaks for.
   const linksTo = new Map<string, { source: Omit<FlowSource, "y">; deps: FlowDep[] }>();

@@ -1253,10 +1253,11 @@ a.btn-quiet {
   user-select: none;
 }
 
+/* A long line wraps, so the whole of it shows beside its number. */
 .code-text {
   padding: 0 var(--space-1);
-  overflow-x: auto;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .code-list {
@@ -1391,4 +1392,15 @@ a.btn-quiet {
 
 .found-note {
   max-width: var(--measure);
+}
+
+/* A repo that is not the user's: one note in place of Auto-update and Fly.io. */
+.app-control-wide {
+  grid-column: span 2;
+}
+
+@media (max-width: 52rem) {
+  .app-control-wide {
+    grid-column: auto;
+  }
 }

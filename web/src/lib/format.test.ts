@@ -8,6 +8,10 @@ describe("format", () => {
     expect(formatDate("2026-12-31T23:30:00-05:00")).toBe("1 Jan 2027"); // dates are UTC
     expect(formatDate("soon")).toBe("soon");
     expect(percent(0.966)).toBe("97%");
+    expect(percent(1)).toBe(">99%");
+    expect(percent(0.996)).toBe(">99%");
+    expect(percent(0)).toBe("<1%");
+    expect(percent(0.48)).toBe("48%");
   });
 
   it("says whether a deadline has passed", () => {

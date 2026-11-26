@@ -82,7 +82,7 @@ func TestBodyAndSummary(t *testing.T) {
 		Before: []workers.JobResult{{Job: "api", Passed: true, Took: 41 * time.Second}},
 		After:  []workers.JobResult{{Job: "api", Passed: true, Took: 38 * time.Second, Log: "12 passed in 1.2s"}},
 	}
-	if s := TestSummary(res, nil); s != "api passed before the change and passed after." {
+	if s := TestSummary(res, nil); s != "The api tests passed before the change and passed after it." {
 		t.Errorf("summary = %q", s)
 	}
 	if s := TestSummary(workers.TestResult{}, errors.New("boom")); !strings.HasPrefix(s, "The tests could not run") {
@@ -93,7 +93,7 @@ func TestBodyAndSummary(t *testing.T) {
 		Before: []workers.JobResult{{Job: "web", Passed: true}, {Job: "api", TimedOut: true}},
 		After:  []workers.JobResult{{Job: "api", Passed: true}, {Job: "lint", Passed: true}},
 	}
-	if s := TestSummary(paired, nil); s != "api timed out before the change and passed after; lint was not run before the change and passed after." {
+	if s := TestSummary(paired, nil); s != "The api tests timed out before the change and passed after it; the lint tests were not run before the change and passed after it." {
 		t.Errorf("summary = %q", s)
 	}
 	body := Body(card, model.Workspace{Owner: "njts", Repo: "omnidelta-demo"}, "4897093abc", "Moved to the client.", workers.Patch{Stat: " api/crumb/products.py | 4 ++--"}, res, nil)

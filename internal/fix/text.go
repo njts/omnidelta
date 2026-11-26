@@ -133,13 +133,14 @@ func TestSummary(res workers.TestResult, err error) string {
 	}
 	var parts []string
 	for _, a := range res.After {
-		before := "was not run"
+		before := "were not run"
 		if b, ok := beforeRun(res, a.Job); ok {
 			before = outcome(b)
 		}
-		parts = append(parts, fmt.Sprintf("%s %s before the change and %s after", a.Job, before, outcome(a)))
+		parts = append(parts, fmt.Sprintf("the %s tests %s before the change and %s after it", a.Job, before, outcome(a)))
 	}
-	return strings.Join(parts, "; ") + "."
+	s := strings.Join(parts, "; ") + "."
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // beforeRun is a job's run before the change: the same job, by name, as CI

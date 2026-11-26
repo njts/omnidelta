@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect } from "react";
 import type { Deploy, Workspace } from "../../api/model.gen";
-import { location, sourceName } from "../../lib/format";
+import { location, percent, sourceName } from "../../lib/format";
 import { changeText, itemState, runSteps, shortTitle, sureText, type UpdateItem } from "../../lib/updates";
 import { Monogram } from "../Monogram";
 import { Path } from "../Path";
@@ -18,7 +18,6 @@ const verdictPhrase: Record<string, string> = {
   ignore: "does not affect your code",
 };
 const maxQuotes = 3;
-const pct = (p: number) => `${Math.round(p * 100)}%`;
 
 /**
  * One update in full, beside the list: what to do first, then the
@@ -84,7 +83,7 @@ export function UpdateSheet({
             <p className="sheet-sure">
               {sure
                 ? `Jev judged that this ${verdict}: ${sureText(c.confidence).toLowerCase()}.`
-                : `Jev thinks this ${verdict}, but is not sure (${Math.round(c.confidence * 100)}%), so it ${w ? "waited" : "waits"} for you.`}
+                : `Jev thinks this ${verdict}, but is not sure (${percent(c.confidence)}), so it ${w ? "waited" : "waits"} for you.`}
             </p>
             {canAct && (
               <div className="sheet-actions">
@@ -174,8 +173,9 @@ export function UpdateSheet({
                 <h3 id="sheet-code">Where it touches your code</h3>
                 {byMeaning && (
                   <p className="sheet-note found-note">
-                    No line names this change. Pinecone found this code by meaning, and Jev is {pct(byMeaning.touch ?? 0)} sure it uses
-                    what changed.
+                    No line names this change. Pinecone found this code by meaning
+                    {byMeaning.score ? ` (closeness ${byMeaning.score.toFixed(2)})` : ""}, and Jev is {percent(byMeaning.touch ?? 0)} sure it
+                    uses what changed.
                   </p>
                 )}
                 <CodeLines ws={ws} lines={lines.slice(0, maxLines)} />
@@ -209,7 +209,7 @@ export function UpdateSheet({
           )}
 
           {c.probabilities && (
-            <details className="sheet-more">
+            <details className="sheet-more" open>
               <summary>How sure Jev is about each verdict</summary>
               <Probabilities card={c} verdicts={verdicts} />
               {c.decidedBy && <p className="sheet-note">Judged by {c.decidedBy}. Below 67%, an update waits for you.</p>}

@@ -26,6 +26,9 @@ export interface ReportSections {
  * Needs you goes there, whatever its verdict; then breaking and dated cards
  * are to act on now, and the rest worth doing. Ignored cards are left out.
  */
+// Below this, Jev's verdict waits for a person, as on the board.
+const sureAt = 0.67;
+
 export function reportSections(board: Board): ReportSections {
   const out: ReportSections = { actNow: [], vulnerabilities: [], needsYou: [], worthDoing: [] };
   for (const col of board.columns) {
@@ -39,7 +42,8 @@ export function reportSections(board: Board): ReportSections {
           unclear: f.filter((x) => x.reach === "unclear").length,
           unreached: f.filter((x) => x.reach === "not_reachable").length,
         });
-      } else if (col.key === "needs_you") {
+      } else if (col.key === "needs_you" || card.confidence < sureAt) {
+        // Jev was not sure: a person decides, whatever the verdict.
         out.needsYou.push(card);
       } else if (card.verdict === "breaking" || card.verdict === "act_by_date") {
         out.actNow.push(card);

@@ -219,7 +219,7 @@ function Report({
         ))}
       </Section>
 
-      <Section id="report-you" title="Waiting for your call" count={s.needsYou.length} empty="Every open card was judged with confidence.">
+      <Section id="report-you" title="Waiting for your call" count={s.needsYou.length} empty="Every open change was judged with confidence.">
         {s.needsYou.map((c) => (
           <Entry key={c.id} card={c} ws={ws} verdicts={verdicts} kinds={kinds} />
         ))}
@@ -237,7 +237,7 @@ function Report({
         <p>
           Every line of code is at commit {shortSha(ws.commitSha) || "HEAD"} of {ws.owner}/{ws.repo}; every quote is from the
           dependency's own source or a vulnerability database.
-          {judged && ` Verdicts and reachability were judged by ${judged}.`} Ignored and closed cards are left out.
+          {judged && ` Verdicts and reachability were judged by ${judged}.`} Changes judged with confidence not to matter, and closed ones, are left out.
         </p>
       </footer>
     </article>

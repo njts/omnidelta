@@ -70,8 +70,12 @@ export function CodeLines({ ws, lines }: { ws: Workspace; lines: Evidence[] }) {
   );
 }
 
-/** Text with `backticked` names set as code, as advisories write them. */
-export function InlineCode({ text }: { text: string }) {
+// A Markdown link in a quote, [text](https://…): its text is what the source says.
+const mdLink = /\[([^\]\n]+)\]\((?:https?:\/\/|\/)[^)\s]*\)/g;
+
+/** Text with `backticked` names set as code, as advisories write them, and Markdown links as their text. */
+export function InlineCode({ text: raw }: { text: string }) {
+  const text = raw.replace(mdLink, "$1");
   const parts = text.split("`");
   if (parts.length < 3 || parts.length % 2 === 0) return <>{text}</>;
   return <>{parts.map((p, i) => (i % 2 === 1 ? <code key={i} className="inline-code">{p}</code> : p))}</>;

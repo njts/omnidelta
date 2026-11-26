@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App, Update } from "../api/api.gen";
 import type { Activity, Card, Work } from "../api/model.gen";
-import { activityDetail, activityLink, activityText, appLine, attentionCount, changeText, dayLabel, githubInWords, groupUpdates, itemState, rowState, runSteps, shortTitle, sureText, updatesSummary } from "./updates";
+import { activityDetail, activityLink, activityText, appLine, attentionCount, changeText, dayLabel, githubInWords, groupUpdates, itemState, rowState, runSteps, shortTitle, sureText, testsText, updatesSummary } from "./updates";
 
 const card = (over: Partial<Card> = {}): Card => ({
   id: 1, workspaceId: 1, title: "t", summary: "", kind: "api_change", verdict: "breaking", confidence: 0.8,
@@ -103,6 +103,21 @@ describe("runSteps", () => {
     expect(runSteps(held, true).map((s) => s.state)).toEqual(["done", "done", "done", "held"]);
     expect(names(card({ work: w({ step: "Claude is drafting the change" }) }), true)).toEqual(["running", "waiting", "waiting", "waiting"]);
   });
+  it("keeps the merge of a run merged before Auto-update was turned off", () => {
+    const merged = card({ work: w({ state: "done", step: "Merged after the tests passed.", prState: "merged", prNumber: 9 }) });
+    expect(runSteps(merged, false).map((s) => `${s.name}:${s.state}`)).toEqual([
+      "Draft the change:done",
+      "Run the tests:done",
+      "Open a pull request:done",
+      "Merge when the tests pass:done",
+    ]);
+  });
+  it("says where the change was drafted and tested", () => {
+    const done = card({ work: w({ state: "done", tests: "web passed before the change and passed after.", prNumber: 4 }) });
+    const [draft, tests] = runSteps(done, false);
+    expect(draft?.detail).toBe("By Claude Code, on a worker Sprite.");
+    expect(tests?.detail).toBe("On a worker Sprite. The web tests passed before the change and passed after it.");
+  });
   it("shows no merge for a draft opened before Auto-update was on", () => {
     const draft = card({ work: w({ state: "done", step: "Opened by omnideltabot[bot].", prState: "open", prNumber: 5 }) });
     expect(runSteps(draft, true).map((s) => s.name)).toEqual(["Draft the change", "Run the tests", "Open a pull request"]);
@@ -136,7 +151,7 @@ describe("activity in words", () => {
   it("links a pull request by its number and labels the test results", () => {
     const a = act({ url: "https://github.com/acme/shop/pull/10", detail: "Pull request #10. web passed before the change and failed after." });
     expect(activityLink(a)).toEqual({ url: "https://github.com/acme/shop/pull/10", label: "Pull request #10" });
-    expect(activityDetail(a)).toBe("Tests: web passed before the change and failed after.");
+    expect(activityDetail(a)).toBe("The web tests passed before the change and failed after it.");
     expect(activityDetail(act({ kind: "merged", detail: "Pull request #9." }))).toBe("");
   });
   it("puts GitHub's raw refusals in words", () => {
@@ -192,5 +207,19 @@ describe("monogramOf", () => {
     expect(monogramOf("console")).toBe("CO");
     expect(monogramOf("www.unifraction.io")).toBe("WU");
     expect(monogramOf("x")).toBe("X");
+  });
+});
+
+describe("testsText", () => {
+  it("names each job's tests, as runs write it now", () => {
+    expect(testsText("api passed before the change and failed after.")).toBe("The api tests passed before the change and failed after it.");
+    expect(testsText("web was not run before the change and passed after; api passed before the change and timed out after.")).toBe(
+      "The web tests were not run before the change and passed after it; the api tests passed before the change and timed out after it.",
+    );
+  });
+  it("leaves any other summary as it is", () => {
+    expect(testsText("No tests cover the changed files.")).toBe("No tests cover the changed files.");
+    expect(testsText("The api tests passed before the change and passed after it.")).toBe("The api tests passed before the change and passed after it.");
+    expect(testsText("")).toBe("");
   });
 });

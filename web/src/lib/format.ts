@@ -21,6 +21,9 @@ export function dueText(iso: string, now: Date = new Date()): string {
 
 /** 0.97 → 97%. */
 export function percent(p: number): string {
+  // A decider's probability is never certain: it reads >99% or <1%, never 100% or 0%.
+  if (p >= 0.995) return ">99%";
+  if (p < 0.005) return "<1%";
   return `${Math.round(p * 100)}%`;
 }
 
