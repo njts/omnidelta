@@ -17,8 +17,14 @@ var (
 	requirementRE = regexp.MustCompile(`(?i)^(?:.*[-_.])?requirements(?:[-_.].*)?\.txt$`)
 	devNameRE     = regexp.MustCompile(`(?i)(^|[-_./])(dev|develop|development|test|tests|testing|lint|docs?|ci|typing)([-_./]|$)`)
 	bareVersionRE = regexp.MustCompile(`^\d+(?:\.\d+)*$`)
-	lockNameRE    = regexp.MustCompile(`^name\s*=\s*"([^"]+)"`)
+	lockKeyRE     = regexp.MustCompile(`^(name|version|category)\s*=\s*"([^"]*)"`)
+	lockLocalRE   = regexp.MustCompile(`^source\s*=\s*\{.*\b(?:editable|virtual)\s*=`)
+	tomlStringRE  = regexp.MustCompile(`"((?:[^"\\\n]|\\.)*)"|'([^'\n]*)'`)
+	tomlKeyRE     = regexp.MustCompile(`^\s*("?)([A-Za-z0-9_.-]+)("?)\s*=`)
 )
+
+// maxPyproject is the largest pyproject.toml decoded.
+const maxPyproject = 256 << 10
 
 // normalizePy is a package name as PyPI compares it (PEP 503).
 func normalizePy(name string) string {
@@ -86,9 +92,17 @@ func (m *mapping) requirements(p string) {
 	for i := 0; i < len(f.lines); i++ {
 		start := i + 1
 		line := f.lines[i]
-		for strings.HasSuffix(strings.TrimRight(line, " \t"), `\`) && i+1 < len(f.lines) {
-			line = strings.TrimSuffix(strings.TrimRight(line, " \t"), `\`) + " " + f.lines[i+1]
-			i++
+		if continues(line) && i+1 < len(f.lines) {
+			// Joined once, not copied again for every line that follows.
+			var b strings.Builder
+			for continues(line) && i+1 < len(f.lines) {
+				b.WriteString(strings.TrimSuffix(strings.TrimRight(line, " \t"), `\`))
+				b.WriteByte(' ')
+				i++
+				line = f.lines[i]
+			}
+			b.WriteString(line)
+			line = b.String()
 		}
 		s := strings.TrimSpace(hashCommentRE.ReplaceAllString(line, ""))
 		if s == "" || strings.HasPrefix(s, "-") {
@@ -106,6 +120,9 @@ func (m *mapping) requirements(p string) {
 		m.add(it)
 	}
 }
+
+// continues reports whether a requirements line goes on in the next.
+func continues(line string) bool { return strings.HasSuffix(strings.TrimRight(line, " \t"), `\`) }
 
 // pyFiles are the pyproject.toml and lockfiles of one folder.
 type pyFiles struct {
@@ -153,7 +170,10 @@ func (m *mapping) pyproject(d *pyFiles) {
 	}
 	direct := map[string]bool{}
 	if d.project != "" {
-		if f := m.read(d.project, m.lim.MaxFileSize, true); f != nil {
+		// go-toml checks each key against every earlier one, so the time a
+		// file takes grows with the square of its keys: only a pyproject.toml
+		// of a size people write is decoded.
+		if f := m.read(d.project, min(maxPyproject, m.lim.MaxFileSize), true); f != nil {
 			var pp pyproject
 			if toml.Unmarshal(f.data, &pp) == nil {
 				m.pyprojectItems(f, pp, locked, direct)
@@ -173,6 +193,19 @@ func (m *mapping) pyproject(d *pyFiles) {
 }
 
 func (m *mapping) pyprojectItems(f *textFile, pp pyproject, locked map[string]pyLocked, direct map[string]bool) {
+	// The line of each requirement and of each key, found in one pass
+	// rather than by a search of the whole file for every dependency.
+	quoted, keys := map[string]int{}, map[string]int{}
+	for i, l := range f.lines {
+		for _, q := range tomlStringRE.FindAllStringSubmatch(l, -1) {
+			if s := q[1] + q[2]; quoted[s] == 0 {
+				quoted[s] = i + 1
+			}
+		}
+		if k := tomlKeyRE.FindStringSubmatch(l); k != nil && keys[k[2]] == 0 {
+			keys[k[2]] = i + 1
+		}
+	}
 	resolve := func(name, spec, version string, dev bool, line int) {
 		if l, ok := locked[normalizePy(name)]; ok {
 			version = l.version
@@ -187,8 +220,7 @@ func (m *mapping) pyprojectItems(f *textFile, pp pyproject, locked map[string]py
 		if !ok {
 			return
 		}
-		line := f.find(1, func(s string) bool { return strings.Contains(s, req) })
-		resolve(name, spec, pinnedPy(spec), dev, line)
+		resolve(name, spec, pinnedPy(spec), dev, quoted[req])
 	}
 	for _, r := range pp.Project.Dependencies {
 		pep508(r, false)
@@ -215,10 +247,7 @@ func (m *mapping) pyprojectItems(f *textFile, pp pyproject, locked map[string]py
 	poetry := func(deps map[string]any, dev bool) {
 		for _, name := range sortedKeys(deps) {
 			spec := poetrySpec(deps[name])
-			line := f.find(1, func(s string) bool {
-				s = strings.TrimSpace(s)
-				return strings.HasPrefix(s, name+" ") || strings.HasPrefix(s, name+"=") || strings.HasPrefix(s, `"`+name+`"`)
-			})
+			line := keys[name]
 			if strings.EqualFold(name, "python") {
 				it := runtimeItem("python", "", false, f.ev(line, spec))
 				it.Constraint = spec
@@ -257,44 +286,50 @@ func poetrySpec(v any) string {
 }
 
 // pyLock reads poetry.lock or uv.lock. Both list [[package]] tables with a
-// name and a version. The project itself, in uv.lock, is skipped.
+// name and a version. The project itself, in uv.lock, is skipped. The tables
+// are read line by line, as both tools write them: a TOML decoder checks each
+// key against every earlier one, and a lockfile may be 32 MiB.
 func (m *mapping) pyLock(p string) []pyLocked {
 	f := m.read(p, m.lim.MaxLockSize, true)
 	if f == nil {
 		return nil
 	}
-	var lock struct {
-		Package []struct {
-			Name     string         `toml:"name"`
-			Version  string         `toml:"version"`
-			Category string         `toml:"category"`
-			Source   map[string]any `toml:"source"`
-		} `toml:"package"`
-	}
-	if toml.Unmarshal(f.data, &lock) != nil {
-		return nil
-	}
-	lines := map[string]int{}
-	for i, line := range f.lines {
-		if mm := lockNameRE.FindStringSubmatch(line); mm != nil {
-			if _, dup := lines[mm[1]]; !dup {
-				lines[mm[1]] = i + 1
-			}
-		}
-	}
 	var out []pyLocked
-	for _, pkg := range lock.Package {
-		if pkg.Name == "" || pkg.Version == "" {
-			continue
+	var cur *pyLocked
+	skip, own := false, false // own: still in the package's own keys, before any sub-table
+	done := func() {
+		if cur != nil && cur.name != "" && cur.version != "" && !skip {
+			out = append(out, *cur)
 		}
-		if _, ok := pkg.Source["editable"]; ok {
-			continue
-		}
-		if _, ok := pkg.Source["virtual"]; ok {
-			continue
-		}
-		out = append(out, pyLocked{name: pkg.Name, version: pkg.Version, dev: pkg.Category == "dev",
-			ev: f.ev(lines[pkg.Name], pkg.Name)})
+		cur, skip, own = nil, false, false
 	}
+	for i, line := range f.lines {
+		s := strings.TrimSpace(line)
+		if strings.HasPrefix(s, "[") {
+			if s == "[[package]]" {
+				done()
+				cur, own = &pyLocked{}, true
+			} else {
+				own = false // a sub-table, or another table, ends the package's own keys
+			}
+			continue
+		}
+		if !own {
+			continue
+		}
+		if mm := lockKeyRE.FindStringSubmatch(s); mm != nil {
+			switch mm[1] {
+			case "name":
+				cur.name, cur.ev = mm[2], f.ev(i+1, mm[2])
+			case "version":
+				cur.version = mm[2]
+			case "category":
+				cur.dev = mm[2] == "dev"
+			}
+		} else if lockLocalRE.MatchString(s) {
+			skip = true // the project itself, or a package beside it
+		}
+	}
+	done()
 	return out
 }

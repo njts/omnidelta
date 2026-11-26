@@ -8,6 +8,7 @@ package mapper
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"io/fs"
 	"path"
@@ -58,10 +59,16 @@ var skipDirs = map[string]bool{
 
 // Map walks fsys and returns everything it depends on, merged so that each
 // item appears once with all the lines that show it.
-func Map(fsys fs.FS, lim Limits) (Result, error) {
+func Map(fsys fs.FS, lim Limits) (Result, error) { return MapContext(context.Background(), fsys, lim) }
+
+// MapContext is Map that stops once ctx ends, and then returns ctx's error.
+func MapContext(ctx context.Context, fsys fs.FS, lim Limits) (Result, error) {
 	var files []string
 	truncated := false
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			if p == "." {
 				return err
@@ -87,13 +94,17 @@ func Map(fsys fs.FS, lim Limits) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	m := &mapping{fsys: fsys, lim: lim, items: map[string]*model.StackItem{}}
+	m := &mapping{ctx: ctx, fsys: fsys, lim: lim, items: map[string]*model.StackItem{}}
 	m.run(files)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	return Result{Items: m.sorted(), Files: len(files), Truncated: truncated || m.truncated}, nil
 }
 
 // mapping is one run of the mapper over a repo.
 type mapping struct {
+	ctx        context.Context // the mapping stops when it ends
 	fsys       fs.FS
 	lim        Limits
 	items      map[string]*model.StackItem
@@ -119,6 +130,9 @@ func (m *mapping) run(files []string) {
 	}
 
 	for _, p := range files {
+		if m.ctx.Err() != nil {
+			return
+		}
 		dir, base := path.Dir(p), path.Base(p)
 		switch {
 		case base == "go.mod":
@@ -160,9 +174,15 @@ func (m *mapping) run(files []string) {
 		}
 	}
 	for _, dir := range sortedKeys(npmDirs) {
+		if m.ctx.Err() != nil {
+			return
+		}
 		m.npm(npmDirs[dir])
 	}
 	for _, dir := range sortedKeys(pyDirs) {
+		if m.ctx.Err() != nil {
+			return
+		}
 		m.pyproject(pyDirs[dir])
 	}
 	m.services(sources, envFiles)
@@ -237,9 +257,10 @@ func (m *mapping) sorted() []model.StackItem {
 
 // textFile is one file read whole, split into lines for evidence.
 type textFile struct {
-	path  string
-	data  []byte
-	lines []string
+	path     string
+	data     []byte
+	lines    []string
+	snippets map[int]string // made so far, by line: a line is cut once however often it is evidence
 }
 
 // read returns the file at p, or nil when it is missing, binary or larger
@@ -276,9 +297,13 @@ func (f *textFile) ev(n int, marks ...string) model.Evidence {
 		return e
 	}
 	e.Line = n
-	s := strings.ToValidUTF8(strings.TrimSpace(f.lines[n-1]), "�")
-	if utf8.RuneCountInString(s) > maxSnippet {
-		s = string([]rune(s)[:maxSnippet]) + "…"
+	s, ok := f.snippets[n]
+	if !ok {
+		s = snippetOf(f.lines[n-1])
+		if f.snippets == nil {
+			f.snippets = map[int]string{}
+		}
+		f.snippets[n] = s
 	}
 	e.Snippet = s
 	for _, mark := range marks {
@@ -288,6 +313,25 @@ func (f *textFile) ev(n int, marks ...string) model.Evidence {
 		}
 	}
 	return e
+}
+
+// snippetOf is a line as evidence shows it: trimmed, as valid UTF-8, and
+// cut to maxSnippet characters. Of a long line it converts no more than it
+// keeps, as a one-line lockfile can hold a whole repo's dependencies.
+func snippetOf(line string) string {
+	line = strings.TrimSpace(line)
+	cut := false
+	if len(line) > 4*maxSnippet { // a character is at most 4 bytes
+		line, cut = line[:4*maxSnippet], true
+	}
+	s := strings.ToValidUTF8(line, "�")
+	if utf8.RuneCountInString(s) > maxSnippet {
+		s, cut = string([]rune(s)[:maxSnippet]), true
+	}
+	if cut {
+		s += "…"
+	}
+	return s
 }
 
 // find returns the first line (1-based) at or after from that satisfies ok,

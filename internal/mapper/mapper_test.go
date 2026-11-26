@@ -1,12 +1,15 @@
 package mapper
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/workspace"
@@ -414,6 +417,65 @@ func TestSkipsInstalledAndVendoredCode(t *testing.T) {
 		"app/requirements.txt":                 "flask==3.0.0\n",
 	})
 	diffLines(t, got, []string{"library PyPI flask 3.0.0 @ app/requirements.txt:1"})
+}
+
+// Repo files are written by whoever writes the repo: one long line, many
+// entries or many keys must cost the mapper in proportion to their size.
+func TestMappingCostStaysInProportionToTheFiles(t *testing.T) {
+	const n = 8000
+	var lock, pkg, req, py, poetry strings.Builder
+	lock.WriteString(`{"lockfileVersion":3,"packages":{"":{"dependencies":{"dep000001":"1.0.0"}}`)
+	pkg.WriteString(`{"dependencies":{"dep000001":"1.0.0"`)
+	for i := range n {
+		fmt.Fprintf(&lock, `,"node_modules/dep%06d":{"version":"1.0.0"}`, i)
+		fmt.Fprintf(&pkg, `,"dep%06d":"1.0.0"`, i)
+	}
+	lock.WriteString("}}")
+	pkg.WriteString("}}")
+	req.WriteString(strings.Repeat("\\\n", 4*n) + "flask==2.2.2\n")
+	py.WriteString("[project]\nname = \"x\"\ndependencies = [\n")
+	for i := range n {
+		fmt.Fprintf(&py, "  \"pkg%06d==1.0\",\n", i)
+	}
+	py.WriteString("]\n")
+	poetry.WriteString("[[package]]\nname = \"one\"\nversion = \"1.0\"\n")
+	for i := range 4 * n {
+		fmt.Fprintf(&poetry, "k%d = 1\n", i)
+	}
+	for name, files := range map[string]map[string]string{
+		"one-line package-lock.json": {"package.json": `{"dependencies":{"dep000001":"1.0.0"}}`, "package-lock.json": lock.String()},
+		"one-line package.json":      {"package.json": pkg.String()},
+		"long continuation":          {"requirements.txt": req.String()},
+		"many pyproject entries":     {"pyproject.toml": py.String()},
+		"one large lockfile table":   {"pyproject.toml": "[project]\nname = \"x\"\ndependencies = [\"one\"]\n", "poetry.lock": poetry.String()},
+	} {
+		fsys := fstest.MapFS{}
+		for p, s := range files {
+			fsys[p] = &fstest.MapFile{Data: []byte(s)}
+		}
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		res, err := Map(fsys, DefaultLimits)
+		took := time.Since(start)
+		runtime.ReadMemStats(&after)
+		if err != nil || len(res.Items) == 0 {
+			t.Fatalf("%s: %d items, %v", name, len(res.Items), err)
+		}
+		if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 256<<20 || took > 3*time.Second {
+			t.Errorf("%s: mapping took %s and allocated %d bytes", name, took, alloc)
+		}
+	}
+}
+
+// A mapping stops when its context ends, and says why.
+func TestMapStopsWhenItsContextEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := MapContext(ctx, fstest.MapFS{"go.mod": {Data: []byte("module x\n\ngo 1.22\n")}}, DefaultLimits); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
 }
 
 // A few kilobytes of ARG references must not become megabytes of image

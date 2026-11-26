@@ -105,7 +105,8 @@ func (r *Runner) run(ws model.Workspace) {
 		r.fail(ws, err)
 		return
 	}
-	res, err := mapper.Map(os.DirFS(snap.Dir), mapper.DefaultLimits)
+	// The deadline covers the mapping too: past it, or at shutdown, it stops.
+	res, err := mapper.MapContext(ctx, os.DirFS(snap.Dir), mapper.DefaultLimits)
 	if err != nil {
 		r.fail(ws, err)
 		return
