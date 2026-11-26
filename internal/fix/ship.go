@@ -16,32 +16,53 @@ import (
 	"github.com/njts/omnidelta/internal/workers"
 )
 
+// shipping is what ship needs to know about a run.
+type shipping struct {
+	card     model.Card
+	siblings []model.Card // the other changes of the upgrade, as they were when the run took them
+	wsID     int64
+	auto     bool // Auto-update started the run on its own
+	held     bool // the run holds the app (see claimApp)
+	runID    int64
+	pr       github.PullRequest
+	head     string   // the commit the tests ran on
+	passed   *bool    // the tests after the change: nil when none ran
+	left     []string // tested files the commit could not include
+}
+
 // ship merges a tested change and deploys it, for an app with auto-update
 // on. It merges only the commit the tests passed on. Anything that stops it
 // leaves the pull request open and the card waiting in Needs you, saying
 // why. An update takes minutes, so the app and the agent's settings are read
 // again before each step that cannot be undone: what the owner turns off
-// meanwhile stays off, and a deploy goes to the Fly.io app linked then. auto
-// says Auto-update started the run on its own.
-func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, wsID int64, auto bool, runID int64, pr github.PullRequest, head string, passed *bool, left []string) {
+// meanwhile stays off, and a deploy goes to the Fly.io app linked then.
+func (s *Service) ship(ctx context.Context, w *github.Writer, sh shipping) {
+	card, pr := sh.card, sh.pr
 	hold := func(why string) {
 		s.Log.Info("auto-update held", "card", card.ID, "pr", pr.URL, "why", why)
-		s.Store.NoteRun(context.WithoutCancel(ctx), runID, why)
+		s.Store.NoteRun(context.WithoutCancel(ctx), sh.runID, why)
 		s.Store.MoveCardIf(context.WithoutCancel(ctx), card.ID, model.ColumnInReview, model.ColumnNeedsYou)
 		s.notify(card.ID)
 	}
 	switch {
-	case passed == nil:
+	case sh.passed == nil:
 		hold("Not merged: there were no tests to run, and auto-update merges only tested changes.")
 		return
-	case !*passed:
+	case !*sh.passed:
 		hold("Not merged: the tests failed after the change.")
 		return
-	case len(left) > 0:
-		hold("Not merged: the pull request lacks the change to " + strings.Join(left, ", ") + ", which the tests ran with. Change it by hand, or grant the GitHub App the Workflows permission.")
+	case len(sh.left) > 0:
+		hold("Not merged: the pull request lacks the change to " + strings.Join(sh.left, ", ") + ", which the tests ran with. Change it by hand, or grant the GitHub App the Workflows permission.")
+		return
+	case !sh.held:
+		hold("Not merged: another update of this app was running at the same time, so this one waits for you.")
 		return
 	}
-	if _, why := s.stopped(ctx, wsID, auto); why != "" {
+	if reserved := s.reserved(sh.siblings); len(reserved) > 0 {
+		hold("Not merged: the upgrade also brings changes Auto-update leaves to you: " + strings.Join(reserved, "; ") + ".")
+		return
+	}
+	if _, why := s.stopped(ctx, sh.wsID, sh.auto); why != "" {
 		hold("Not merged: " + why + ".")
 		return
 	}
@@ -49,11 +70,11 @@ func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, w
 		hold("Not merged: " + explain(err))
 		return
 	}
-	if _, why := s.stopped(ctx, wsID, auto); why != "" {
+	if _, why := s.stopped(ctx, sh.wsID, sh.auto); why != "" {
 		hold("Not merged: " + why + ".")
 		return
 	}
-	sha, err := w.Merge(ctx, pr.Number, head, "")
+	sha, err := w.Merge(ctx, pr.Number, sh.head, "")
 	if errors.Is(err, github.ErrNotMergeable) {
 		hold("Not merged: GitHub would not merge it, because of branch protection, a required review or a conflict.")
 		return
@@ -62,21 +83,40 @@ func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, w
 		hold("Not merged: " + explain(err))
 		return
 	}
-	s.Store.SetMerged(ctx, runID, sha, "Merged after the tests passed.")
+	s.Store.SetMerged(ctx, sh.runID, sha, "Merged after the tests passed.")
 	s.Store.MoveCardIf(ctx, card.ID, model.ColumnInReview, model.ColumnDone)
-	s.Store.MoveSiblingsDone(ctx, card)
+	for _, sib := range sh.siblings { // the cards this run carried, and no others
+		if _, ok, _ := s.Store.MoveCardIf(ctx, sib.ID, model.ColumnInReview, model.ColumnDone); ok {
+			s.notify(sib.ID)
+		}
+	}
 	s.Log.Info("auto-update merged", "card", card.ID, "pr", pr.URL, "sha", sha)
 	s.notify(card.ID)
-	ws, why := s.stopped(ctx, wsID, auto)
+	ws, why := s.stopped(ctx, sh.wsID, sh.auto)
 	if ws.FlyApp == "" || !s.canDeploy() || !s.options().DeployAfterMerge {
 		return
 	}
 	if why != "" {
-		s.Store.NoteRun(context.WithoutCancel(ctx), runID, "Merged after the tests passed. Not deployed: "+why+".")
+		s.Store.NoteRun(context.WithoutCancel(ctx), sh.runID, "Merged after the tests passed. Not deployed: "+why+".")
 		s.notify(card.ID)
 		return
 	}
 	s.deploy(ctx, ws, card.ID, model.DeployKindUpdate)
+}
+
+// reserved are the titles of the cards that Auto-update may not apply on
+// its own, by the rule it picks its own cards with. A run carries the other
+// changes of its upgrade, and none of them is merged with no person present
+// unless the rule allows it.
+func (s *Service) reserved(cards []model.Card) []string {
+	kinds := s.options().AutoKinds
+	var out []string
+	for _, c := range cards {
+		if !c.AutoApplies(kinds) {
+			out = append(out, c.Title)
+		}
+	}
+	return out
 }
 
 // stopped says why an update may no longer merge or deploy, or "" when it
@@ -119,8 +159,7 @@ func (s *Service) DeployNow(ws model.Workspace) error {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer s.releaseDeploy(ws.ID)
-		s.deployOwned(s.ctx, ws, 0, model.DeployKindManual)
+		s.deployHeld(s.ctx, ws, 0, model.DeployKindManual)
 	}()
 	return nil
 }
@@ -141,13 +180,44 @@ func (s *Service) releaseDeploy(wsID int64) {
 	s.mu.Unlock()
 }
 
-// deploy runs a deploy within a run that already holds the app.
+// deploy runs a deploy within a run that holds the app. When another deploy
+// of the app is running, this one is not dropped: it runs once that one
+// ends, with the default branch as it is then.
 func (s *Service) deploy(ctx context.Context, ws model.Workspace, cardID int64, kind model.DeployKind) {
-	if !s.claimDeploy(ws.ID) {
+	s.mu.Lock()
+	if s.deploying[ws.ID] {
+		s.redeploy[ws.ID] = cardID
+		s.mu.Unlock()
+		s.Log.Info("deploy waits for the one running", "app", ws.FullName(), "card", cardID)
 		return
 	}
-	defer s.releaseDeploy(ws.ID)
-	s.deployOwned(ctx, ws, cardID, kind)
+	s.deploying[ws.ID] = true
+	s.mu.Unlock()
+	s.deployHeld(ctx, ws, cardID, kind)
+}
+
+// deployHeld deploys an app whose deploy the caller claimed, then again for
+// each merge that landed meanwhile, and releases the claim in the same step
+// as its last look for one.
+func (s *Service) deployHeld(ctx context.Context, ws model.Workspace, cardID int64, kind model.DeployKind) {
+	for {
+		s.deployOwned(ctx, ws, cardID, kind)
+		s.mu.Lock()
+		next, again := s.redeploy[ws.ID]
+		delete(s.redeploy, ws.ID)
+		if !again || ctx.Err() != nil {
+			delete(s.deploying, ws.ID)
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+		now, err := s.Store.Workspace(context.WithoutCancel(ctx), ws.ID)
+		if err != nil || now.FlyApp == "" {
+			s.releaseDeploy(ws.ID)
+			return
+		}
+		ws, cardID, kind = now, next, model.DeployKindUpdate
+	}
 }
 
 // deployOwned checks again that the repo is the user's, then releases its
@@ -225,34 +295,44 @@ func (s *Service) AutoUpdate(ctx context.Context) {
 		return
 	}
 	for _, ws := range all {
-		s.mu.Lock()
-		deploying := s.deploying[ws.ID]
-		s.mu.Unlock()
-		if busy, err := s.Store.WorkspaceBusy(ctx, ws.ID); err != nil || busy || deploying {
-			continue
+		// The app is claimed before anything about it is read, so that two
+		// passes at once cannot both find it idle.
+		if !s.claimApp(ws.ID) {
+			continue // an update or a deploy holds it
 		}
-		// After a failure the app waits, an hour unless the settings say
-		// otherwise: whatever broke one update is likely to break the next.
-		pause := time.Duration(opts.FailurePauseHours) * time.Hour
-		if failed, err := s.Store.FailedSince(ctx, ws.ID, time.Now().Add(-pause)); err != nil || pause > 0 && failed {
-			continue
+		if !s.startNext(ctx, ws, opts) {
+			s.releaseApp(ws.ID)
 		}
-		card, err := s.Store.NextAutoUpdate(ctx, ws.ID, opts.AutoKinds)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			s.Log.Error("auto-update: next card", "app", ws.FullName(), "err", err)
-			continue
-		}
-		moved, ok, err := s.Store.MoveCardIf(ctx, card.ID, model.ColumnNew, model.ColumnDoIt)
-		if err != nil || !ok {
-			continue
-		}
-		s.Log.Info("auto-update started", "app", ws.FullName(), "card", card.ID, "title", card.Title)
-		if s.Notify != nil {
-			s.Notify(moved)
-		}
-		s.start(card.ID, true)
 	}
+}
+
+// startNext starts the next update of an app the caller holds. It reports
+// whether one started; its run then holds the app until it ends.
+func (s *Service) startNext(ctx context.Context, ws model.Workspace, opts model.AgentSettings) bool {
+	if busy, err := s.Store.WorkspaceBusy(ctx, ws.ID); err != nil || busy {
+		return false
+	}
+	// After a failure the app waits, an hour unless the settings say
+	// otherwise: whatever broke one update is likely to break the next.
+	pause := time.Duration(opts.FailurePauseHours) * time.Hour
+	if failed, err := s.Store.FailedSince(ctx, ws.ID, time.Now().Add(-pause)); err != nil || pause > 0 && failed {
+		return false
+	}
+	card, err := s.Store.NextAutoUpdate(ctx, ws.ID, opts.AutoKinds)
+	if errors.Is(err, store.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		s.Log.Error("auto-update: next card", "app", ws.FullName(), "err", err)
+		return false
+	}
+	moved, ok, err := s.Store.MoveCardIf(ctx, card.ID, model.ColumnNew, model.ColumnDoIt)
+	if err != nil || !ok {
+		return false
+	}
+	s.Log.Info("auto-update started", "app", ws.FullName(), "card", card.ID, "title", card.Title)
+	if s.Notify != nil {
+		s.Notify(moved)
+	}
+	return s.start(card.ID, true, ws.ID)
 }

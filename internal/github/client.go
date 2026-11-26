@@ -397,17 +397,23 @@ func (c *Client) Repos(ctx context.Context) ([]UserRepo, error) {
 // Owns reports whether the repo belongs to the connector's account, which
 // may push to it: the only repos Omnidelta ever writes to.
 func (c *Client) Owns(ctx context.Context, owner, repo string) (bool, error) {
-	_, _, owned, err := c.ownership(ctx, owner, repo)
+	_, _, _, owned, err := c.ownership(ctx, owner, repo)
 	return owned, err
 }
 
-func (c *Client) ownership(ctx context.Context, owner, repo string) (login, branch string, owned bool, err error) {
+// ownership reads who the connector acts as, the repo's default branch,
+// whether that account owns the repo and may push to it, and whether GitHub
+// shows the repo only to the people it is shared with. An internal repo is
+// shown to its whole enterprise, so it does not count as private.
+func (c *Client) ownership(ctx context.Context, owner, repo string) (login, branch string, private, owned bool, err error) {
 	login, err = c.Login(ctx)
 	if err != nil {
-		return "", "", false, err
+		return "", "", false, false, err
 	}
 	var r struct {
 		DefaultBranch string `json:"default_branch"`
+		Private       bool   `json:"private"`
+		Visibility    string `json:"visibility"`
 		Owner         struct {
 			Login string `json:"login"`
 		} `json:"owner"`
@@ -418,9 +424,10 @@ func (c *Client) ownership(ctx context.Context, owner, repo string) (login, bran
 	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
 		return c.GW.JSON(ctx, provider, http.MethodGet, repoPath(owner, repo), nil, &r)
 	}); err != nil {
-		return "", "", false, err
+		return "", "", false, false, err
 	}
-	return login, r.DefaultBranch, strings.EqualFold(r.Owner.Login, login) && r.Permissions.Push, nil
+	private = r.Private && (r.Visibility == "" || r.Visibility == "private")
+	return login, r.DefaultBranch, private, strings.EqualFold(r.Owner.Login, login) && r.Permissions.Push, nil
 }
 
 // ErrNotOwner means the repo does not belong to the connector's account.
@@ -448,6 +455,9 @@ type Writer struct {
 	owner  string
 	repo   string
 	Branch string // the default branch
+	// Private says GitHub shows the repo, and its pull requests, only to
+	// the people it is shared with.
+	Private bool
 
 	As   string // who the writes appear as: the app's bot, or the connector's account
 	App  *App   // set when writing as Omnidelta's app
@@ -459,14 +469,14 @@ type Writer struct {
 // installed on the repo, the writer acts as the app, so pull requests show
 // as Omnidelta's; otherwise it writes through the connector, as the owner.
 func (c *Client) ForOwnedRepo(ctx context.Context, owner, repo string, app *App, hc *http.Client) (*Writer, error) {
-	login, branch, owned, err := c.ownership(ctx, owner, repo)
+	login, branch, private, owned, err := c.ownership(ctx, owner, repo)
 	if err != nil {
 		return nil, err
 	}
 	if !owned {
 		return nil, ErrNotOwner
 	}
-	w := &Writer{owner: owner, repo: repo, Branch: branch, As: login,
+	w := &Writer{owner: owner, repo: repo, Branch: branch, As: login, Private: private,
 		do: func(ctx context.Context, method, path string, in, out any) error {
 			return c.GW.JSON(ctx, provider, method, path, in, out)
 		}}

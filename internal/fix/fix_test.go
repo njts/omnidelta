@@ -108,6 +108,11 @@ func TestBodyAndSummary(t *testing.T) {
 			t.Errorf("body lacks %q", want)
 		}
 	}
+	with := Body(card, model.Workspace{Owner: "njts", Repo: "omnidelta-demo"}, "4897093abc", "", workers.Patch{}, res, nil,
+		model.Card{Title: "openai 1.0.0 drops Python 3.7"})
+	if !strings.Contains(with, "this pull request handles them:\n\n- openai 1.0.0 drops Python 3.7\n") {
+		t.Errorf("body does not name the other changes it handles:\n%s", with)
+	}
 	auto := Body(card, model.Workspace{Owner: "njts", Repo: "omnidelta-demo", AutoUpdate: true}, "4897093abc", "", workers.Patch{}, res, nil)
 	if !strings.Contains(auto, "Omnidelta merges it if the tests pass after the change") || strings.Contains(auto, "draft for your review") {
 		t.Errorf("body with Auto-update on = %q", auto[:200])

@@ -335,6 +335,17 @@ type Activity struct {
 // Open reports whether the card is still on the active part of the board.
 func (c Card) Open() bool { return c.Column != ColumnDone && c.Column != ColumnDismissed }
 
+// AutoApplies reports whether Auto-update may apply the card on its own: a
+// confident verdict that asks for action, which puts the card in New, of a
+// kind in kinds. store.NextAutoUpdate picks its cards by the same rule.
+func (c Card) AutoApplies(kinds []Kind) bool {
+	switch c.Verdict {
+	case VerdictBreaking, VerdictActByDate, VerdictWorthImplementing:
+		return c.Column == ColumnNew && slices.Contains(kinds, c.Kind)
+	}
+	return false
+}
+
 // NeedsAttention reports whether the card belongs on the all-repos view:
 // open, not ignored, and breaking, dated or security.
 func (c Card) NeedsAttention() bool {

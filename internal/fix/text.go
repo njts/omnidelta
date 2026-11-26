@@ -138,7 +138,7 @@ func outcome(j workers.JobResult) string {
 
 // Body is the pull request's description: what changed and why, where,
 // how the tests went, and that it is a draft for review.
-func Body(card model.Card, ws model.Workspace, base, notes string, patch workers.Patch, res workers.TestResult, testErr error) string {
+func Body(card model.Card, ws model.Workspace, base, notes string, patch workers.Patch, res workers.TestResult, testErr error, siblings ...model.Card) string {
 	var b strings.Builder
 	announcement := "an upstream announcement"
 	if card.SourceURL != "" {
@@ -164,6 +164,13 @@ func Body(card model.Card, ws model.Workspace, base, notes string, patch workers
 		}
 		if e.URL != "" {
 			fmt.Fprintf(&b, ">\n> Source: %s\n", e.URL)
+		}
+		b.WriteString("\n")
+	}
+	if len(siblings) > 0 {
+		b.WriteString("The same upgrade brings these changes too, and this pull request handles them:\n\n")
+		for _, sib := range siblings {
+			fmt.Fprintf(&b, "- %s\n", sib.Title)
 		}
 		b.WriteString("\n")
 	}

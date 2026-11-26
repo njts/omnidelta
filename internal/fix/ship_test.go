@@ -45,6 +45,14 @@ func (f *fakeHub) server(t *testing.T) *github.Client {
 	mux.HandleFunc("GET /gw/repos/njts/demo", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"default_branch":"main","owner":{"login":"njts"},"permissions":{"push":true}}`)
 	})
+	for path, answer := range map[string]string{
+		"njts/secret-app":  `{"default_branch":"main","private":true,"visibility":"private","owner":{"login":"njts"},"permissions":{"push":true}}`,
+		"njts/inner-app":   `{"default_branch":"main","private":true,"visibility":"internal","owner":{"login":"njts"},"permissions":{"push":true}}`,
+		"njts/private-lib": `{"private":true,"visibility":"private","owner":{"login":"njts"}}`,
+		"up/public-lib":    `{"private":false,"visibility":"public","owner":{"login":"up"}}`,
+	} {
+		mux.HandleFunc("GET /gw/repos/"+path, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, answer) })
+	}
 	mux.HandleFunc("/gw/", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
@@ -80,12 +88,14 @@ func TestShipMergesOnlyWhatTheTestsPassed(t *testing.T) {
 		col     model.Column
 		merged  bool
 		stepHas string
+		notHeld bool // another update held the app
 	}{
-		{"tests passed", &yes, nil, false, model.ColumnDone, true, "Merged after the tests passed"},
-		{"tests failed", &no, nil, false, model.ColumnNeedsYou, false, "the tests failed after the change"},
-		{"no tests", nil, nil, false, model.ColumnNeedsYou, false, "no tests to run"},
-		{"workflow left out", &yes, []string{".github/workflows/ci.yml"}, false, model.ColumnNeedsYou, false, "lacks the change to .github/workflows/ci.yml"},
-		{"merge refused", &yes, nil, true, model.ColumnNeedsYou, false, "branch protection"},
+		{"tests passed", &yes, nil, false, model.ColumnDone, true, "Merged after the tests passed", false},
+		{"tests failed", &no, nil, false, model.ColumnNeedsYou, false, "the tests failed after the change", false},
+		{"no tests", nil, nil, false, model.ColumnNeedsYou, false, "no tests to run", false},
+		{"workflow left out", &yes, []string{".github/workflows/ci.yml"}, false, model.ColumnNeedsYou, false, "lacks the change to .github/workflows/ci.yml", false},
+		{"merge refused", &yes, nil, true, model.ColumnNeedsYou, false, "branch protection", false},
+		{"another update held the app", &yes, nil, false, model.ColumnNeedsYou, false, "another update of this app was running", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
@@ -109,8 +119,9 @@ func TestShipMergesOnlyWhatTheTestsPassed(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := &Service{Store: st, GitHub: gh, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ctx: ctx,
-				running: map[int64]bool{}, deploying: map[int64]bool{}}
-			s.ship(ctx, w, card, ws.ID, false, run, github.PullRequest{Number: 5, NodeID: "PR_node5"}, "t3st3d", tt.passed, tt.left)
+				running: map[int64]bool{}, deploying: map[int64]bool{}, redeploy: map[int64]int64{}}
+			s.ship(ctx, w, shipping{card: card, wsID: ws.ID, held: !tt.notHeld, runID: run, pr: github.PullRequest{Number: 5, NodeID: "PR_node5"},
+				head: "t3st3d", passed: tt.passed, left: tt.left})
 
 			got, _ := st.Card(ctx, card.ID)
 			if got.Column != tt.col || !strings.Contains(got.Work.Step, tt.stepHas) {
@@ -126,7 +137,7 @@ func TestShipMergesOnlyWhatTheTestsPassed(t *testing.T) {
 				}
 			}
 			switch {
-			case tt.passed == nil || !*tt.passed || len(tt.left) > 0:
+			case tt.passed == nil || !*tt.passed || len(tt.left) > 0 || tt.notHeld:
 				if len(hub.calls) != 0 {
 					t.Errorf("GitHub was asked %v", hub.calls)
 				}
@@ -247,7 +258,7 @@ func TestShipFollowsWhatTheOwnerChangesWhileAnUpdateRuns(t *testing.T) {
 			os.WriteFile(token, []byte("FlyV1 dummy\n"), 0o600)
 			m := &flyMachine{}
 			s := &Service{Store: st, GitHub: gh, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ctx: ctx,
-				running: map[int64]bool{}, deploying: map[int64]bool{},
+				running: map[int64]bool{}, deploying: map[int64]bool{}, redeploy: map[int64]int64{},
 				Fetch:    dirFetcher{t.TempDir()},
 				Deployer: &workers.Deployer{Factory: flyFactory{m}, TokenFile: token},
 				Fly:      &fly.Client{TokenFile: token},
@@ -256,7 +267,8 @@ func TestShipFollowsWhatTheOwnerChangesWhileAnUpdateRuns(t *testing.T) {
 					o.Paused = tt.paused
 					return o
 				}}
-			s.ship(ctx, w, card, ws.ID, tt.auto, run, github.PullRequest{Number: 5, NodeID: "PR_node5"}, "t3st3d", &yes, nil)
+			s.ship(ctx, w, shipping{card: card, wsID: ws.ID, auto: tt.auto, held: true, runID: run,
+				pr: github.PullRequest{Number: 5, NodeID: "PR_node5"}, head: "t3st3d", passed: &yes})
 
 			got, _ := st.Card(ctx, card.ID)
 			if got.Column != tt.col || !strings.Contains(got.Work.Step, tt.stepHas) {
@@ -272,10 +284,237 @@ func TestShipFollowsWhatTheOwnerChangesWhileAnUpdateRuns(t *testing.T) {
 	}
 }
 
+// A run carries the other changes of its upgrade. Merged with no person
+// present, each must pass the rule Auto-update picks its own cards by, and
+// only the cards the run carried are closed.
+func TestShipCarriesSiblingsOnlyWhenTheRuleAllows(t *testing.T) {
+	yes := true
+	for _, tt := range []struct {
+		name     string
+		reserved bool // carry a sibling the rule leaves to a person
+		merged   bool
+	}{
+		{"every sibling may be applied", false, true},
+		{"a sibling is left to a person", true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			ctx := context.Background()
+			ws, _ := st.CreateWorkspace(ctx, "njts", "demo")
+			st.SetReportOnly(ctx, ws.ID, false)
+			ws, _ = st.SetAutoUpdate(ctx, ws.ID, true)
+			add := func(title string, kind model.Kind, v model.Verdict, conf float64, col model.Column) model.Card {
+				c, _ := st.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: title, Kind: kind, Verdict: v, Confidence: conf,
+					Column: model.ColumnInReview, Dependency: "PyPI:requests", Target: "2.32.0"})
+				c.Column = col // as the run found it, before it moved the card along
+				return c
+			}
+			lead := add("requests 2.32.0 fixes a certificate check", model.KindSecurity, model.VerdictBreaking, 0.92, model.ColumnNew)
+			carried := []model.Card{add("A new connection option", model.KindFeature, model.VerdictWorthImplementing, 0.9, model.ColumnNew)}
+			if tt.reserved {
+				carried = append(carried, add("get_connection is deprecated", model.KindDeprecation, model.VerdictBreaking, 0.41, model.ColumnNeedsYou))
+			}
+			other := add("Not carried by this run", model.KindFeature, model.VerdictWorthImplementing, 0.9, model.ColumnNew)
+			run, _ := st.StartRun(ctx, lead.ID, "Drafting")
+			st.FinishRun(ctx, run, store.RunEnd{Step: "Opened", PRNumber: 5, PRNodeID: "PR_node5", HeadSHA: "t3st3d", TestsPassed: &yes})
+
+			hub := &fakeHub{}
+			gh := hub.server(t)
+			w, _ := gh.ForOwnedRepo(ctx, "njts", "demo", nil, nil)
+			s := &Service{Store: st, GitHub: gh, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ctx: ctx,
+				running: map[int64]bool{}, deploying: map[int64]bool{}, redeploy: map[int64]int64{}}
+			s.ship(ctx, w, shipping{card: lead, siblings: carried, wsID: ws.ID, auto: true, held: true, runID: run,
+				pr: github.PullRequest{Number: 5, NodeID: "PR_node5"}, head: "t3st3d", passed: &yes})
+
+			got, _ := st.Card(ctx, lead.ID)
+			if (got.Work.MergedSHA == "m3rg3d") != tt.merged {
+				t.Fatalf("merged %q, step %q", got.Work.MergedSHA, got.Work.Step)
+			}
+			if tt.reserved && !strings.Contains(got.Work.Step, "leaves to you: get_connection is deprecated") {
+				t.Errorf("step %q", got.Work.Step)
+			}
+			want := model.ColumnInReview
+			if tt.merged {
+				want = model.ColumnDone
+			}
+			for _, c := range carried {
+				if g, _ := st.Card(ctx, c.ID); g.Column != want {
+					t.Errorf("%q in %s, want %s", c.Title, g.Column, want)
+				}
+			}
+			if g, _ := st.Card(ctx, other.ID); g.Column != model.ColumnInReview {
+				t.Errorf("a card the run did not carry moved to %s", g.Column)
+			}
+		})
+	}
+}
+
+// Release notes read through the connector from a private repo stay off a
+// repo that shows its pull requests to more people.
+func TestPrivateSourcesStayOffPublicRepos(t *testing.T) {
+	ctx := context.Background()
+	hub := &fakeHub{}
+	gh := hub.server(t)
+	s := &Service{GitHub: gh}
+	writer := func(repo string) *github.Writer {
+		w, err := gh.ForOwnedRepo(ctx, "njts", repo, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	read := func(source string, quotes ...string) model.Card {
+		c := model.Card{Title: "a change", SourceURL: source}
+		for _, q := range quotes {
+			c.Evidence = append(c.Evidence, model.Evidence{Quote: "Removed `OldLogin()`.", URL: q})
+		}
+		return c
+	}
+	for _, tt := range []struct {
+		name    string
+		target  string
+		cards   []model.Card
+		refused string // the source named in the refusal, or "" when allowed
+	}{
+		{"private source, public repo", "demo", []model.Card{read("https://github.com/njts/private-lib/releases/tag/v2.0.0")}, "njts/private-lib"},
+		{"public source, public repo", "demo", []model.Card{read("https://github.com/up/public-lib/releases/tag/v2.0.0")}, ""},
+		{"private quote, public repo", "demo", []model.Card{read("https://github.com/up/public-lib/releases",
+			"https://github.com/njts/private-lib/blob/main/MIGRATING.md#v2")}, "njts/private-lib"},
+		{"a sibling read from a private repo", "demo", []model.Card{read("https://github.com/up/public-lib/releases"),
+			read("https://github.com/njts/private-lib/releases")}, "njts/private-lib"},
+		{"a source GitHub does not answer for", "demo", []model.Card{read("https://github.com/up/gone-lib/releases")}, "up/gone-lib"},
+		{"sources that are not repos", "demo", []model.Card{read("https://osv.dev/vulnerability/GHSA-4q2v-9m8c-3p7r",
+			"https://github.com/advisories/GHSA-4q2v-9m8c-3p7r")}, ""},
+		{"private source, private repo", "secret-app", []model.Card{read("https://github.com/njts/private-lib/releases")}, ""},
+		{"private source, internal repo", "inner-app", []model.Card{read("https://github.com/njts/private-lib/releases")}, "njts/private-lib"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := s.publishable(ctx, writer(tt.target), model.Workspace{Owner: "njts", Repo: tt.target}, tt.cards)
+			switch {
+			case tt.refused == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case tt.refused != "" && (err == nil || !strings.Contains(err.Error(), tt.refused)):
+				t.Errorf("err = %v, want a refusal naming %s", err, tt.refused)
+			}
+		})
+	}
+}
+
+type failingFetcher struct{}
+
+func (failingFetcher) Fetch(ctx context.Context, owner, repo string) (workspace.Snapshot, error) {
+	return workspace.Snapshot{}, errors.New("no network in tests")
+}
+
+// Passes start on their own for every new card, tick and finished run. The
+// app is claimed before anything about it is read, so passes at once start
+// one update of an app between them, and none while another update holds it.
+func TestAutoUpdateStartsOneUpdatePerAppAtATime(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "njts", "demo")
+	st.SetReportOnly(ctx, ws.ID, false)
+	st.SetAutoUpdate(ctx, ws.ID, true)
+	for _, title := range []string{"first", "second"} {
+		st.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: title, Kind: model.KindAPIChange, Verdict: model.VerdictBreaking,
+			Confidence: 0.9, Column: model.ColumnNew})
+	}
+	hub := &fakeHub{}
+	s := &Service{Store: st, GitHub: hub.server(t), Fetch: failingFetcher{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	s.Init(ctx)
+	left := func() int {
+		cards, _ := st.Cards(ctx, ws.ID)
+		n := 0
+		for _, c := range cards {
+			if c.Column != model.ColumnNew {
+				n++
+			}
+		}
+		return n
+	}
+
+	// An update holds the app even while its run has no row yet, or has
+	// ended and is merging.
+	if !s.claimApp(ws.ID) {
+		t.Fatal("the app could not be claimed")
+	}
+	s.AutoUpdate(ctx)
+	if n := left(); n != 0 {
+		t.Fatalf("%d cards started while another update held the app", n)
+	}
+	s.releaseApp(ws.ID)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.AutoUpdate(ctx)
+		}()
+	}
+	wg.Wait()
+	s.Wait()
+	// The update failed, as there is no network, so the app waits before
+	// the next: one card left New in all.
+	if n := left(); n != 1 {
+		t.Errorf("%d updates started, want 1", n)
+	}
+}
+
+// A merge whose deploy finds another deploy of the app running is deployed
+// once that one ends, not dropped.
+func TestDeployRunsAgainForAMergeThatLandedMeanwhile(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "njts", "demo")
+	st.SetReportOnly(ctx, ws.ID, false)
+	st.SetAutoUpdate(ctx, ws.ID, true)
+	ws, _ = st.SetFlyApp(ctx, ws.ID, "demo-app", "", "user")
+	card, _ := st.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: "a security fix", Kind: model.KindSecurity,
+		Verdict: model.VerdictBreaking, Confidence: 0.9, Column: model.ColumnDone})
+
+	hub := &fakeHub{}
+	token := filepath.Join(t.TempDir(), "fly_token")
+	os.WriteFile(token, []byte("FlyV1 dummy\n"), 0o600)
+	m := &flyMachine{}
+	s := &Service{Store: st, GitHub: hub.server(t), Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Fetch: dirFetcher{t.TempDir()}, Deployer: &workers.Deployer{Factory: flyFactory{m}, TokenFile: token}, Fly: &fly.Client{TokenFile: token}}
+	s.Init(ctx)
+
+	if !s.claimDeploy(ws.ID) { // a deploy someone pressed is running
+		t.Fatal("could not claim the deploy")
+	}
+	s.deploy(ctx, ws, card.ID, model.DeployKindUpdate) // a merge lands meanwhile
+	if d := m.deployedTo(); len(d) != 0 {
+		t.Fatalf("deployed %v while another deploy held the app", d)
+	}
+	s.deployHeld(ctx, ws, 0, model.DeployKindManual) // the running deploy, then the one that waited
+	if d := m.deployedTo(); strings.Join(d, ",") != "demo-app,demo-app" {
+		t.Errorf("deployed to %v, want the running deploy and the merge's", d)
+	}
+	if !s.claimDeploy(ws.ID) {
+		t.Error("the deploy was not released")
+	}
+}
+
 func autoOff(st *store.Store, id int64)  { st.SetAutoUpdate(context.Background(), id, false) }
 func watchOff(st *store.Store, id int64) { st.SetWatching(context.Background(), id, false) }
-func relink(st *store.Store, id int64)   { st.SetFlyApp(context.Background(), id, "other-app", "", "user") }
-func unlink(st *store.Store, id int64)   { st.SetFlyApp(context.Background(), id, "", "", "user") }
+func relink(st *store.Store, id int64) {
+	st.SetFlyApp(context.Background(), id, "other-app", "", "user")
+}
+func unlink(st *store.Store, id int64) { st.SetFlyApp(context.Background(), id, "", "", "user") }
 
 func TestAutoUpdateTakesTheMostUrgentCardAndWaitsAfterAFailure(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))

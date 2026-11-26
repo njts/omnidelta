@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -53,7 +54,9 @@ type Service struct {
 	ctx       context.Context
 	mu        sync.Mutex
 	running   map[int64]bool
-	deploying map[int64]bool // by workspace
+	updating  map[int64]bool  // by workspace: held from a card's claim until its run, merge and deploy end
+	deploying map[int64]bool  // by workspace
+	redeploy  map[int64]int64 // by workspace: the card of a merge that waits for the deploy running
 	wg        sync.WaitGroup
 }
 
@@ -70,7 +73,9 @@ func (s *Service) options() model.AgentSettings {
 func (s *Service) Init(ctx context.Context) {
 	s.ctx = ctx
 	s.running = map[int64]bool{}
+	s.updating = map[int64]bool{}
 	s.deploying = map[int64]bool{}
+	s.redeploy = map[int64]int64{}
 	if n, err := s.Store.InterruptedRuns(ctx); err == nil && n > 0 {
 		s.Log.Warn("runs cut short by a restart were marked failed", "runs", n)
 	}
@@ -80,12 +85,48 @@ func (s *Service) Init(ctx context.Context) {
 }
 
 // Start drafts a fix a person asked for, in the background. It reports
-// false when one is already running.
-func (s *Service) Start(cardID int64) bool { return s.start(cardID, false) }
+// false when one is already running. While another update holds the card's
+// app, the fix is still drafted and tested, and its pull request waits for
+// the person to merge it.
+func (s *Service) Start(cardID int64) bool {
+	var app int64
+	if c, err := s.Store.Card(s.ctx, cardID); err == nil && s.claimApp(c.WorkspaceID) {
+		app = c.WorkspaceID
+	}
+	if !s.start(cardID, false, app) {
+		s.releaseApp(app)
+		return false
+	}
+	return true
+}
+
+// claimApp holds an app for one update, from the claim of its card until
+// its run, merge and deploy have ended, so that each update is tested,
+// merged and deployed on top of the last. It reports false when an update or
+// a deploy holds the app already.
+func (s *Service) claimApp(wsID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.updating[wsID] || s.deploying[wsID] {
+		return false
+	}
+	s.updating[wsID] = true
+	return true
+}
+
+func (s *Service) releaseApp(wsID int64) {
+	if wsID == 0 {
+		return
+	}
+	s.mu.Lock()
+	delete(s.updating, wsID)
+	s.mu.Unlock()
+}
 
 // start drafts a fix in the background. auto says Auto-update started it on
-// its own, so pausing the agent holds its merge and deploy.
-func (s *Service) start(cardID int64, auto bool) bool {
+// its own, so pausing the agent holds its merge and deploy. app is the app
+// the run holds (see claimApp), or 0; the run releases it when it ends.
+func (s *Service) start(cardID int64, auto bool, app int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running[cardID] {
@@ -95,9 +136,12 @@ func (s *Service) start(cardID int64, auto bool) bool {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		s.run(cardID, auto)
+		s.run(cardID, auto, app != 0)
 		s.mu.Lock()
 		delete(s.running, cardID)
+		if app != 0 {
+			delete(s.updating, app)
+		}
 		s.mu.Unlock()
 		// An app that updates itself goes on to its next update.
 		if s.ctx.Err() == nil {
@@ -123,7 +167,7 @@ func (s *Service) notify(cardID int64) {
 	}
 }
 
-func (s *Service) run(cardID int64, auto bool) {
+func (s *Service) run(cardID int64, auto, held bool) {
 	ctx, cancel := context.WithTimeout(s.ctx, 50*time.Minute)
 	defer cancel()
 	card, err := s.Store.Card(ctx, cardID)
@@ -174,6 +218,10 @@ func (s *Service) run(cardID int64, auto bool) {
 	// One upgrade, one pull request: the other changes the same upgrade
 	// brings are handled in the same run, and move along with this card.
 	siblings := s.siblings(ctx, card)
+	if err := s.publishable(ctx, w, ws, append([]model.Card{card}, siblings...)); err != nil {
+		fail("Checking where the change was read", err)
+		return
+	}
 	prompt := Prompt(card, ws, target, siblings...)
 
 	id := strconv.FormatInt(card.ID, 10)
@@ -198,7 +246,7 @@ func (s *Service) run(cardID int64, auto bool) {
 	logKey := s.keepLogs(ctx, runID, patch, res)
 
 	step("Opening a draft pull request")
-	pr, head, left, err := s.openPR(ctx, w, card, ws, snap.SHA, snap.Dir, patch, res, testErr)
+	pr, head, left, err := s.openPR(ctx, w, card, ws, snap.SHA, snap.Dir, patch, res, testErr, siblings)
 	if err != nil {
 		fail("Opening a draft pull request", err)
 		return
@@ -228,8 +276,74 @@ func (s *Service) run(cardID int64, auto bool) {
 	// A run that began without Auto-update never ships. One that began with
 	// it ships only if Auto-update is still on at each step (see ship).
 	if ws.AutoUpdate && ws.Watching && !ws.ReportOnly {
-		s.ship(ctx, w, card, ws.ID, auto, runID, pr, head, passed, left)
+		s.ship(ctx, w, shipping{card: card, siblings: siblings, wsID: ws.ID, auto: auto, held: held,
+			runID: runID, pr: pr, head: head, passed: passed, left: left})
 	}
+}
+
+// publishable refuses to put text on a repo that shows more people than the
+// repos it was read from. A dependency's release notes can be read through
+// the connector from a private repo; quoted in a pull request on a public
+// app, they would be readable by anyone. A repo whose visibility cannot be
+// read counts as private.
+func (s *Service) publishable(ctx context.Context, w *github.Writer, ws model.Workspace, cards []model.Card) error {
+	if w.Private {
+		return nil
+	}
+	seen := map[string]bool{}
+	var hidden []string
+	for _, c := range cards {
+		urls := []string{c.SourceURL}
+		for _, e := range c.Evidence {
+			urls = append(urls, e.URL)
+		}
+		for _, u := range urls {
+			owner, repo, ok := githubRepoOf(u)
+			key := strings.ToLower(owner + "/" + repo)
+			if !ok || seen[key] {
+				continue
+			}
+			seen[key] = true
+			if r, err := s.GitHub.Repo(ctx, owner, repo); err != nil || r.Private {
+				hidden = append(hidden, owner+"/"+repo)
+			}
+		}
+	}
+	if len(hidden) > 0 {
+		return &privateSourceError{sources: hidden, repo: ws.FullName()}
+	}
+	return nil
+}
+
+// privateSourceError says a change was read from repos GitHub does not show
+// to everyone, for a repo that shows its pull requests to everyone.
+type privateSourceError struct {
+	sources []string
+	repo    string
+}
+
+func (e *privateSourceError) Error() string {
+	return "No pull request was opened: the change was read from " + strings.Join(e.sources, ", ") +
+		", which GitHub does not show to everyone, and a pull request on " + e.repo +
+		" would. Make the change by hand, or make the repo private."
+}
+
+// githubSite are the first parts of github.com paths that are not repos.
+var githubSite = map[string]bool{"advisories": true, "orgs": true, "settings": true, "marketplace": true, "topics": true,
+	"features": true, "collections": true, "apps": true, "users": true, "search": true, "notifications": true}
+
+// githubRepoOf reads the repo of a github.com link, such as a release's.
+func githubRepoOf(raw string) (owner, repo string, ok bool) {
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Hostname(), "github.com") && !strings.EqualFold(u.Hostname(), "www.github.com") {
+		return "", "", false
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) < 2 || githubSite[strings.ToLower(parts[0])] {
+		return "", "", false
+	}
+	owner, repo, err = github.ParseRepo(parts[0] + "/" + parts[1])
+	return owner, repo, err == nil
 }
 
 // workflowFiles are the CI workflow files a patch changes or deletes.
@@ -325,7 +439,7 @@ func safe(s string) string {
 // and opens a draft pull request for it. It returns the pull request, its
 // commit, and the files of the tested change the commit leaves out.
 func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card, ws model.Workspace, base, dir string,
-	patch workers.Patch, res workers.TestResult, testErr error) (github.PullRequest, string, []string, error) {
+	patch workers.Patch, res workers.TestResult, testErr error, siblings []model.Card) (github.PullRequest, string, []string, error) {
 	title, notes := TitleAndNotes(patch.Notes, card.Title)
 	commit, err := s.commit(ctx, w, base, dir, patch, title+"\n\n"+notes)
 	var left []string
@@ -350,7 +464,7 @@ func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card,
 	if err := w.CreateBranch(ctx, branch, commit); err != nil {
 		return github.PullRequest{}, "", nil, err
 	}
-	pr, err := w.CreateDraftPR(ctx, title, branch, Body(card, ws, base, notes, patch, res, testErr))
+	pr, err := w.CreateDraftPR(ctx, title, branch, Body(card, ws, base, notes, patch, res, testErr, siblings...))
 	return pr, commit, left, err
 }
 
