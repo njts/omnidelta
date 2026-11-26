@@ -52,6 +52,22 @@ func fakeGitHub(t *testing.T) (*Client, *atomic.Int32) {
 	mux.HandleFunc("GET /gw/repos/njts/missing", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	})
+	// Files over 1 MB come without content, and the blob API has it.
+	mux.HandleFunc("GET /gw/repos/njts/omnidelta-demo/contents/{file}", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Query().Get("ref") == "master":
+			http.Error(w, `{"message":"No commit found for the ref master","status":"404"}`, http.StatusNotFound)
+		case r.PathValue("file") == "CHANGELOG.rst":
+			io.WriteString(w, `{"encoding":"none","content":"","sha":"b10b","size":1500000}`)
+		case r.PathValue("file") == "HUGE.md":
+			io.WriteString(w, `{"encoding":"none","content":"","sha":"h0e","size":200000000}`)
+		default:
+			io.WriteString(w, `{"encoding":"base64","content":"c21hbGw=\n"}`)
+		}
+	})
+	mux.HandleFunc("GET /gw/repos/njts/omnidelta-demo/git/blobs/b10b", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"encoding":"base64","content":"MS4zOC4wCj09PT09PQo=\n"}`)
+	})
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return &Client{GW: &gateway.Client{HTTP: srv.Client(), ListURL: srv.URL + "/list"}}, &branchCalls
@@ -74,6 +90,27 @@ func TestHeadSHAAndTarball(t *testing.T) {
 	defer body.Close()
 	if b, _ := io.ReadAll(body); string(b) != "tarball of "+sha {
 		t.Errorf("tarball body = %q", b)
+	}
+}
+
+func TestFileReadsLargeFilesAndSaysWhenARefIsGone(t *testing.T) {
+	c, _ := fakeGitHub(t)
+	ctx := context.Background()
+	if got, err := c.File(ctx, "njts", "omnidelta-demo", "NOTES.md", ""); err != nil || got != "small" {
+		t.Errorf("small file = %q, %v", got, err)
+	}
+	if got, err := c.File(ctx, "njts", "omnidelta-demo", "CHANGELOG.rst", "develop"); err != nil || got != "1.38.0\n======\n" {
+		t.Errorf("file over 1 MB = %q, %v", got, err)
+	}
+	if _, err := c.File(ctx, "njts", "omnidelta-demo", "HUGE.md", ""); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("a 200 MB file: err = %v", err)
+	}
+	_, err := c.File(ctx, "njts", "omnidelta-demo", "CHANGES.md", "master")
+	if !MissingRef(err) {
+		t.Errorf("a renamed branch: MissingRef(%v) = false", err)
+	}
+	if _, err := c.Repo(ctx, "njts", "missing"); MissingRef(err) {
+		t.Error("a missing repo counted as a missing ref")
 	}
 }
 

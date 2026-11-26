@@ -163,6 +163,11 @@ func (f *Fetcher) releases(ctx context.Context, owner, repo, used string) ([]Ent
 
 func (f *Fetcher) changelog(ctx context.Context, owner, repo, ref, path, fileURL string) ([]Entry, error) {
 	text, err := f.GitHub.File(ctx, owner, repo, path, ref)
+	if ref != "" && github.MissingRef(err) {
+		// The source names a branch since renamed, as master often was: the
+		// file is read from the default branch instead.
+		text, err = f.GitHub.File(ctx, owner, repo, path, "")
+	}
 	if err != nil {
 		return nil, err
 	}

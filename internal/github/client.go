@@ -230,11 +230,31 @@ func (c *Client) File(ctx context.Context, owner, repo, path, ref string) (strin
 	var out struct {
 		Encoding string `json:"encoding"`
 		Content  string `json:"content"`
+		SHA      string `json:"sha"`
+		Size     int64  `json:"size"`
 	}
 	if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
 		return c.GW.JSON(ctx, provider, http.MethodGet, p, nil, &out)
 	}); err != nil {
 		return "", err
+	}
+	// A file over 1 MB comes without its content; the git blob API serves
+	// it. Long changelogs, such as botocore's, are that large.
+	if out.Encoding == "none" && out.SHA != "" {
+		if out.Size > maxBlob {
+			return "", fmt.Errorf("github: %s/%s %s: %d bytes is more than the %d read", owner, repo, path, out.Size, maxBlob)
+		}
+		var blob struct {
+			Encoding string `json:"encoding"`
+			Content  string `json:"content"`
+		}
+		bp := repoPath(owner, repo) + "/git/blobs/" + url.PathEscape(out.SHA)
+		if err := retry(ctx, apiTimeout, func(ctx context.Context) error {
+			return c.GW.JSON(ctx, provider, http.MethodGet, bp, nil, &blob)
+		}); err != nil {
+			return "", err
+		}
+		out.Encoding, out.Content = blob.Encoding, blob.Content
 	}
 	if out.Encoding != "base64" {
 		return "", fmt.Errorf("github: %s/%s %s: unexpected encoding %q", owner, repo, path, out.Encoding)
@@ -244,6 +264,16 @@ func (c *Client) File(ctx context.Context, owner, repo, path, ref string) (strin
 		return "", fmt.Errorf("github: %s/%s %s: %w", owner, repo, path, err)
 	}
 	return string(b), nil
+}
+
+// maxBlob is the largest file File reads.
+const maxBlob = 16 << 20
+
+// MissingRef reports whether GitHub answered that a ref names no commit, as
+// it does for a branch that was renamed, such as master to main.
+func MissingRef(err error) bool {
+	status, message, ok := StatusOf(err)
+	return ok && status == http.StatusNotFound && strings.HasPrefix(message, "No commit found for the ref")
 }
 
 func escapePath(p string) string {

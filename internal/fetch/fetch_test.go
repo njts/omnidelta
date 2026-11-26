@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/njts/omnidelta/internal/gateway"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
 )
@@ -206,7 +207,7 @@ func TestVersionedReleasesLookUpAFewMajorsAtMost(t *testing.T) {
 		used string
 		max  int
 	}{
-		{[]string{"v99999999999999999999"}, "v1", 0},  // not a version
+		{[]string{"v99999999999999999999"}, "v1", 0}, // not a version
 		{[]string{"v9223372036854775807"}, "v1", 2 * maxMajors},
 		{[]string{"v100001.0.0"}, "1.0.0", 2 * maxMajors},
 		{[]string{"v4.2.2"}, "v99999999999999999999", 0}, // the version in use is not one
@@ -240,6 +241,29 @@ func TestVersionedReleasesLookUpAFewMajorsAtMost(t *testing.T) {
 	}
 	if h.lookups != 0 {
 		t.Errorf("%d lookups after the context ended", h.lookups)
+	}
+}
+
+// renamedBranch plays a repo whose master branch became main: GitHub finds
+// no commit for master, and the default branch has the file.
+type renamedBranch struct{ fakeGitHub }
+
+func (renamedBranch) File(_ context.Context, owner, repo, path, ref string) (string, error) {
+	if ref == "master" {
+		return "", &gateway.StatusError{Provider: "github", Path: "/repos/django/asgiref/contents/" + path, Status: http.StatusNotFound,
+			Body: `{"message":"No commit found for the ref master","status":"404"}`}
+	}
+	return "3.8.1 (2024-03-22)\n------------------\n\n* Removed support for Python 3.7.\n\n3.8.0 (2024-03-20)\n------------------\n\n* Older.\n", nil
+}
+
+func TestVersionedChangelogOnARenamedBranch(t *testing.T) {
+	src := model.Source{URL: "https://github.com/django/asgiref/blob/master/CHANGELOG.txt", Kind: "changelog"}
+	got, err := (&Fetcher{GitHub: renamedBranch{}}).Versioned(context.Background(), src, "3.8.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if versions(got) != "3.8.1" {
+		t.Errorf("entries = %q", versions(got))
 	}
 }
 
