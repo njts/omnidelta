@@ -122,6 +122,7 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("POST /api/workspaces/{id}/stack/items", s.addItem)
 	s.mux.HandleFunc("POST /api/workspaces/{id}/stack/confirm", s.confirmStack)
 	s.mux.HandleFunc("PATCH /api/items/{id}", s.setItemState)
+	s.mux.HandleFunc("PATCH /api/items/{id}/source", s.setSourceStatus)
 	s.mux.HandleFunc("POST /api/workspaces/{id}/sources/refresh", s.refreshSources)
 	s.mux.HandleFunc("GET /api/workspaces/{id}/changes", s.changes)
 	s.mux.HandleFunc("POST /api/workspaces/{id}/changes/judge", s.judgeAgain)
@@ -491,6 +492,58 @@ func (s *Server) setItemState(w http.ResponseWriter, r *http.Request) {
 	s.hub.Publish(Event{Type: EventTypeStackUpdated, WorkspaceID: it.WorkspaceID, Item: &it})
 	if it.State == model.ItemStateConfirmed {
 		s.findSources(it.WorkspaceID)
+	}
+	writeJSON(w, http.StatusOK, it)
+}
+
+// setSourceStatus records the owner's word on one of an item's sources:
+// official, so it is read from now on, or rejected. Every app with the same
+// dependency sees it.
+func (s *Server) setSourceStatus(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "item not found")
+		return
+	}
+	var req SourceStatusRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Status != model.SourceStatusOfficial && req.Status != model.SourceStatusRejected {
+		writeError(w, http.StatusBadRequest, "a source can be marked official or rejected")
+		return
+	}
+	it, err := s.store.StackItem(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "item not found")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	err = s.store.SetSourceStatus(r.Context(), it.DepKey(), req.URL, req.Status)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "the item has no such source")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	items, err := s.stackItems(r, it.WorkspaceID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, x := range items {
+		if x.ID == it.ID {
+			it = x
+		}
+	}
+	s.hub.Publish(Event{Type: EventTypeStackUpdated, WorkspaceID: it.WorkspaceID, Item: &it})
+	if req.Status == model.SourceStatusOfficial && s.checker != nil {
+		s.checker.Start(it.WorkspaceID) // read it now, not at the next check
 	}
 	writeJSON(w, http.StatusOK, it)
 }

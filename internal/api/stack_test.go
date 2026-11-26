@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/njts/omnidelta/internal/model"
@@ -172,5 +173,40 @@ func TestRefreshSources(t *testing.T) {
 	got = decode[Stack](t, call(t, srv, http.MethodGet, "/api/workspaces/1/stack", ""))
 	if got.Items[0].Coverage != model.CoverageLooking {
 		t.Errorf("after refreshing: coverage %q, want looking", got.Items[0].Coverage)
+	}
+}
+
+// The owner marks an unsure source official, and the item is watched from
+// it; or rejects it.
+func TestOwnerMarksASource(t *testing.T) {
+	srv, st, _ := newAPI(t)
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "njts", "omnidelta-demo")
+	st.SaveMappedStack(ctx, ws.ID, "abc", []model.StackItem{{Kind: model.ItemKindService, Ecosystem: "service", Name: "mailgun", Label: "Mailgun", Direct: true}})
+	st.ConfirmStack(ctx, ws.ID)
+	items, _ := st.StackItems(ctx, ws.ID)
+	page := "https://mailgun-changelog.example.net/api"
+	st.SaveDiscovery(ctx, items[0].DepKey(), store.Discovery{Coverage: model.CoverageUnsure, Note: "held",
+		Sources: []model.Source{{URL: page, Kind: "page", FoundBy: "web search", Status: model.SourceStatusUnsure, Probability: 0.95}}})
+	path := "/api/items/" + strconv.FormatInt(items[0].ID, 10) + "/source"
+
+	it := decode[model.StackItem](t, call(t, srv, http.MethodPatch, path, `{"url":"`+page+`","status":"official"}`))
+	if it.Coverage != model.CoverageWatched || len(it.Sources) != 1 || it.Sources[0].Status != model.SourceStatusOfficial || it.Sources[0].DecidedBy != store.OwnerDecided {
+		t.Errorf("after official: %+v", it)
+	}
+	for body, code := range map[string]int{
+		`{"url":"` + page + `","status":"unsure"}`:                    http.StatusBadRequest,
+		`{"url":"https://example.net/elsewhere","status":"official"}`: http.StatusNotFound,
+	} {
+		if rec := call(t, srv, http.MethodPatch, path, body); rec.Code != code {
+			t.Errorf("%s: %d, want %d", body, rec.Code, code)
+		}
+	}
+	if rec := call(t, srv, http.MethodPatch, "/api/items/999/source", `{"url":"x","status":"official"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown item: %d", rec.Code)
+	}
+	it = decode[model.StackItem](t, call(t, srv, http.MethodPatch, path, `{"url":"`+page+`","status":"rejected"}`))
+	if it.Coverage != model.CoverageNotFound || len(it.Sources) != 0 {
+		t.Errorf("after rejected: %+v", it)
 	}
 }

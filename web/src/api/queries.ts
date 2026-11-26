@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AddItemRequest, Stack, Updates } from "./api.gen";
-import type { Column, ItemState } from "./model.gen";
+import type { Column, ItemState, SourceStatus } from "./model.gen";
 import { client } from "./client";
 import { moveInUpdates } from "../lib/board";
 
@@ -74,6 +74,28 @@ export function useAddItem(workspaceId: number) {
 export interface ItemStateVars {
   itemId: number;
   state: ItemState;
+}
+
+interface SourceStatusVars {
+  itemId: number;
+  url: string;
+  status: SourceStatus;
+}
+
+/** Records the owner's word on one of an item's sources; the item comes back as the server now sees it. */
+export function useSetSourceStatus(workspaceId: number) {
+  const qc = useQueryClient();
+  const key = keys.stack(workspaceId);
+  return useMutation({
+    mutationFn: ({ itemId, url, status }: SourceStatusVars) => client.setSourceStatus(itemId, { url, status }),
+    onSuccess: (item) => {
+      const previous = qc.getQueryData<Stack>(key);
+      if (previous) {
+        qc.setQueryData<Stack>(key, { ...previous, items: previous.items.map((it) => (it.id === item.id ? item : it)) });
+      }
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
 }
 
 /** Removes or restores an item at once on screen, then on the server; undoes it if the server refuses. */

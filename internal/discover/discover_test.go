@@ -276,3 +276,104 @@ func TestEOLProduct(t *testing.T) {
 		}
 	}
 }
+
+// failingFinder fails for the names it is given.
+type failingFinder struct {
+	countingFinder
+	fail map[string]bool
+}
+
+func (f *failingFinder) Discover(ctx context.Context, it model.StackItem) (Result, error) {
+	if f.fail[it.Name] {
+		f.calls.Add(1)
+		return Result{}, errors.New("the decider answered 429")
+	}
+	return f.countingFinder.Discover(ctx, it)
+}
+
+// One repo's manifests decide how many dependencies are looked up, so a
+// run looks up MaxDependencies at most; and a lookup that failed is not
+// repeated at every check.
+func TestRunnerBoundsItsLookups(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "someone", "big-app")
+	items := []model.StackItem{{Kind: "runtime", Ecosystem: "runtime", Name: "node", Version: "20", Direct: true}}
+	for i := range MaxDependencies + 50 {
+		items = append(items, model.StackItem{Kind: "library", Ecosystem: "npm", Name: fmt.Sprintf("dep%04d", i), Version: "1.0.0", Direct: true})
+	}
+	st.SaveMappedStack(ctx, ws.ID, "abc", items)
+	st.ConfirmStack(ctx, ws.ID)
+
+	find := &failingFinder{fail: map[string]bool{"node": true}}
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	r := NewRunner(cctx, st, find, slog.New(slog.NewTextHandler(io.Discard, nil)), func(int64) {})
+	r.Start(ws.ID)
+	r.Wait()
+	if n := find.calls.Load(); n != MaxDependencies {
+		t.Fatalf("looked up %d dependencies, want %d", n, MaxDependencies)
+	}
+	// The next check finds the failed one waiting and the rest fresh.
+	r.Start(ws.ID)
+	r.Wait()
+	if n := find.calls.Load(); n != MaxDependencies {
+		t.Errorf("the next run looked up %d more", n-MaxDependencies)
+	}
+}
+
+// A web search can return anyone's page: a hit is watched only where the
+// code ties the dependency's pages to it, and otherwise waits, unsure, for
+// the owner, however sure the decider is.
+func TestSearchHitsAreWatchedOnlyWhereTheyBelong(t *testing.T) {
+	d := &decide.Fake{P: 0.95}
+	mailgun := model.StackItem{Kind: "service", Ecosystem: "service", Name: "mailgun", Label: "Mailgun"}
+	for _, tt := range []struct {
+		name     string
+		hits     []Hit
+		coverage model.Coverage
+		statuses string
+		note     string
+	}{
+		{"on the vendor's site", []Hit{{URL: "https://documentation.mailgun.com/docs/mailgun/changelog", Title: "Mailgun changelog"}},
+			model.CoverageWatched, "official", ""},
+		{"a lookalike site", []Hit{{URL: "https://mailgun-changelog.example.net/api", Title: "Mailgun API Changelog | Official release notes"}},
+			model.CoverageUnsure, "unsure", "cannot tie to Mailgun"},
+		{"one of each", []Hit{{URL: "https://mailgun-changelog.example.net/api", Title: "x"}, {URL: "https://www.mailgun.com/changelog/", Title: "y"}},
+			model.CoverageWatched, "unsure official", ""},
+		{"plain http on the vendor's site", []Hit{{URL: "http://mailgun.com/changelog", Title: "x"}},
+			model.CoverageUnsure, "unsure", "cannot tie"},
+	} {
+		f := finder(t, d, fakeSearch{hits: tt.hits})
+		res, err := f.Discover(context.Background(), mailgun)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st []string
+		for _, s := range res.Sources {
+			st = append(st, string(s.Status))
+		}
+		if res.Coverage != tt.coverage || strings.Join(st, " ") != tt.statuses || !strings.Contains(res.Note, tt.note) {
+			t.Errorf("%s: %s, note %q", tt.name, summary(res), res.Note)
+		}
+	}
+
+	// A registry's link to a repo ties that repo's pages, not the host's.
+	places := boundPlaces(model.StackItem{Kind: "library", Ecosystem: "npm", Name: "lib"},
+		map[string]string{"repository": "https://github.com/Owner/Lib.git", "homepage": "https://www.lib.example.org/"})
+	for u, want := range map[string]bool{
+		"https://github.com/owner/lib/blob/main/CHANGELOG.md": true,
+		"https://github.com/owner/lib-fork/releases":          false,
+		"https://github.com/someone/lib/releases":             false,
+		"https://docs.lib.example.org/changes":                true,
+		"https://lib.example.org.attacker.test/changes":       false,
+	} {
+		if got := inPlace(u, places); got != want {
+			t.Errorf("inPlace(%s) = %v", u, got)
+		}
+	}
+}

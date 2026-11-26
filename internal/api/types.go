@@ -125,6 +125,13 @@ type ItemStateRequest struct {
 	State model.ItemState `json:"state"`
 }
 
+// SourceStatusRequest is the body of PATCH /api/items/{id}/source: the
+// owner's word on one of the item's sources.
+type SourceStatusRequest struct {
+	URL    string             `json:"url"`
+	Status model.SourceStatus `json:"status"` // official or rejected
+}
+
 // AttentionCard is a card on the all-repos view, with its repo name.
 type AttentionCard struct {
 	Card      model.Card `json:"card"`

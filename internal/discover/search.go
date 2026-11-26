@@ -60,7 +60,7 @@ func (f *Finder) searchCandidates(ctx context.Context, it model.StackItem) []can
 	}
 	out := make([]candidate, 0, len(hits))
 	for _, h := range hits {
-		out = append(out, candidate{url: h.URL, kind: "page", title: h.Title, foundBy: "web search"})
+		out = append(out, candidate{url: h.URL, kind: "page", title: h.Title, foundBy: foundBySearchLabel})
 	}
 	return out
 }
@@ -84,4 +84,15 @@ func (e *Exa) Contents(ctx context.Context, url string) (string, string, error) 
 		return "", "", fmt.Errorf("exa: no contents for %s", url)
 	}
 	return out.Results[0].Title, out.Results[0].Text, nil
+}
+
+// foundBySearchLabel marks a candidate a web search found.
+const foundBySearchLabel = "web search"
+
+// labelOf is how the owner knows a dependency.
+func labelOf(it model.StackItem) string {
+	if it.Label != "" {
+		return it.Label
+	}
+	return it.Name
 }

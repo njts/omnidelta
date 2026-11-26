@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { StackItem, Workspace } from "../../api/model.gen";
+import { useSetSourceStatus } from "../../api/queries";
 import { location, percent } from "../../lib/format";
 import { blobURL, itemNote, sourceLabel, versionText, type ItemGroup } from "../../lib/stack";
 import { Highlight } from "../Highlight";
@@ -34,7 +35,7 @@ function Evidence({ it, ws }: { it: StackItem; ws: Workspace }) {
 }
 
 /** Where Omnidelta reads an item's changes, with how sure the decider is that each page is official. */
-function Sources({ it }: { it: StackItem }) {
+function Sources({ it, ws }: { it: StackItem; ws: Workspace }) {
   if (it.state !== "confirmed" || !it.direct) return <span className="muted">–</span>;
   const eol = it.eolUrl && (
     <p className="src-eol">
@@ -62,13 +63,15 @@ function Sources({ it }: { it: StackItem }) {
   }
   return (
     <>
-      <SourceList it={it} />
+      <SourceList it={it} ws={ws} />
       {eol}
     </>
   );
 }
 
-function SourceList({ it }: { it: StackItem }) {
+/** The item's sources. One the decider was unsure of, or that a web search found off the vendor's site, waits for the owner's word. */
+function SourceList({ it, ws }: { it: StackItem; ws: Workspace }) {
+  const mark = useSetSourceStatus(ws.id);
   return (
     <ul className="sources">
       {(it.sources ?? []).map((src) => (
@@ -76,12 +79,41 @@ function SourceList({ it }: { it: StackItem }) {
           <a href={src.url} target="_blank" rel="noreferrer">
             {sourceLabel(src, it)}
           </a>
-          <span className="src-p" aria-label={`${percent(src.probability)} sure it is official, judged by ${src.decidedBy || "the decider"}`}>
-            {percent(src.probability)}
-            {src.status === "unsure" && " unsure"}
-          </span>
+          {src.decidedBy === "owner" ? (
+            <span className="src-p">your choice</span>
+          ) : (
+            <span className="src-p" aria-label={`${percent(src.probability)} sure it is official, judged by ${src.decidedBy || "the decider"}`}>
+              {percent(src.probability)}
+              {src.status === "unsure" && " unsure"}
+            </span>
+          )}
+          {src.status === "unsure" && (
+            <>
+              <button
+                type="button"
+                className="link-button"
+                disabled={mark.isPending}
+                onClick={() => mark.mutate({ itemId: it.id, url: src.url, status: "official" })}
+              >
+                Watch it
+              </button>
+              <button
+                type="button"
+                className="link-button"
+                disabled={mark.isPending}
+                onClick={() => mark.mutate({ itemId: it.id, url: src.url, status: "rejected" })}
+              >
+                Not official
+              </button>
+            </>
+          )}
         </li>
       ))}
+      {mark.isError && (
+        <li className="item-note" role="alert">
+          Not saved: {mark.error.message}
+        </li>
+      )}
     </ul>
   );
 }
@@ -105,7 +137,7 @@ function ItemRow({ it, ws, sources, onToggle }: { it: StackItem; ws: Workspace; 
       </td>
       {sources && (
         <td className="item-sources">
-          <Sources it={it} />
+          <Sources it={it} ws={ws} />
         </td>
       )}
       <td className="item-action">

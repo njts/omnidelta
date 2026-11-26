@@ -145,6 +145,14 @@ export interface ItemStateRequest {
   state: model.ItemState;
 }
 /**
+ * SourceStatusRequest is the body of PATCH /api/items/{id}/source: the
+ * owner's word on one of the item's sources.
+ */
+export interface SourceStatusRequest {
+  url: string;
+  status: any /* model.SourceStatus */; // official or rejected
+}
+/**
  * AttentionCard is a card on the all-repos view, with its repo name.
  */
 export interface AttentionCard {

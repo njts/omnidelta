@@ -97,6 +97,8 @@ func (f *Finder) Discover(ctx context.Context, it model.StackItem) (Result, erro
 		return Result{}, err
 	}
 	res := Result{Coverage: model.CoverageNotFound}
+	places := boundPlaces(it, links)
+	held := false
 	for i, c := range cands {
 		a, ok := answers[asks[i].ID]
 		if !ok {
@@ -107,6 +109,12 @@ func (f *Finder) Discover(ctx context.Context, it model.StackItem) (Result, erro
 			th = f.ThresholdsOf()
 		}
 		status := th.Official(a.P)
+		// A web search can return anyone's page. One it found is watched
+		// only where the code ties the dependency's pages to it; anywhere
+		// else it stays unsure, for the owner to say.
+		if c.foundBy == foundBySearchLabel && status == model.SourceStatusOfficial && !inPlace(c.url, places) {
+			status, held = model.SourceStatusUnsure, true
+		}
 		res.Sources = append(res.Sources, model.Source{URL: c.url, Kind: c.kind, Title: c.title, FoundBy: c.foundBy,
 			Status: status, Probability: a.P, DecidedBy: a.Model})
 		switch {
@@ -115,6 +123,10 @@ func (f *Finder) Discover(ctx context.Context, it model.StackItem) (Result, erro
 		case status == model.SourceStatusUnsure && res.Coverage == model.CoverageNotFound:
 			res.Coverage = model.CoverageUnsure
 		}
+	}
+	if held && res.Coverage == model.CoverageUnsure {
+		res.Note = "A web search found a page that may be official, on a site Omnidelta cannot tie to " + labelOf(it) +
+			". It is watched once you say it is official."
 	}
 	if res.Coverage == model.CoverageNotFound {
 		res.Note = "Every page found was judged not to be an official source."

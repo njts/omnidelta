@@ -26,6 +26,15 @@ type Discoverer interface {
 // for again.
 const MaxAge = 7 * 24 * time.Hour
 
+// MaxDependencies is how many of an app's dependencies have their sources
+// looked for. A repo's manifests can name many thousands, and each costs
+// registry, GitHub, search and model calls.
+const MaxDependencies = 300
+
+// FailureWait is how long a dependency whose sources could not be looked
+// for waits before it is tried again, rather than at every check.
+const FailureWait = 6 * time.Hour
+
 // Runner looks for the sources of a workspace's confirmed items in the
 // background, a few dependencies at a time.
 type Runner struct {
@@ -42,13 +51,15 @@ type Runner struct {
 	mu      sync.Mutex
 	running map[int64]bool
 	again   map[int64]bool
+	failed  map[string]time.Time // by dependency: when looking for its sources last failed
 	wg      sync.WaitGroup
 }
 
 // NewRunner returns a runner whose work stops when ctx ends. notify is
 // called as a workspace's items gain sources.
 func NewRunner(ctx context.Context, st Store, find Discoverer, log *slog.Logger, notify func(workspaceID int64)) *Runner {
-	return &Runner{store: st, find: find, log: log, notify: notify, ctx: ctx, running: map[int64]bool{}, again: map[int64]bool{}}
+	return &Runner{store: st, find: find, log: log, notify: notify, ctx: ctx, running: map[int64]bool{}, again: map[int64]bool{},
+		failed: map[string]time.Time{}}
 }
 
 // Start looks for sources for the workspace's confirmed items that have
@@ -130,8 +141,15 @@ func (r *Runner) run(id int64) {
 					err = r.store.SaveDiscovery(ctx, it.DepKey(), store.Discovery{Coverage: res.Coverage, Note: res.Note, Sources: res.Sources})
 				}
 				cancel()
+				r.mu.Lock()
 				if err != nil {
-					r.log.Warn("discovery failed", "dependency", it.DepKey(), "err", err)
+					r.failed[it.DepKey()] = time.Now()
+				} else {
+					delete(r.failed, it.DepKey())
+				}
+				r.mu.Unlock()
+				if err != nil {
+					r.log.Warn("discovery failed", "dependency", it.DepKey(), "err", err, "retry_in", FailureWait)
 					continue
 				}
 				mu.Lock()
@@ -157,26 +175,42 @@ func (r *Runner) run(id int64) {
 }
 
 // due returns one item per dependency that is confirmed, named by the repo
-// itself, and has no fresh sources.
+// itself, and has no fresh sources, for the first MaxDependencies of them
+// in the stack's order: runtimes, services and platforms before libraries.
+// A dependency whose last search failed waits FailureWait.
 func (r *Runner) due(items []model.StackItem) []model.StackItem {
 	var keys []string
 	byKey := map[string]model.StackItem{}
+	over := 0
 	for _, it := range items {
 		if it.State != model.ItemStateConfirmed || !it.Direct {
 			continue
 		}
-		if _, dup := byKey[it.DepKey()]; !dup {
-			byKey[it.DepKey()] = it
-			keys = append(keys, it.DepKey())
+		if _, dup := byKey[it.DepKey()]; dup {
+			continue
 		}
+		if len(keys) >= MaxDependencies {
+			over++
+			continue
+		}
+		byKey[it.DepKey()] = it
+		keys = append(keys, it.DepKey())
+	}
+	if over > 0 {
+		r.log.Warn("discovery: the app names more dependencies than are looked for", "looked_for", MaxDependencies, "left_out", over)
 	}
 	known, err := r.store.Discoveries(r.ctx, keys)
 	if err != nil {
 		r.log.Error("discovery: read sources", "err", err)
 		return nil
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var due []model.StackItem
 	for _, k := range keys {
+		if t, ok := r.failed[k]; ok && time.Since(t) < FailureWait {
+			continue
+		}
 		if d, ok := known[k]; !ok || time.Since(d.CheckedAt) > MaxAge {
 			due = append(due, byKey[k])
 		}

@@ -58,6 +58,8 @@ export const client = {
   addItem: (workspaceId: number, body: api.AddItemRequest) =>
     request<model.StackItem>(`/api/workspaces/${workspaceId}/stack/items`, post(body)),
   setItemState: (itemId: number, body: api.ItemStateRequest) => request<model.StackItem>(`/api/items/${itemId}`, patch(body)),
+  setSourceStatus: (itemId: number, body: api.SourceStatusRequest) =>
+    request<model.StackItem>(`/api/items/${itemId}/source`, patch(body)),
   confirmStack: (workspaceId: number) => request<api.Stack>(`/api/workspaces/${workspaceId}/stack/confirm`, post()),
   refreshSources: (workspaceId: number) => request<model.Workspace>(`/api/workspaces/${workspaceId}/sources/refresh`, post()),
   apps: (refresh = false) => request<api.Apps>(`/api/apps${refresh ? "?refresh=1" : ""}`),

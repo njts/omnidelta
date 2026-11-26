@@ -18,7 +18,12 @@ type Discovery struct {
 	Sources   []model.Source // every judged source, rejected ones included
 }
 
-// SaveDiscovery replaces what was found for the dependency key.
+// OwnerDecided marks a source whose status the owner set. Discovery keeps
+// such a source as the owner left it, whatever it finds again.
+const OwnerDecided = "owner"
+
+// SaveDiscovery replaces what was found for the dependency key, but for the
+// sources the owner decided on. Its coverage follows the sources kept.
 func (s *Store) SaveDiscovery(ctx context.Context, key string, d Discovery) error {
 	switch d.Coverage {
 	case model.CoverageWatched, model.CoverageUnsure, model.CoverageNotFound:
@@ -31,7 +36,7 @@ func (s *Store) SaveDiscovery(ctx context.Context, key string, d Discovery) erro
 	}
 	defer tx.Rollback()
 	ts := now()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sources WHERE dep_key = ?`, key); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sources WHERE dep_key = ? AND decided_by <> ?`, key, OwnerDecided); err != nil {
 		return fmt.Errorf("save discovery: %w", err)
 	}
 	for _, src := range d.Sources {
@@ -43,11 +48,69 @@ ON CONFLICT (dep_key, url) DO NOTHING`,
 			return fmt.Errorf("save source %s: %w", src.URL, err)
 		}
 	}
+	coverage, err := coverageOf(ctx, tx, key, d.Coverage)
+	if err != nil {
+		return err
+	}
+	note := d.Note
+	if coverage != d.Coverage {
+		note = "" // the owner's decision, not what was found, sets it
+	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO discoveries (dep_key, coverage, note, checked_at) VALUES (?, ?, ?, ?)
 ON CONFLICT (dep_key) DO UPDATE SET coverage = excluded.coverage, note = excluded.note, checked_at = excluded.checked_at`,
-		key, string(d.Coverage), d.Note, ts); err != nil {
+		key, string(coverage), note, ts); err != nil {
 		return fmt.Errorf("save discovery: %w", err)
+	}
+	return tx.Commit()
+}
+
+// coverageOf is what the dependency's sources add up to: watched with one
+// official, unsure with one unsure, and otherwise none, as found.
+func coverageOf(ctx context.Context, tx *sql.Tx, key string, none model.Coverage) (model.Coverage, error) {
+	var official, unsure int
+	err := tx.QueryRowContext(ctx, `
+SELECT COALESCE(SUM(status = 'official'), 0), COALESCE(SUM(status = 'unsure'), 0) FROM sources WHERE dep_key = ?`, key).Scan(&official, &unsure)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("count sources of %s: %w", key, err)
+	case official > 0:
+		return model.CoverageWatched, nil
+	case unsure > 0:
+		return model.CoverageUnsure, nil
+	case none == model.CoverageWatched || none == model.CoverageUnsure:
+		return model.CoverageNotFound, nil
+	}
+	return none, nil
+}
+
+// SetSourceStatus records the owner's word on one of a dependency's
+// sources: official, so it is watched, or rejected. It returns ErrNotFound
+// when the dependency has no such source.
+func (s *Store) SetSourceStatus(ctx context.Context, key, url string, status model.SourceStatus) error {
+	if status != model.SourceStatusOfficial && status != model.SourceStatusRejected {
+		return fmt.Errorf("a source's status can be set to official or rejected, not %q", status)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("set source status: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE sources SET status = ?, decided_by = ?, updated_at = ? WHERE dep_key = ? AND url = ?`,
+		string(status), OwnerDecided, now(), key, url)
+	if err != nil {
+		return fmt.Errorf("set source status: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	coverage, err := coverageOf(ctx, tx, key, model.CoverageNotFound)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE discoveries SET coverage = ?, note = CASE WHEN coverage = ? THEN note ELSE '' END WHERE dep_key = ?`,
+		string(coverage), string(coverage), key); err != nil {
+		return fmt.Errorf("set source status: %w", err)
 	}
 	return tx.Commit()
 }
@@ -124,10 +187,12 @@ func (s *Store) ForgetDiscoveries(ctx context.Context, keys []string) error {
 			args[i] = k
 		}
 		in := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
-		for _, table := range []string{"discoveries", "sources"} {
-			if _, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE dep_key IN (`+in+`)`, args...); err != nil {
-				return fmt.Errorf("forget discoveries: %w", err)
-			}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM discoveries WHERE dep_key IN (`+in+`)`, args...); err != nil {
+			return fmt.Errorf("forget discoveries: %w", err)
+		}
+		// The owner's word on a source outlasts what is forgotten.
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM sources WHERE dep_key IN (`+in+`) AND decided_by <> ?`, append(args, OwnerDecided)...); err != nil {
+			return fmt.Errorf("forget discoveries: %w", err)
 		}
 	}
 	return nil
