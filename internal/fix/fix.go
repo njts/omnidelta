@@ -1,8 +1,8 @@
 // Package fix turns a card into a draft pull request. A fix worker drafts
 // the change with Claude Code, a test worker runs the repo's tests before
 // and after it, and the main Sprite opens a draft pull request through the
-// GitHub connector, on a repo the user owns and nowhere else. Nothing is
-// ever merged.
+// GitHub connector, on a repo the user owns and nowhere else. Only an app
+// with Auto-update on has its tested changes merged and deployed (see ship).
 package fix
 
 import (
@@ -79,9 +79,13 @@ func (s *Service) Init(ctx context.Context) {
 	}
 }
 
-// Start drafts a fix for the card in the background. It reports false when
-// one is already running.
-func (s *Service) Start(cardID int64) bool {
+// Start drafts a fix a person asked for, in the background. It reports
+// false when one is already running.
+func (s *Service) Start(cardID int64) bool { return s.start(cardID, false) }
+
+// start drafts a fix in the background. auto says Auto-update started it on
+// its own, so pausing the agent holds its merge and deploy.
+func (s *Service) start(cardID int64, auto bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running[cardID] {
@@ -91,7 +95,7 @@ func (s *Service) Start(cardID int64) bool {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		s.run(cardID)
+		s.run(cardID, auto)
 		s.mu.Lock()
 		delete(s.running, cardID)
 		s.mu.Unlock()
@@ -119,7 +123,7 @@ func (s *Service) notify(cardID int64) {
 	}
 }
 
-func (s *Service) run(cardID int64) {
+func (s *Service) run(cardID int64, auto bool) {
 	ctx, cancel := context.WithTimeout(s.ctx, 50*time.Minute)
 	defer cancel()
 	card, err := s.Store.Card(ctx, cardID)
@@ -221,8 +225,10 @@ func (s *Service) run(cardID int64) {
 	}
 	s.Log.Info("draft pull request opened", "card", card.ID, "pr", pr.URL, "as", w.As, "tests", end.Tests, "took", time.Since(start).Round(time.Second))
 	s.notify(card.ID)
+	// A run that began without Auto-update never ships. One that began with
+	// it ships only if Auto-update is still on at each step (see ship).
 	if ws.AutoUpdate && ws.Watching && !ws.ReportOnly {
-		s.ship(ctx, w, card, ws, runID, pr, head, passed, left)
+		s.ship(ctx, w, card, ws.ID, auto, runID, pr, head, passed, left)
 	}
 }
 

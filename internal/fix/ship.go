@@ -19,8 +19,11 @@ import (
 // ship merges a tested change and deploys it, for an app with auto-update
 // on. It merges only the commit the tests passed on. Anything that stops it
 // leaves the pull request open and the card waiting in Needs you, saying
-// why.
-func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, ws model.Workspace, runID int64, pr github.PullRequest, head string, passed *bool, left []string) {
+// why. An update takes minutes, so the app and the agent's settings are read
+// again before each step that cannot be undone: what the owner turns off
+// meanwhile stays off, and a deploy goes to the Fly.io app linked then. auto
+// says Auto-update started the run on its own.
+func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, wsID int64, auto bool, runID int64, pr github.PullRequest, head string, passed *bool, left []string) {
 	hold := func(why string) {
 		s.Log.Info("auto-update held", "card", card.ID, "pr", pr.URL, "why", why)
 		s.Store.NoteRun(context.WithoutCancel(ctx), runID, why)
@@ -38,8 +41,16 @@ func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, w
 		hold("Not merged: the pull request lacks the change to " + strings.Join(left, ", ") + ", which the tests ran with. Change it by hand, or grant the GitHub App the Workflows permission.")
 		return
 	}
+	if _, why := s.stopped(ctx, wsID, auto); why != "" {
+		hold("Not merged: " + why + ".")
+		return
+	}
 	if err := w.MarkReady(ctx, pr.NodeID); err != nil {
 		hold("Not merged: " + explain(err))
+		return
+	}
+	if _, why := s.stopped(ctx, wsID, auto); why != "" {
+		hold("Not merged: " + why + ".")
 		return
 	}
 	sha, err := w.Merge(ctx, pr.Number, head, "")
@@ -56,9 +67,34 @@ func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, w
 	s.Store.MoveSiblingsDone(ctx, card)
 	s.Log.Info("auto-update merged", "card", card.ID, "pr", pr.URL, "sha", sha)
 	s.notify(card.ID)
-	if ws.FlyApp != "" && s.canDeploy() && s.options().DeployAfterMerge {
-		s.deploy(ctx, ws, card.ID, model.DeployKindUpdate)
+	ws, why := s.stopped(ctx, wsID, auto)
+	if ws.FlyApp == "" || !s.canDeploy() || !s.options().DeployAfterMerge {
+		return
 	}
+	if why != "" {
+		s.Store.NoteRun(context.WithoutCancel(ctx), runID, "Merged after the tests passed. Not deployed: "+why+".")
+		s.notify(card.ID)
+		return
+	}
+	s.deploy(ctx, ws, card.ID, model.DeployKindUpdate)
+}
+
+// stopped says why an update may no longer merge or deploy, or "" when it
+// may, from the app and the agent's settings as they are now. A paused agent
+// holds only the updates it started on its own; a person's still run.
+func (s *Service) stopped(ctx context.Context, wsID int64, auto bool) (model.Workspace, string) {
+	ws, err := s.Store.Workspace(context.WithoutCancel(ctx), wsID)
+	switch {
+	case err != nil:
+		return ws, "the app could not be read again"
+	case !ws.AutoUpdate || !ws.Watching:
+		return ws, "Auto-update was turned off while the update ran"
+	case ws.ReportOnly:
+		return ws, "the repo is no longer marked as yours"
+	case auto && s.options().Paused:
+		return ws, "the agent was paused while the update ran"
+	}
+	return ws, ""
 }
 
 func (s *Service) canDeploy() bool { return s.Deployer != nil && s.Fly != nil && s.Fly.Ready() }
@@ -148,6 +184,16 @@ func (s *Service) deployOwned(ctx context.Context, ws model.Workspace, cardID in
 			config = "" // not on the default branch yet: use the app's own configuration
 		}
 	}
+	if kind == model.DeployKindUpdate {
+		// Getting here took time: an update is released only while
+		// Auto-update is still on, and only to the app still linked.
+		now, err := s.Store.Workspace(context.WithoutCancel(ctx), ws.ID)
+		if err != nil || !now.AutoUpdate || !now.Watching || now.ReportOnly || now.FlyApp != ws.FlyApp {
+			finish(store.DeployEnd{Failed: true, Step: "Deploying", SHA: snap.SHA,
+				Error: "Not deployed: Auto-update was turned off, or the app was linked to another Fly.io app, while the deploy was prepared."})
+			return
+		}
+	}
 	res, err := s.Deployer.Deploy(ctx, workers.DeployRequest{ID: strconv.FormatInt(d.ID, 10), Dir: snap.Dir, App: ws.FlyApp, Config: config}, step)
 	if err != nil {
 		finish(store.DeployEnd{Failed: true, Step: "Deploying", Error: explain(err), SHA: snap.SHA})
@@ -207,6 +253,6 @@ func (s *Service) AutoUpdate(ctx context.Context) {
 		if s.Notify != nil {
 			s.Notify(moved)
 		}
-		s.Start(card.ID)
+		s.start(card.ID, true)
 	}
 }
