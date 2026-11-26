@@ -312,13 +312,27 @@ type Discussion struct {
 	URL       string    `json:"url"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"createdAt"`
+	// AuthorAssociation is how its author stands with the repo: OWNER,
+	// MEMBER, COLLABORATOR, CONTRIBUTOR, NONE and so on.
+	AuthorAssociation string `json:"authorAssociation"`
+}
+
+// ByMaintainer reports whether the repo's owner, a member of its
+// organization or a collaborator opened the discussion: only then is it the
+// project's own word.
+func (d Discussion) ByMaintainer() bool {
+	switch d.AuthorAssociation {
+	case "OWNER", "MEMBER", "COLLABORATOR":
+		return true
+	}
+	return false
 }
 
 // Discussion reads a discussion. The REST API has none, so this asks
 // GraphQL, which the connector forwards.
 func (c *Client) Discussion(ctx context.Context, owner, repo string, number int) (Discussion, error) {
 	in := map[string]any{
-		"query":     `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { discussion(number: $number) { title url body createdAt } } }`,
+		"query":     `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { discussion(number: $number) { title url body createdAt authorAssociation } } }`,
 		"variables": map[string]any{"owner": owner, "name": repo, "number": number},
 	}
 	var out struct {

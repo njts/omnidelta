@@ -51,6 +51,7 @@ func (e Entry) Text() string {
 type GitHub interface {
 	Releases(ctx context.Context, owner, repo string, n int) ([]github.Release, error)
 	ReleaseByTag(ctx context.Context, owner, repo, tag string) (github.Release, error)
+	Repo(ctx context.Context, owner, repo string) (github.Repo, error)
 	File(ctx context.Context, owner, repo, path, ref string) (string, error)
 	Discussion(ctx context.Context, owner, repo string, number int) (github.Discussion, error)
 }
@@ -186,8 +187,11 @@ var (
 
 // followLinks adds the discussions and Markdown guides in the same repo that
 // the entry points to, two levels deep at most. Links elsewhere are left
-// alone: only the project's own pages are its official word.
+// alone: only the project's own pages are its official word. So are a
+// discussion its maintainers did not open, and a guide at a ref the project
+// did not publish.
 func (f *Fetcher) followLinks(ctx context.Context, owner, repo string, e *Entry) {
+	refs := map[string]bool{}
 	seen := map[string]bool{}
 	for _, d := range e.Docs {
 		seen[d.URL] = true
@@ -201,7 +205,7 @@ func (f *Fetcher) followLinks(ctx context.Context, owner, repo string, e *Entry)
 					continue
 				}
 				seen[link] = true
-				doc, ok := f.readLink(ctx, owner, repo, link)
+				doc, ok := f.readLink(ctx, owner, repo, link, refs)
 				if !ok {
 					continue
 				}
@@ -228,18 +232,18 @@ func sameRepoLinks(text, owner, repo string) []string {
 	return out
 }
 
-func (f *Fetcher) readLink(ctx context.Context, owner, repo, link string) (Doc, bool) {
+func (f *Fetcher) readLink(ctx context.Context, owner, repo, link string, refs map[string]bool) (Doc, bool) {
 	if mm := discussionRE.FindStringSubmatch(link); mm != nil {
 		n, _ := strconv.Atoi(mm[3])
 		d, err := f.GitHub.Discussion(ctx, owner, repo, n)
-		if err != nil {
+		if err != nil || !d.ByMaintainer() {
 			return Doc{}, false
 		}
 		return Doc{URL: link, Text: clip("# "+d.Title+"\n\n"+d.Body, maxDocBytes)}, true
 	}
 	if mm := repoDocRE.FindStringSubmatch(link); mm != nil {
 		path, err := url.PathUnescape(mm[4])
-		if err != nil {
+		if err != nil || !f.publishedRef(ctx, owner, repo, mm[3], refs) {
 			return Doc{}, false
 		}
 		text, err := f.GitHub.File(ctx, owner, repo, path, mm[3])
@@ -249,6 +253,23 @@ func (f *Fetcher) readLink(ctx context.Context, owner, repo, link string) (Doc, 
 		return Doc{URL: link, Text: clip(text, maxDocBytes)}, true
 	}
 	return Doc{}, false
+}
+
+// publishedRef reports whether ref is the repo's default branch or a
+// release's tag: what the project published, not a commit anyone could
+// push to a fork or a pull request and link to. Answers are kept in known.
+func (f *Fetcher) publishedRef(ctx context.Context, owner, repo, ref string, known map[string]bool) bool {
+	if ok, asked := known[ref]; asked {
+		return ok
+	}
+	ok := false
+	if r, err := f.GitHub.Repo(ctx, owner, repo); err == nil && r.DefaultBranch == ref {
+		ok = true
+	} else if _, err := f.GitHub.ReleaseByTag(ctx, owner, repo, ref); err == nil {
+		ok = true
+	}
+	known[ref] = ok
+	return ok
 }
 
 // clip cuts s to at most n bytes, on a line boundary when it can.

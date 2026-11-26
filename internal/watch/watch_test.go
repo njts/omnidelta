@@ -35,6 +35,10 @@ func (fakeGitHub) Releases(context.Context, string, string, int) ([]github.Relea
 	}, nil
 }
 
+func (fakeGitHub) Repo(context.Context, string, string) (github.Repo, error) {
+	return github.Repo{DefaultBranch: "main"}, nil
+}
+
 func (fakeGitHub) ReleaseByTag(_ context.Context, _, _, tag string) (github.Release, error) {
 	if tag == "v1.0.0" {
 		return github.Release{Tag: tag, Body: "A new major version: openai.ChatCompletion.create is replaced by a client.", URL: releasesURL + "/tag/v1.0.0"}, nil

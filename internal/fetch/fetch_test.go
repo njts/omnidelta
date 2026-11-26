@@ -137,6 +137,10 @@ func (fakeGitHub) ReleaseByTag(_ context.Context, owner, repo, tag string) (gith
 	return github.Release{}, errors.New("404")
 }
 
+func (fakeGitHub) Repo(_ context.Context, owner, repo string) (github.Repo, error) {
+	return github.Repo{DefaultBranch: "main"}, nil
+}
+
 func (f fakeGitHub) File(_ context.Context, owner, repo, path, ref string) (string, error) {
 	if s, ok := f.files[path]; ok {
 		return s, nil
@@ -147,9 +151,9 @@ func (f fakeGitHub) File(_ context.Context, owner, repo, path, ref string) (stri
 func (fakeGitHub) Discussion(_ context.Context, owner, repo string, n int) (github.Discussion, error) {
 	switch n {
 	case 631:
-		return github.Discussion{Title: "v1.0.0 Beta", Body: "v1.0.0 is live! Migration guide: https://github.com/openai/openai-python/discussions/742"}, nil
+		return github.Discussion{Title: "v1.0.0 Beta", Body: "v1.0.0 is live! Migration guide: https://github.com/openai/openai-python/discussions/742", AuthorAssociation: "MEMBER"}, nil
 	case 742:
-		return github.Discussion{Title: "v1.0.0 Migration Guide", Body: "# old\ncompletion = openai.ChatCompletion.create(model=...)\n# new\nclient.chat.completions.create(...)"}, nil
+		return github.Discussion{Title: "v1.0.0 Migration Guide", Body: "# old\ncompletion = openai.ChatCompletion.create(model=...)\n# new\nclient.chat.completions.create(...)", AuthorAssociation: "MEMBER"}, nil
 	}
 	return github.Discussion{}, fmt.Errorf("no discussion %d", n)
 }
@@ -312,5 +316,52 @@ func TestPageFallsBackToTheReader(t *testing.T) {
 	f.Pages = nil
 	if got, _ := f.Page(context.Background(), srv.URL); got != "" {
 		t.Errorf("without a reader, the empty page stays empty: %q", got)
+	}
+}
+
+// linkedDocs plays a repo whose release links discussions and guides that
+// differ in who wrote them and at which ref they stand.
+type linkedDocs struct{ fakeGitHub }
+
+func (linkedDocs) Releases(_ context.Context, owner, repo string, n int) ([]github.Release, error) {
+	body := "Breaking changes are explained in https://github.com/up/lib/discussions/1 and https://github.com/up/lib/discussions/2, " +
+		"and in https://github.com/up/lib/blob/main/MIGRATING.md, https://github.com/up/lib/blob/v2.0.0/UPGRADE.md, " +
+		"https://github.com/up/lib/blob/0123456789abcdef0123456789abcdef01234567/NOTES.md and https://github.com/up/lib/blob/feature-x/DRAFT.md."
+	return []github.Release{{Tag: "v2.0.0", Body: body, URL: "https://github.com/up/lib/releases/tag/v2.0.0"}}, nil
+}
+
+func (linkedDocs) ReleaseByTag(_ context.Context, owner, repo, tag string) (github.Release, error) {
+	if tag == "v2.0.0" {
+		return github.Release{Tag: tag}, nil
+	}
+	return github.Release{}, errors.New("404")
+}
+
+func (linkedDocs) Discussion(_ context.Context, owner, repo string, n int) (github.Discussion, error) {
+	if n == 1 {
+		return github.Discussion{Title: "Anyone's post", Body: "Upgrade notes from a stranger.", AuthorAssociation: "NONE"}, nil
+	}
+	return github.Discussion{Title: "The maintainers' guide", Body: "Upgrade notes from the project.", AuthorAssociation: "OWNER"}, nil
+}
+
+func (linkedDocs) File(_ context.Context, owner, repo, path, ref string) (string, error) {
+	return "# " + path + " at " + ref, nil
+}
+
+// Only the project's own word is read with an entry: discussions its
+// maintainers opened, and guides at its default branch or a release's tag.
+func TestVersionedFollowsOnlyWhatTheProjectPublished(t *testing.T) {
+	src := model.Source{URL: "https://github.com/up/lib/releases", Kind: "releases"}
+	got, err := (&Fetcher{GitHub: linkedDocs{}}).Versioned(context.Background(), src, "1.0.0")
+	if err != nil || len(got) != 1 {
+		t.Fatalf("entries %d, %v", len(got), err)
+	}
+	var urls []string
+	for _, d := range got[0].Docs[1:] {
+		urls = append(urls, d.URL)
+	}
+	want := "https://github.com/up/lib/discussions/2 https://github.com/up/lib/blob/main/MIGRATING.md https://github.com/up/lib/blob/v2.0.0/UPGRADE.md"
+	if strings.Join(urls, " ") != want {
+		t.Errorf("followed:\n %s\nwant:\n %s", strings.Join(urls, "\n "), want)
 	}
 }
