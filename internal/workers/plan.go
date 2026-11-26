@@ -254,6 +254,9 @@ func guessPlan(dir string, changed []string) []Job {
 	seen := map[string]bool{}
 	var jobs []Job
 	for _, f := range changed {
+		if !localName(f) {
+			continue // only a path inside the repo leads up to its root
+		}
 		for d := path.Dir(f); ; d = path.Dir(d) {
 			key := d
 			if d == "." {

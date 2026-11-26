@@ -37,6 +37,24 @@ var ErrClaudeVersion = errors.New("the fix worker does not run the pinned Claude
 // credential it ran with, so none of it is used.
 var ErrCredentialInPatch = errors.New("the fix worker's change or reply holds the Claude credential")
 
+// ErrNotInRepo means the fix worker named a changed or deleted file that is
+// not a clean path inside the repo.
+var ErrNotInRepo = errors.New("the fix worker named a file outside the repo")
+
+// ErrGitConfigChanged means the git configuration the change is read with
+// changed while Claude Code ran.
+var ErrGitConfigChanged = errors.New("the fix worker's git configuration changed while Claude Code ran")
+
+// fixGitDir holds the fix worker's git repository, outside the folder Claude
+// Code edits: a git configuration there could make git run commands, or
+// report files that are not there, while the change is read.
+const fixGitDir = "/home/sprite/.fix-git"
+
+// gitEnv is what git runs with on a fix worker: the repository outside the
+// edited folder, and no global or system configuration.
+var gitEnv = append(append([]string{}, BaseEnv...),
+	"GIT_DIR="+fixGitDir, "GIT_WORK_TREE="+RepoDir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+
 // Fixer drafts code changes on fix workers.
 type Fixer struct {
 	Factory   Factory
@@ -120,9 +138,11 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 	if err := must(m.Run(ctx, BaseEnv, "", bytes.NewReader(repo), "bash", "-c", "mkdir -p "+RepoDir+" && tar -xzf - -C "+RepoDir)); err != nil {
 		return Patch{}, fmt.Errorf("copy the repo: %w", err)
 	}
-	// A baseline commit, so the change is exactly what Claude did.
-	if err := must(m.Run(ctx, BaseEnv, RepoDir, nil, "bash", "-c",
-		"git init -q && git add -A && git -c user.name=omnidelta -c user.email=omnidelta@localhost commit -qm baseline")); err != nil {
+	// A baseline commit, so the change is exactly what Claude did. Its
+	// configuration is checked again before the change is read.
+	base, err := m.Run(ctx, gitEnv, RepoDir, nil, "bash", "-c",
+		`git init -q && git add -A && git -c user.name=omnidelta -c user.email=omnidelta@localhost commit -qm baseline && sha256sum "$GIT_DIR/config"`)
+	if err := must(base, err); err != nil {
 		return Patch{}, fmt.Errorf("baseline commit: %w", err)
 	}
 
@@ -144,16 +164,24 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 	}
 
 	progress("Reading the change")
+	now, err := m.Run(ctx, gitEnv, RepoDir, nil, "bash", "-c", `sha256sum "$GIT_DIR/config"`)
+	if err != nil || now.Code != 0 || string(now.Stdout) != string(base.Stdout) {
+		return Patch{}, ErrGitConfigChanged
+	}
 	patch := Patch{Notes: strings.TrimSpace(result.Result), Model: model}
-	status, err := m.Run(ctx, BaseEnv, RepoDir, nil, "bash", "-c", "git add -A && git diff --cached --name-status --no-renames")
+	// -z lists each status and path as they are, NUL-separated: no quoting,
+	// and no line that is not one of them.
+	status, err := m.Run(ctx, gitEnv, RepoDir, nil, "bash", "-c", "git add -A && git diff --cached --name-status --no-renames -z")
 	if err != nil || status.Code != 0 {
 		return Patch{}, fmt.Errorf("list the change: %v %s", err, status.Stderr)
 	}
 	var changed []string
-	for _, line := range strings.Split(strings.TrimSpace(string(status.Stdout)), "\n") {
-		st, file, ok := strings.Cut(line, "\t")
+	fields := strings.Split(strings.TrimSuffix(string(status.Stdout), "\x00"), "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		st, file := fields[i], fields[i+1]
 		switch {
-		case !ok:
+		case !localName(file):
+			return Patch{}, fmt.Errorf("%w: %q", ErrNotInRepo, file)
 		case st == "D":
 			patch.Deleted = append(patch.Deleted, file)
 		default:
@@ -163,11 +191,11 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 	if len(changed) == 0 && len(patch.Deleted) == 0 {
 		return Patch{}, ErrNoChange
 	}
-	stat, _ := m.Run(ctx, BaseEnv, RepoDir, nil, "git", "diff", "--cached", "--stat")
+	stat, _ := m.Run(ctx, gitEnv, RepoDir, nil, "git", "diff", "--cached", "--stat")
 	patch.Stat = strings.TrimSpace(string(stat.Stdout))
-	diff, _ := m.Run(ctx, BaseEnv, RepoDir, nil, "git", "diff", "--cached")
+	diff, _ := m.Run(ctx, gitEnv, RepoDir, nil, "git", "diff", "--cached")
 	patch.Diff = firstBytes(string(diff.Stdout), 200<<10)
-	files, err := m.Run(ctx, BaseEnv, RepoDir, nil, "bash", "-c", "git diff --cached --name-only -z --no-renames --diff-filter=ACMRT | xargs -0 -r tar -czf - --")
+	files, err := m.Run(ctx, gitEnv, RepoDir, nil, "bash", "-c", "git diff --cached --name-only -z --no-renames --diff-filter=ACMRT | xargs -0 -r tar -czf - --")
 	if err != nil || files.Code != 0 {
 		return Patch{}, fmt.Errorf("read the changed files: %v %s", err, files.Stderr)
 	}

@@ -109,7 +109,7 @@ func TestFixKeepsTheTokenToOneCommandAndDeletesTheWorker(t *testing.T) {
 		case strings.Contains(cmd, "$ claude -p"):
 			return Output{Stdout: []byte(`{"result":"Moved products.py to the client API and updated the tests.","is_error":false}`)}
 		case strings.Contains(cmd, "--name-status"):
-			return Output{Stdout: []byte("M\tapi/crumb/products.py\nD\tapi/old.py\n")}
+			return Output{Stdout: []byte("M\x00api/crumb/products.py\x00D\x00api/old.py\x00")}
 		case strings.Contains(cmd, "--stat"):
 			return Output{Stdout: []byte(" api/crumb/products.py | 4 ++--\n")}
 		case strings.Contains(cmd, "xargs -0 -r tar"):

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const testToken = "fake-claude-oauth-token-0123456789abcdefghijklmnop"
@@ -23,7 +24,7 @@ func fixMachine(reply string, file []byte) *fakeMachine {
 		case strings.Contains(cmd, "$ claude -p"):
 			return Output{Stdout: []byte(`{"result":` + quote(reply) + `,"is_error":false}`)}
 		case strings.Contains(cmd, "--name-status"):
-			return Output{Stdout: []byte("M\tapp.py\n")}
+			return Output{Stdout: []byte("M\x00app.py\x00")}
 		case strings.Contains(cmd, "xargs -0 -r tar"):
 			return Output{Stdout: files}
 		}
@@ -192,5 +193,98 @@ func TestGateFiles(t *testing.T) {
 		if got := strings.Join(GateFiles(dir, tt.patch), ","); got != tt.want {
 			t.Errorf("%s: gate files %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+// The files the fix worker reports are clean paths inside the repo, or the
+// change is refused: a deleted file named /a or ../x would reach the test
+// plan and the commit.
+func TestFixRefusesNamesOutsideTheRepo(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "app.py"), []byte("print('hi')\n"), 0o644)
+	tok := filepath.Join(t.TempDir(), "claude_token")
+	os.WriteFile(tok, []byte(testToken+"\n"), 0o600)
+	for _, listing := range []string{"D\x00/a\x00M\x00app.py\x00", "D\x00../outside/x\x00", "M\x00a/../../x\x00", "D\x00a\\b\x00"} {
+		m := fixMachine("Done.", []byte("print('HI')\n"))
+		answer := m.answer
+		m.answer = func(cmd string) Output {
+			if strings.Contains(cmd, "--name-status") {
+				return Output{Stdout: []byte(listing)}
+			}
+			return answer(cmd)
+		}
+		f := &Fixer{Factory: &fakeFactory{m: m}, TokenFile: tok, Model: "claude-opus-5-5"}
+		if _, err := f.Fix(context.Background(), "1", dir, "x", func(string) {}); !errors.Is(err, ErrNotInRepo) {
+			t.Errorf("%q: err = %v", listing, err)
+		}
+	}
+}
+
+// Git reads the change from a repository outside the folder Claude Code
+// edits, with no global or system configuration; a configuration that
+// changed while Claude ran means the change is not read at all.
+func TestFixReadsTheChangeWithGitOutsideTheRepo(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "app.py"), []byte("print('hi')\n"), 0o644)
+	tok := filepath.Join(t.TempDir(), "claude_token")
+	os.WriteFile(tok, []byte(testToken+"\n"), 0o600)
+	m := fixMachine("Upper-cased the greeting.", []byte("print('HI')\n"))
+	f := &Fixer{Factory: &fakeFactory{m: m}, TokenFile: tok, Model: "claude-opus-5-5"}
+	if _, err := f.Fix(context.Background(), "1", dir, "x", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range m.cmds {
+		env := strings.Join(m.envs[i], " ")
+		switch {
+		case strings.Contains(c, "$ claude -p"):
+			if strings.Contains(env, "GIT_DIR") {
+				t.Errorf("claude runs with %s", env)
+			}
+		case strings.Contains(c, "git "):
+			for _, want := range []string{"GIT_DIR=/home/sprite/.fix-git", "GIT_WORK_TREE=/home/sprite/repo", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"} {
+				if !strings.Contains(env, want) {
+					t.Errorf("%q runs without %s", c, want)
+				}
+			}
+		}
+	}
+
+	changed := fixMachine("Done.", []byte("print('HI')\n"))
+	answer := changed.answer
+	changed.answer = func(cmd string) Output {
+		switch {
+		case strings.Contains(cmd, "commit -qm baseline"):
+			return Output{Stdout: []byte("1111  /home/sprite/.fix-git/config\n")}
+		case strings.Contains(cmd, "sha256sum"):
+			return Output{Stdout: []byte("2222  /home/sprite/.fix-git/config\n")}
+		}
+		return answer(cmd)
+	}
+	f = &Fixer{Factory: &fakeFactory{m: changed}, TokenFile: tok, Model: "claude-opus-5-5"}
+	if _, err := f.Fix(context.Background(), "2", dir, "x", func(string) {}); !errors.Is(err, ErrGitConfigChanged) {
+		t.Errorf("err = %v", err)
+	}
+	for _, c := range changed.cmds {
+		if strings.Contains(c, "--name-status") {
+			t.Error("the change was read after the configuration changed")
+		}
+	}
+}
+
+// The test plan walks up from each changed file to the repo's root; a path
+// that is not inside the repo has no root to reach and is left out.
+func TestPlanIgnoresPathsOutsideTheRepo(t *testing.T) {
+	done := make(chan []Job, 1)
+	go func() {
+		_, after := Plan(t.TempDir(), Patch{Deleted: []string{"/a", "/b", "../outside/x"}})
+		done <- after
+	}()
+	select {
+	case jobs := <-done:
+		if len(jobs) != 0 {
+			t.Errorf("jobs = %+v", jobs)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Plan did not return")
 	}
 }

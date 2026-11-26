@@ -303,7 +303,7 @@ func untarFiles(b []byte, maxTotal int) (map[string][]byte, error) {
 			return nil, err
 		}
 		name := strings.TrimPrefix(h.Name, "./")
-		if h.Typeflag != tar.TypeReg || !filepath.IsLocal(name) || path.Clean(name) != name {
+		if h.Typeflag != tar.TypeReg || !localName(name) {
 			continue
 		}
 		data, err := io.ReadAll(io.LimitReader(tr, int64(maxTotal-total+1)))
@@ -316,6 +316,12 @@ func untarFiles(b []byte, maxTotal int) (map[string][]byte, error) {
 		}
 		out[name] = data
 	}
+}
+
+// localName reports whether name is a clean path inside the repo, as the
+// files a worker reports changed or deleted must be.
+func localName(name string) bool {
+	return filepath.IsLocal(name) && path.Clean(name) == name && !strings.Contains(name, `\`)
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
