@@ -81,6 +81,7 @@ type Config struct {
 	Fly     *fly.Client
 	Options *options.Live // the agent's settings; the defaults when nil
 	Meaning bool          // the code can be searched by meaning: the Pinecone connector reaches the Sprite
+	Decider string        // what decides on changes: "jev", "llm", or empty with neither
 	Log     *slog.Logger
 	Version string
 }
@@ -101,6 +102,7 @@ type Server struct {
 	fly     *fly.Client
 	options *options.Live
 	meaning bool
+	decider string
 
 	repoCache repoCache
 	log       *slog.Logger
@@ -110,7 +112,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), meaning: c.Meaning, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), meaning: c.Meaning, decider: c.Decider, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -738,7 +740,7 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 		Week: AgentWeek{Checked: f.Checked, Read: f.Read, Changes: f.Changes, Compared: f.Compared, ByName: f.ByName,
 			Searched: f.Searched, ByMeaning: f.ByMeaning, Judged: f.Judged, Updates: f.Updates,
 			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed},
-		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}}
+		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}, Decider: s.decider}
 	if !f.LastFetch.IsZero() {
 		out.LastCheck = f.LastFetch.UTC().Format(time.RFC3339)
 	}

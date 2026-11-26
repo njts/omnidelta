@@ -4,25 +4,35 @@ import type { Activity } from "../api/model.gen";
 import { useActivity, useAgent, useBoardUpdates, useMeta } from "../api/queries";
 import { Flaps } from "../components/Flaps";
 import { Monogram } from "../components/Monogram";
-import { Skeleton } from "../components/States";
+import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { Toast } from "../components/Toast";
 import { findItem, useUpdateActions } from "../components/update/actions";
 import { UpdateSheet } from "../components/update/UpdateSheet";
 import { askingItems, departureStatus, departures, movedAt, runningItems } from "../lib/agent";
 import type { BoardItem } from "../lib/board";
 import { elapsed, until, useNow } from "../lib/clock";
-import { activityText, changeText, itemState, runSteps } from "../lib/updates";
+import { percent } from "../lib/format";
+import { activityLink, activityText, changeText, itemState, runSteps, shortTitle } from "../lib/updates";
 
-// Times as a departure board gives them: 24-hour, hours and minutes.
-const clock = (iso: string | undefined) =>
-  iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+// Times as a departure board gives them: 24-hour, hours and minutes, with the
+// day in front when it is not today.
+const clock = (iso: string | undefined, now: Date) => {
+  if (!iso) return "";
+  const t = new Date(iso);
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return t.toDateString() === now.toDateString() ? time : `${t.toLocaleDateString([], { weekday: "short" })} ${time}`;
+};
 const num = (n: number) => n.toLocaleString();
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+// Who decides on each change: Jev, or Claude standing in for it without the connector.
+const judgeName = (decider: string | undefined) => (decider === "jev" ? "Jev" : decider === "llm" ? "Claude" : "");
+const appsIn = (items: BoardItem[]) => new Set(items.map((b) => b.app.workspace.repo)).size;
 
 /** The agent's week in a sentence or two, the numbers marked, and what waits for you beside it. */
 function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen: (b: BoardItem) => void }) {
   const w = a.week;
   const worked = w.read + w.judged + w.drafted > 0;
+  const manyApps = appsIn(asking) > 1;
   return (
     <section className="brief" aria-labelledby="brief-title">
       <div className="brief-text">
@@ -34,8 +44,8 @@ function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen
             </>
           ) : (
             <>
-              Omnidelta is watching <mark>{a.dependencies}</mark> dependencies of your <mark>{a.apps}</mark> {a.apps === 1 ? "app" : "apps"}{" "}
-              through <mark>{a.sources}</mark> sources.
+              Omnidelta is watching <mark>{num(a.dependencies)}</mark> dependencies of your <mark>{num(a.apps)}</mark>{" "}
+              {a.apps === 1 ? "app" : "apps"} through <mark>{num(a.sources)}</mark> sources.
             </>
           )}
         </h1>
@@ -47,24 +57,31 @@ function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen
       </div>
       <aside className="brief-asks" aria-labelledby="asks-title">
         <h2 id="asks-title">
-          Waiting for you <span className="b-count">{asking.length}</span>
+          Waiting for you <mark className="ask-count">{asking.length}</mark>
         </h2>
-        {asking.length === 0 && <p className="brief-none">Nothing. The agent has it.</p>}
-        <ol>
-          {asking.slice(0, 4).map((b) => {
-            const st = itemState(b.item);
-            return (
-              <li key={b.card.id}>
-                <button type="button" className="ask" onClick={() => onOpen(b)} data-tone={st.tone}>
-                  <span className="ask-what">
-                    <strong>{b.item.lead.name}</strong> <span className="u-change">{changeText(b.item.lead)}</span>
-                  </span>
-                  <span className="ask-why">{st.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        {asking.length === 0 ? (
+          <p className="brief-none">Nothing. The agent has it.</p>
+        ) : (
+          <ol>
+            {asking.slice(0, 4).map((b) => {
+              const st = itemState(b.item);
+              const lead = b.item.lead;
+              const why = st.label === "Not sure" && st.card.confidence ? `Not sure (${percent(st.card.confidence)})` : st.label;
+              return (
+                <li key={b.card.id}>
+                  <button type="button" className="ask" onClick={() => onOpen(b)} data-tone={st.tone}>
+                    <span className="ask-what">
+                      <strong>{lead.name}</strong> <span className="u-change">{changeText(lead)}</span>
+                      {manyApps && <span className="ask-app"> in {b.app.workspace.repo}</span>}
+                    </span>
+                    <span className="ask-why">{why}</span>
+                    <span className="ask-title">{shortTitle(st.card.title, lead.name)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
         {asking.length > 4 && (
           <Link className="brief-more" to="/updates">
             All {asking.length} on the board
@@ -104,10 +121,9 @@ function NowRun({ b, now }: { b: BoardItem; now: Date }) {
   );
 }
 
-/** The console: what the agent watches and when it checks, what it does now, and its week on split flaps. */
+/** The console: what the agent watches and when it checks, and what it does now. */
 function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Date }) {
   const live = running.length > 0 || a.busy.length > 0;
-  const w = a.week;
   const state = a.paused ? "Paused" : live ? "Working" : "Watching";
   return (
     <section className={["console", live && "is-live", a.paused && "is-paused"].filter(Boolean).join(" ")} aria-label="The agent now">
@@ -118,15 +134,15 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
         </div>
         <div>
           <dt>Apps</dt>
-          <dd>{a.apps}</dd>
+          <dd>{num(a.apps)}</dd>
         </div>
         <div>
           <dt>Dependencies</dt>
-          <dd>{a.dependencies}</dd>
+          <dd>{num(a.dependencies)}</dd>
         </div>
         <div>
           <dt>Sources</dt>
-          <dd>{a.sources}</dd>
+          <dd>{num(a.sources)}</dd>
         </div>
         {a.meaning.connected && (
           <div>
@@ -136,52 +152,48 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
         )}
         <div>
           <dt>Last check</dt>
-          <dd>{clock(a.lastCheck) || "Not yet"}</dd>
+          <dd>{clock(a.lastCheck, now) || "Not yet"}</dd>
         </div>
         <div>
           <dt>Next check</dt>
-          <dd>{a.nextCheck ? until(a.nextCheck, now) : "On the next wake"}</dd>
+          <dd>{a.paused ? "Paused" : a.nextCheck ? until(a.nextCheck, now) : "On the next wake"}</dd>
         </div>
       </dl>
-      <div className="console-grid">
-        <div className="console-now">
-          <h2>Now</h2>
-          {running.length === 0 && a.paused && (
-            <p className="console-idle">
-              The agent is paused: it reads nothing and applies nothing on its own. Updates you start still run.{" "}
-              <Link to="/settings#agent">Resume it in Settings</Link>
-            </p>
-          )}
-          {running.length === 0 && !a.paused && (
-            <p className="console-idle">
-              {a.busy.length > 0
-                ? `Busy ${a.busy.join(" and ")}.`
-                : `Nothing running. Omnidelta reads every source again ${a.nextCheck ? until(a.nextCheck, now) : "when it next wakes"}.`}
-            </p>
-          )}
-          {running.map((b) => (
-            <NowRun key={b.card.id} b={b} now={now} />
-          ))}
-        </div>
-        <div className="console-week">
-          <h2>This week</h2>
-          <div className="console-flaps">
-            <Flaps n={w.checked} label="Sources read" />
-            <Flaps n={w.changes} label="Changes found" />
-            <Flaps n={w.byName + w.byMeaning} label="Found in your code" />
-            <Flaps n={w.judged} label="Judged by Jev" />
-            <Flaps n={w.merged} label="Merged" accent={w.merged > 0} />
-            <Flaps n={w.deployed} label="Deployed" accent={w.deployed > 0} />
+      <div className="console-now">
+        <h2>Now</h2>
+        {running.length === 0 && a.paused && (
+          <p className="console-idle">
+            The agent is paused: it reads nothing and applies nothing on its own. Updates you start still run.{" "}
+            <Link to="/settings#agent">Resume it in Settings</Link>
+          </p>
+        )}
+        {running.length === 0 && !a.paused && (
+          <p className="console-idle">
+            {a.busy.length > 0
+              ? `Busy ${a.busy.join(" and ")}.`
+              : `Nothing running. Omnidelta reads every source again ${a.nextCheck ? until(a.nextCheck, now) : "when it next wakes"}.`}
+          </p>
+        )}
+        {running.length > 0 && (
+          <div className="now-runs">
+            {running.map((b) => (
+              <NowRun key={b.card.id} b={b} now={now} />
+            ))}
           </div>
-        </div>
+        )}
       </div>
     </section>
   );
 }
 
-/** The agent's work as one line, left to right, from what it watches to what it shipped; pulses run along it while it works. */
+/**
+ * The agent's work as one line, left to right, from what it watches to what
+ * it shipped; from the changes on, each stage holds fewer than the one before.
+ * Pulses run along it while the agent works.
+ */
 function AgentMap({ a, live }: { a: Agent; live: boolean }) {
   const w = a.week;
+  const judge = judgeName(a.decider);
   const nodes = [
     { n: a.sources, label: "Sources watched", who: "Changelogs, releases, advisories, end-of-life dates" },
     { n: w.read, label: "Release notes read", who: "Claude reads each one and quotes it" },
@@ -191,11 +203,15 @@ function AgentMap({ a, live }: { a: Agent; live: boolean }) {
       who: a.meaning.on ? "Against your code, by name and by meaning in Pinecone" : "Against your code, by the names and versions they give",
     },
     {
+      n: w.judged,
+      label: judge ? `Judged by ${judge}` : "Judged",
+      who: judge === "Claude" ? "Claude stands in for Jev: each with a probability" : "Each with a probability, the unsure ones left to you",
+    },
+    {
       n: w.byName + w.byMeaning,
       label: "Found in your code",
       who: a.meaning.on ? `${num(w.byName)} by name, ${num(w.byMeaning)} by meaning` : "With the file and line they touch",
     },
-    { n: w.judged, label: "Judged by Jev", who: "Each with a probability, the unsure ones left to you" },
     { n: w.drafted, label: "Fixes drafted", who: "On worker Sprites, tested before and after" },
     { n: w.merged, label: "Merged", who: "Only once the tests pass" },
     { n: w.deployed, label: "Deployed", who: "To Fly.io" },
@@ -218,8 +234,10 @@ function AgentMap({ a, live }: { a: Agent; live: boolean }) {
   );
 }
 
-/** The departure board of updates, and the agent's log beside it. */
-function Departures({ rows, log, onOpen }: { rows: BoardItem[]; log: Activity[]; onOpen: (b: BoardItem) => void }) {
+/** The departure board of updates, each with what changed, and the agent's log beside it. */
+function Departures({ rows, log, now, onOpen }: { rows: BoardItem[]; log: Activity[]; now: Date; onOpen: (b: BoardItem) => void }) {
+  const manyApps = appsIn(rows) > 1;
+  const prs = rows.some((b) => b.card.work?.prNumber);
   return (
     <section className="departures" aria-label="Updates and the agent's log">
       <div className="dep-board">
@@ -227,59 +245,99 @@ function Departures({ rows, log, onOpen }: { rows: BoardItem[]; log: Activity[];
           <h2>Updates</h2>
           <Link to="/updates">Open the board</Link>
         </div>
-        <table className="dep-table">
-          <thead>
-            <tr>
-              <th scope="col">Time</th>
-              <th scope="col">App</th>
-              <th scope="col">Update</th>
-              <th scope="col">Status</th>
-              <th scope="col" className="dep-pr">
-                PR
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((b) => {
-              const s = departureStatus(b);
-              const w = b.card.work;
-              return (
-                <tr key={b.card.id} onClick={() => onOpen(b)}>
-                  <td className="dep-time">{clock(movedAt(b))}</td>
-                  <td className="dep-app">{b.app.workspace.repo}</td>
-                  <td>
-                    <button type="button" className="dep-open" onClick={() => onOpen(b)}>
-                      {b.item.lead.name} <span className="dep-change">{changeText(b.item.lead)}</span>
-                    </button>
-                  </td>
-                  <td>
-                    <span className="dep-status" data-tone={s.tone}>
-                      {s.word}
-                    </span>
-                  </td>
-                  <td className="dep-pr">{w?.prNumber ? `#${w.prNumber}` : ""}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        {rows.length === 0 ? (
+          <p className="dep-empty">No update yet. Each one the agent finds appears here with its status.</p>
+        ) : (
+          <table className="dep-table">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                {manyApps && (
+                  <th scope="col" className="dep-app">
+                    App
+                  </th>
+                )}
+                <th scope="col" className="dep-update">
+                  Update
+                </th>
+                <th scope="col">Status</th>
+                {prs && (
+                  <th scope="col" className="dep-pr">
+                    PR
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((b) => {
+                const s = departureStatus(b);
+                const w = b.card.work;
+                return (
+                  <tr key={b.card.id} onClick={() => onOpen(b)}>
+                    <td className="dep-time">{clock(movedAt(b), now)}</td>
+                    {manyApps && <td className="dep-app">{b.app.workspace.repo}</td>}
+                    <td className="dep-update">
+                      <button type="button" className="dep-open" onClick={() => onOpen(b)}>
+                        {b.item.lead.name} <span className="dep-change">{changeText(b.item.lead)}</span>
+                      </button>
+                      <span className="dep-title">{shortTitle(b.card.title, b.item.lead.name)}</span>
+                    </td>
+                    <td>
+                      <span className="dep-status" data-tone={s.tone}>
+                        {s.word}
+                      </span>
+                    </td>
+                    {prs && (
+                      <td className="dep-pr">
+                        {w?.prNumber && w.prUrl ? (
+                          <a href={w.prUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                            #{w.prNumber}
+                          </a>
+                        ) : w?.prNumber ? (
+                          `#${w.prNumber}`
+                        ) : (
+                          ""
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
       <div className="dep-log">
         <div className="dep-head">
           <h2>Log</h2>
           <Link to="/activity">All of it</Link>
         </div>
-        <ol>
-          {log.slice(0, 9).map((x, i) => {
-            const t = activityText(x);
-            return (
-              <li key={i} data-tone={t.tone}>
-                <time dateTime={x.at}>{clock(x.at)}</time>
-                <span>{t.text}</span>
-              </li>
-            );
-          })}
-        </ol>
+        {log.length === 0 ? (
+          <p className="dep-empty">Nothing yet. Entries appear as the agent reads, drafts, merges and deploys.</p>
+        ) : (
+          <ol>
+            {log.slice(0, 9).map((x, i) => {
+              const t = activityText(x);
+              const link = activityLink(x);
+              return (
+                <li key={i} data-tone={t.tone}>
+                  <time dateTime={x.at}>{clock(x.at, now)}</time>
+                  <span className="log-text">
+                    {t.text}
+                    {link && (
+                      <>
+                        {" "}
+                        <a href={link.url} target="_blank" rel="noreferrer">
+                          {link.label}
+                        </a>
+                      </>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
       </div>
     </section>
   );
@@ -307,11 +365,23 @@ export function AgentPage() {
 
   return (
     <div className="page page-agent">
-      {!a && <Skeleton lines={4} label="Loading the agent" />}
-      {a && <Briefing a={a} asking={asking} onOpen={open} />}
-      {a && <Console a={a} running={running} now={now} />}
-      {a && <AgentMap a={a} live={running.length > 0 || a.busy.length > 0} />}
-      {a && <Departures rows={departures(groups, 9)} log={activity.data ?? []} onOpen={open} />}
+      {agent.isError && <ErrorState title="The agent could not be read" error={agent.error} onRetry={() => void agent.refetch()} />}
+      {!a && !agent.isError && <Skeleton lines={4} label="Loading the agent" />}
+      {a && a.apps === 0 && (
+        <EmptyState title="Omnidelta watches no app yet">
+          <p>
+            Turn on Watch for an app, and it finds what the app depends on and reads every change. <Link to="/apps">Choose apps</Link>
+          </p>
+        </EmptyState>
+      )}
+      {a && a.apps > 0 && (
+        <>
+          <Briefing a={a} asking={asking} onOpen={open} />
+          <Console a={a} running={running} now={now} />
+          <AgentMap a={a} live={running.length > 0 || a.busy.length > 0} />
+          <Departures rows={departures(groups, 9)} log={activity.data ?? []} now={now} onOpen={open} />
+        </>
+      )}
 
       {selected && (
         <UpdateSheet

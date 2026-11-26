@@ -1,8 +1,9 @@
 /* The agent's page. The agent's own work is the subject: its week in big
-   type, then two dark bands like the panels of a control room, the console
-   and the departure board, with the agent's week as one line between them.
-   Live things move: the step being worked on pulses, pulses run along the
-   line while the agent works, timers count. */
+   type beside what waits for you, then two dark bands like the panels of a
+   control room, the console and the departure board, with the agent's week
+   as one line between them. Each figure appears once. Live things move: the
+   step being worked on pulses, pulses run along the line while the agent
+   works, timers count. */
 
 .page-agent {
   max-width: none;
@@ -51,12 +52,19 @@
 .brief-asks h2 {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
+  gap: var(--space-1);
   padding-bottom: var(--space-1);
   border-bottom: var(--line-rule) solid var(--color-ink);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-weight: var(--weight-bold);
+}
+
+/* The count that asks for you, on the yellow ground like the figures beside it. */
+.ask-count {
+  padding: 0 calc(var(--space-1) / 2);
+  font-family: var(--font-mono);
+  font-weight: var(--weight-regular);
 }
 
 .brief-asks ol {
@@ -69,9 +77,12 @@
   color: var(--color-grey-1);
 }
 
+/* An ask: the dependency and why it asks on one line, what changed under them. */
 .ask {
   display: grid;
-  gap: calc(var(--space-1) / 2);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: calc(var(--space-1) / 2) var(--space-2);
   width: 100%;
   padding: var(--space-1) calc(var(--space-1) * 1.5);
   border: var(--line-hairline) solid var(--color-grey-2);
@@ -96,8 +107,14 @@
 }
 
 .ask-what {
+  min-width: 0;
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
+}
+
+.ask-app {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
 }
 
 .ask-what .u-change {
@@ -108,6 +125,17 @@
   color: var(--color-grey-1);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
+  white-space: nowrap;
+}
+
+.ask-title {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .ask[data-tone="attention"] .ask-why {
@@ -157,20 +185,7 @@
   color: var(--color-frame);
 }
 
-.console .flap,
-.departures .flap {
-  background: var(--color-frame-raised);
-}
-
-.console .flap-label {
-  color: var(--color-on-frame-muted);
-}
-
-.console .flaps-accent .flap-label {
-  color: var(--color-on-frame);
-}
-
-/* The console: facts across the top, then now and the week. */
+/* The console: facts across the top, then what the agent does now. */
 
 .console-facts {
   display: flex;
@@ -231,29 +246,22 @@
   animation: pulse 1.2s ease-in-out infinite;
 }
 
-.console-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-4) var(--space-6);
-}
-
-.console-now,
-.console-week {
+.console-now {
   display: grid;
   align-content: start;
+  gap: var(--space-2);
+}
+
+/* Runs side by side, as many as fit. */
+.now-runs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--sheet-width)), 1fr));
   gap: var(--space-2);
 }
 
 .console-idle {
   max-width: var(--measure);
   color: var(--color-on-frame-muted);
-}
-
-.console-flaps {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  gap: var(--space-3) var(--space-4);
 }
 
 /* A run: its steps as a bar of segments, the current one pulsing. */
@@ -428,10 +436,12 @@
 
 /* The departure board and the log. */
 
+/* The last band runs to the window's foot. */
 .departures {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--space-4) var(--space-6);
+  margin-bottom: calc(-1 * var(--space-8));
 }
 
 .dep-board {
@@ -469,10 +479,11 @@
   text-align: left;
 }
 
+/* Cells meet at the top: a name that wraps would carry a baseline to its last line. */
 .dep-table td {
   padding: var(--space-1) var(--space-2) var(--space-1) 0;
   border-top: var(--line-hairline) solid var(--color-frame-line);
-  vertical-align: baseline;
+  vertical-align: top;
 }
 
 .dep-table tbody tr {
@@ -496,6 +507,28 @@
 }
 
 .dep-app {
+  color: var(--color-on-frame-muted);
+  white-space: nowrap;
+}
+
+/* The update column takes the room the others leave, and what changed is cut to fit it. */
+.dep-update {
+  width: 100%;
+  max-width: 0;
+}
+
+.dep-title {
+  display: block;
+  overflow: hidden;
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dep-empty {
+  padding: var(--space-2) 0;
   color: var(--color-on-frame-muted);
 }
 
@@ -547,15 +580,18 @@
   animation: pulse 1.2s ease-in-out infinite;
 }
 
+/* The log's times share one column, as wide as the widest. */
 .dep-log ol {
   display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-2);
   list-style: none;
 }
 
 .dep-log li {
   display: grid;
-  grid-template-columns: var(--space-6) minmax(0, 1fr);
-  gap: var(--space-1);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   padding: var(--space-1) 0;
   border-top: var(--line-hairline) solid var(--color-frame-line);
   font-size: var(--text-sm);
@@ -572,12 +608,17 @@
   font-size: var(--text-xs);
 }
 
-.dep-log li[data-tone="done"] span {
+.dep-log li[data-tone="done"] .log-text {
   color: var(--color-frame-done);
 }
 
-.dep-log li[data-tone="failure"] span {
+.dep-log li[data-tone="failure"] .log-text {
   color: var(--color-frame-failure);
+}
+
+.log-text a {
+  font-size: var(--text-xs);
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -594,7 +635,6 @@
 
 @media (max-width: 64rem) {
   .brief,
-  .console-grid,
   .departures {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -625,13 +665,24 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .console-flaps {
-    grid-template-columns: repeat(2, auto);
+  .departures {
+    margin-bottom: calc(-1 * var(--space-6));
   }
 
-  .dep-app,
-  .dep-table th:nth-child(2) {
+  .dep-app {
     display: none;
+  }
+
+  /* On a phone, what changed gets two lines and the status no more room than its words. */
+  .dep-status {
+    min-width: 0;
+  }
+
+  .dep-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
 
   .masthead nav {

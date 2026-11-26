@@ -320,6 +320,7 @@ export interface Agent {
   checkHours: number /* int */; // hours between checks of every source
   week: AgentWeek;
   meaning: Meaning;
+  decider: string; // what decides on changes: "jev", "llm" (Claude standing in for Jev), or empty
 }
 /**
  * AgentWeek is the agent's work in the last seven days.

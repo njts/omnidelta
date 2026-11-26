@@ -434,7 +434,7 @@ func serve(args []string) error {
 	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
 		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners,
-		Repos: repoList, Ship: ship, Fly: flyClient, Options: live, Meaning: watcher.Meaning != nil})
+		Repos: repoList, Ship: ship, Fly: flyClient, Options: live, Meaning: watcher.Meaning != nil, Decider: deciderName(decider)})
 	if err != nil {
 		return err
 	}
@@ -533,6 +533,15 @@ func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, toke
 	}
 	log.Warn("no decider: connect TypeSafeAI or provide a Claude credential; sources are not looked for")
 	return nil
+}
+
+// deciderName names what decides on changes, for the agent's page: empty with
+// no decider.
+func deciderName(d decide.Decider) string {
+	if d == nil {
+		return ""
+	}
+	return d.Name()
 }
 
 // linkFly links a workspace to its Fly.io app: the one a fly.toml in the

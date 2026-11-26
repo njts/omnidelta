@@ -286,6 +286,7 @@ type Agent struct {
 	CheckHours   int       `json:"checkHours"`          // hours between checks of every source
 	Week         AgentWeek `json:"week"`
 	Meaning      Meaning   `json:"meaning"`
+	Decider      string    `json:"decider"` // what decides on changes: "jev", "llm" (Claude standing in for Jev), or empty
 }
 
 // AgentWeek is the agent's work in the last seven days.
