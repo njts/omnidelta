@@ -23,10 +23,11 @@ type Limits struct {
 	MaxTotal    int64 // uncompressed bytes written
 	MaxFile     int64 // bytes per file; larger files are skipped, not written
 	MaxFiles    int   // files written
+	MaxDirs     int   // folders made, for folder entries and for files' parents; DefaultLimits' when zero
 }
 
 // DefaultLimits fit large application repos, not monorepos of many GB.
-var DefaultLimits = Limits{MaxDownload: 512 << 20, MaxTotal: 2 << 30, MaxFile: 64 << 20, MaxFiles: 200_000}
+var DefaultLimits = Limits{MaxDownload: 512 << 20, MaxTotal: 2 << 30, MaxFile: 64 << 20, MaxFiles: 200_000, MaxDirs: 100_000}
 
 // ErrTooLarge means a repo exceeds the extraction limits.
 var ErrTooLarge = errors.New("the repo is larger than the extraction limits")
@@ -34,6 +35,7 @@ var ErrTooLarge = errors.New("the repo is larger than the extraction limits")
 // Stats describe one extraction.
 type Stats struct {
 	Files   int
+	Dirs    int // folders made
 	Bytes   int64
 	Skipped int    // links, devices and files over the size limit
 	Commit  string // the commit GitHub recorded in the archive, if any
@@ -58,6 +60,26 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 	defer root.Close()
 
 	tr := tar.NewReader(gz)
+	maxDirs := lim.MaxDirs
+	if maxDirs <= 0 {
+		maxDirs = DefaultLimits.MaxDirs
+	}
+	// Every folder counts, whether the archive names it or a file's path
+	// needs it: a repo's git trees can name millions of folders in a few
+	// kilobytes, and each one costs an inode on the Sprite's disk.
+	made := map[string]bool{}
+	mkdir := func(name string) error {
+		if made[name] {
+			return nil
+		}
+		for p := name; p != "." && !made[p]; p = path.Dir(p) {
+			made[p] = true
+			if st.Dirs++; st.Dirs > maxDirs {
+				return ErrTooLarge
+			}
+		}
+		return root.MkdirAll(name, 0o755)
+	}
 	for {
 		h, err := tr.Next()
 		if in.n > lim.MaxDownload {
@@ -82,7 +104,7 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := root.MkdirAll(name, 0o755); err != nil {
+			if err := mkdir(name); err != nil {
 				return st, err
 			}
 		case tar.TypeReg:
@@ -92,6 +114,11 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 			}
 			if st.Files >= lim.MaxFiles || st.Bytes+h.Size > lim.MaxTotal {
 				return st, ErrTooLarge
+			}
+			if dir := path.Dir(name); dir != "." {
+				if err := mkdir(dir); err != nil {
+					return st, err
+				}
 			}
 			if err := writeFile(root, name, tr, h.Size); err != nil {
 				return st, err
@@ -123,12 +150,8 @@ func stripTop(name string) (string, bool) {
 	return rest, true
 }
 
+// writeFile writes a file whose folder exists.
 func writeFile(root *os.Root, name string, r io.Reader, size int64) error {
-	if dir := path.Dir(name); dir != "." {
-		if err := root.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-	}
 	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err

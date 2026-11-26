@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -233,3 +234,33 @@ func TestDirFetchReadsTheCheckedOutCommit(t *testing.T) {
 		t.Error("a missing repo was found")
 	}
 }
+
+// Folders count against the limits too, whether the archive names them or
+// a file's path needs them.
+func TestExtractCountsFolders(t *testing.T) {
+	var entries []entry
+	for i := range 3000 {
+		entries = append(entries, entry{name: "top/d" + strings.Repeat("x", i%7) + "/" + string(rune('a'+i%26)) + "/" + itoa(i) + "/", typ: tar.TypeDir})
+	}
+	many := tarball(t, "", entries...)
+	if _, err := Extract(bytes.NewReader(many), t.TempDir(), Limits{MaxDownload: 1 << 20, MaxTotal: 1 << 20, MaxFile: 1024, MaxFiles: 1, MaxDirs: 1000}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("3000 folder entries under a limit of 1000: err = %v", err)
+	}
+	deep := tarball(t, "", entry{name: "top/" + strings.Repeat("d/", 300) + "f.txt", typ: tar.TypeReg, body: "x"})
+	if _, err := Extract(bytes.NewReader(deep), t.TempDir(), Limits{MaxDownload: 1 << 20, MaxTotal: 1 << 20, MaxFile: 1024, MaxFiles: 10, MaxDirs: 100}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("one file 300 folders deep under a limit of 100: err = %v", err)
+	}
+	// A zero limit is the default one, not no limit.
+	st, err := Extract(bytes.NewReader(deep), t.TempDir(), Limits{MaxDownload: 1 << 20, MaxTotal: 1 << 20, MaxFile: 1024, MaxFiles: 10})
+	if err != nil || st.Dirs != 300 || st.Files != 1 {
+		t.Errorf("stats %+v, err %v", st, err)
+	}
+	// Folders are counted once, however many entries name or need them.
+	same := tarball(t, "", entry{name: "top/a/", typ: tar.TypeDir}, entry{name: "top/a/b/", typ: tar.TypeDir},
+		entry{name: "top/a/b/x", typ: tar.TypeReg, body: "1"}, entry{name: "top/a/b/y", typ: tar.TypeReg, body: "2"})
+	if st, err := Extract(bytes.NewReader(same), t.TempDir(), DefaultLimits); err != nil || st.Dirs != 2 {
+		t.Errorf("stats %+v, err %v", st, err)
+	}
+}
+
+func itoa(i int) string { return strconv.Itoa(i) }
