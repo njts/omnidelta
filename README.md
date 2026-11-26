@@ -80,7 +80,7 @@ Some release notes describe a behaviour, not a function, so no search for a name
 | axios v0 moves to paid extended support | `web/package.json:12` pins axios 0.21.1 | 93% |
 | actions/setup-python v7 drops end-of-life Pythons | `.github/workflows/ci.yml:13` uses setup-python v4 | 84% |
 
-1. Each app's code goes into a Pinecone index in pieces of about 24 lines, one namespace per app, embedded by Pinecone's hosted model. A new commit sends only the pieces that changed.
+1. Each app's code goes into a Pinecone index in pieces of up to 24 lines, one namespace per app, embedded by Pinecone's hosted model. A new commit sends only the pieces that changed.
 2. A change that no line names is searched for in its own words: the 3 closest pieces.
 3. Jev decides which piece, if any, uses what changed. Code counts only when Jev is at least 70% sure, and the update says it was found by meaning.
 

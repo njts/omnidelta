@@ -352,7 +352,7 @@ export function AgentSettingsSections() {
             />
           </Row>
           <p className="opt-note index-note">
-            Pinecone keeps each watched app's own code in pieces of about 24 lines, one namespace per app, embedded with
+            Pinecone keeps each watched app's own code in pieces of up to 24 lines, one namespace per app, embedded with
             llama-text-embed-v2. Tests, generated and minified files are left out and credentials are blanked. A new commit sends only
             the pieces that changed.
           </p>
