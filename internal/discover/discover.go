@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/njts/omnidelta/internal/decide"
+	"github.com/njts/omnidelta/internal/egress"
 	"github.com/njts/omnidelta/internal/model"
 )
 
@@ -49,7 +50,7 @@ type Finder struct {
 // NewFinder returns a finder for the public registries.
 func NewFinder(repos RepoAPI, search Searcher, d decide.Decider) *Finder {
 	return &Finder{
-		HTTP: &http.Client{Timeout: 20 * time.Second},
+		HTTP: egress.Client(20 * time.Second), // registry links and vanity hosts choose where it goes
 		NPM:  "https://registry.npmjs.org", PyPI: "https://pypi.org",
 		Repos: repos, Search: search, Decider: d, Thresholds: decide.DefaultThresholds,
 	}

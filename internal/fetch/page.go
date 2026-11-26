@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/njts/omnidelta/internal/egress"
 )
 
 // Web fetches pages over plain HTTPS.
@@ -18,7 +20,8 @@ type Web struct {
 }
 
 // NewWeb returns a fetcher with a timeout and a plain, honest user agent.
-func NewWeb() *Web { return &Web{HTTP: &http.Client{Timeout: 30 * time.Second}} }
+// Pages and their redirects reach public addresses only.
+func NewWeb() *Web { return &Web{HTTP: egress.Client(30 * time.Second)} }
 
 // minPageText is how much text a page must have for a direct fetch to count;
 // less usually means the page is drawn by JavaScript.

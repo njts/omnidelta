@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/module"
 )
 
 // getJSON fetches a registry document into out. Registries are public, so
@@ -152,11 +154,15 @@ func goRepo(module string) string {
 var goImportRE = regexp.MustCompile(`<meta\s+name=["']go-import["']\s+content=["']([^"']+)["']`)
 
 // goGetRepo asks a vanity import path where its code lives, as the go
-// command does, and returns the GitHub repo if it is one.
-func (f *Finder) goGetRepo(ctx context.Context, module string) string {
+// command does, and returns the GitHub repo if it is one. The path comes
+// from a repo's go.mod as written, so only a valid module path is asked.
+func (f *Finder) goGetRepo(ctx context.Context, mod string) string {
+	if module.CheckPath(mod) != nil {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+module+"?go-get=1", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+mod+"?go-get=1", nil)
 	if err != nil {
 		return ""
 	}
@@ -168,7 +174,7 @@ func (f *Finder) goGetRepo(ctx context.Context, module string) string {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	for _, mm := range goImportRE.FindAllStringSubmatch(string(body), -1) {
 		fields := strings.Fields(mm[1])
-		if len(fields) == 3 && (module == fields[0] || strings.HasPrefix(module, fields[0]+"/")) {
+		if len(fields) == 3 && (mod == fields[0] || strings.HasPrefix(mod, fields[0]+"/")) {
 			if owner, repo, ok := githubRepo(fields[2]); ok {
 				return owner + "/" + repo
 			}
