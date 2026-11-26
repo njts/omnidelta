@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -408,6 +409,21 @@ func serve(args []string) error {
 				return fmt.Sprintf("%d apps in the %s organization.", len(apps), org), nil
 			}})
 	}}
+	// The latest check outlives a restart, so the agent's page can say what
+	// stops work without checking again: a check calls each service.
+	checks.Save = func(c api.Connections) {
+		if b, err := json.Marshal(c); err == nil {
+			if err := st.SetSetting(context.WithoutCancel(base), connectionsKey, string(b)); err != nil {
+				log.Warn("connections: keep the check", "err", err)
+			}
+		}
+	}
+	if v, _ := st.Setting(base, connectionsKey); v != "" {
+		var last api.Connections
+		if json.Unmarshal([]byte(v), &last) == nil {
+			checks.Seed(last)
+		}
+	}
 	// A watched app is confirmed as mapped, and linked to its Fly.io app:
 	// the one its fly.toml names, or the one named like the repo.
 	afterMap = func(ws model.Workspace) {
@@ -434,7 +450,8 @@ func serve(args []string) error {
 	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
 		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners,
-		Repos: repoList, Ship: ship, Fly: flyClient, Options: live, Meaning: watcher.Meaning != nil, Decider: deciderName(decider)})
+		Repos: repoList, Ship: ship, Fly: flyClient, Options: live, Meaning: watcher.Meaning != nil, Decider: deciderName(decider), Sprite: onSprite(),
+		Connectors: connectorNames(conns)})
 	if err != nil {
 		return err
 	}
@@ -586,6 +603,33 @@ func spriteName() string {
 		return h
 	}
 	return mainSprite
+}
+
+// connectionsKey keeps the latest check of the connections in the settings.
+const connectionsKey = "connections_check"
+
+// connectorNames are the services Omnidelta uses that a Sprites connector
+// reaches from this Sprite, by the names its pages use.
+func connectorNames(conns map[string]gateway.Connection) []string {
+	var out []string
+	for _, c := range []struct{ provider, name string }{
+		{"github", "GitHub"}, {"typesafe", "Jev"}, {"pinecone", "Pinecone"}, {"tigris", "Tigris"}, {"exa", "Exa"},
+		{"slack", "Slack"}, {"agentmail", "AgentMail"},
+	} {
+		if _, ok := conns[c.provider]; ok {
+			out = append(out, c.name)
+		}
+	}
+	return out
+}
+
+// onSprite is the name of the Sprite Omnidelta runs on, for the agent's
+// page; empty anywhere else.
+func onSprite() string {
+	if _, err := os.Stat("/.sprite"); err != nil {
+		return ""
+	}
+	return spriteName()
 }
 
 // claudeCredential picks the install's one Claude credential: the

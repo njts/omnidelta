@@ -22,26 +22,37 @@ import (
 
 // Config is what the handler needs.
 type Config struct {
-	Store   *store.Store
-	Hub     *api.Hub
-	Mapper  api.Mapper                                       // nil when repos are not mapped
-	Sources api.SourceFinder                                 // nil when sources are not looked for
-	Ticker  api.Ticker                                       // nil when no work is scheduled
-	Checker api.Checker                                      // nil when changes are not judged
-	Fixes   api.Fixes                                        // nil when fixes are not drafted
-	Busy    func() []string                                  // the work in progress; nil when not reported
-	Owners  api.Owners                                       // tells repos the user owns; nil without the GitHub connector
-	Repos   func(context.Context) ([]github.UserRepo, error) // the user's own repos; nil without GitHub
-	Ship    api.Shipper                                      // applies updates and deploys; nil when fixes are not drafted
-	Fly     *fly.Client
-	Options *options.Live      // the agent's settings; the defaults when nil
-	Meaning bool               // the Pinecone connector reaches the Sprite
-	Decider string             // what decides on changes: "jev", "llm" or empty
-	Setup   *setup.GitHubApp   // creates Omnidelta's GitHub App; nil without the GitHub connector
-	Conns   *setup.Connections // checks what Omnidelta can use; nil when not reported
-	Log     *slog.Logger
-	Version string
-	App     fs.FS // the built web app; ui.Built() in production
+	Store      *store.Store
+	Hub        *api.Hub
+	Mapper     api.Mapper                                       // nil when repos are not mapped
+	Sources    api.SourceFinder                                 // nil when sources are not looked for
+	Ticker     api.Ticker                                       // nil when no work is scheduled
+	Checker    api.Checker                                      // nil when changes are not judged
+	Fixes      api.Fixes                                        // nil when fixes are not drafted
+	Busy       func() []string                                  // the work in progress; nil when not reported
+	Owners     api.Owners                                       // tells repos the user owns; nil without the GitHub connector
+	Repos      func(context.Context) ([]github.UserRepo, error) // the user's own repos; nil without GitHub
+	Ship       api.Shipper                                      // applies updates and deploys; nil when fixes are not drafted
+	Fly        *fly.Client
+	Options    *options.Live      // the agent's settings; the defaults when nil
+	Meaning    bool               // the Pinecone connector reaches the Sprite
+	Decider    string             // what decides on changes: "jev", "llm" or empty
+	Sprite     string             // the Sprite it runs on; empty when not on one
+	Connectors []string           // the services reached through Sprites connectors
+	Setup      *setup.GitHubApp   // creates Omnidelta's GitHub App; nil without the GitHub connector
+	Conns      *setup.Connections // checks what Omnidelta can use; nil when not reported
+	Log        *slog.Logger
+	Version    string
+	App        fs.FS // the built web app; ui.Built() in production
+}
+
+// lastCheck reads the latest check of the connections without checking
+// again; nil without checks.
+func lastCheck(c *setup.Connections) func() api.Connections {
+	if c == nil {
+		return nil
+	}
+	return c.Last
 }
 
 // New returns the full handler.
@@ -52,7 +63,8 @@ func New(c Config) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
-		Version: c.Version, Busy: c.Busy, Owners: c.Owners, Repos: c.Repos, Ship: c.Ship, Fly: c.Fly, Options: c.Options, Meaning: c.Meaning, Decider: c.Decider}))
+		Version: c.Version, Busy: c.Busy, Owners: c.Owners, Repos: c.Repos, Ship: c.Ship, Fly: c.Fly, Options: c.Options, Meaning: c.Meaning, Decider: c.Decider,
+		Sprite: c.Sprite, Connectors: c.Connectors, Connections: lastCheck(c.Conns)}))
 	if c.Conns != nil {
 		mux.HandleFunc("GET /api/settings/connections", c.Conns.Status)
 		mux.HandleFunc("POST /api/settings/connections/check", c.Conns.Check)

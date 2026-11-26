@@ -199,6 +199,7 @@ export interface Connection {
   status: ConnectionStatus;
   detail: string; // what the check found
   fallback?: string; // what Omnidelta does without it
+  via?: string; // "connector": through a Sprites connector; "sprite": a credential kept on this Sprite
 }
 /**
  * Connections is the answer of GET /api/settings/connections.
@@ -321,6 +322,19 @@ export interface Agent {
   week: AgentWeek;
   meaning: Meaning;
   decider: string; // what decides on changes: "jev", "llm" (Claude standing in for Jev), or empty
+  sprite?: string; // the Sprite it runs on; empty when not on one
+  connectors: string[]; // the services it reaches through Sprites connectors
+  workers: boolean; // fixes are drafted and tested on worker Sprites
+  problems: Problem[]; // connections that stop work, from the last check
+}
+/**
+ * Problem is a connection that stops part of the agent's work.
+ */
+export interface Problem {
+  name: string; // such as Claude
+  status: ConnectionStatus; // failing, or missing
+  detail: string; // what the check found
+  effect: string; // what does not happen until it works
 }
 /**
  * AgentWeek is the agent's work in the last seven days.

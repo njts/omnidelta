@@ -50,3 +50,23 @@ func TestConnectionsAreReadyWhenEveryRequiredOneWorks(t *testing.T) {
 		t.Error("ready without GitHub")
 	}
 }
+
+func TestTheLastCheckOutlivesARestart(t *testing.T) {
+	var kept []api.Connections
+	results := []doctor.Result{{Key: "claude", Name: "Claude", Required: true, Status: doctor.Fail, Detail: "limit reached", Via: doctor.ViaSprite}}
+	c := &Connections{Run: func(context.Context) []doctor.Result { return results }, Save: func(x api.Connections) { kept = append(kept, x) }}
+	if !c.Last().CheckedAt.IsZero() {
+		t.Fatal("a result before any check")
+	}
+	c.Check(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/settings/connections/check", nil))
+	if len(kept) != 1 || kept[0].Items[0].Via != "sprite" || kept[0].Items[0].Status != api.ConnectionStatusFailing {
+		t.Fatalf("kept %+v", kept)
+	}
+	// After a restart, the kept result is the latest, and reading it checks nothing.
+	runs := 0
+	again := &Connections{Run: func(context.Context) []doctor.Result { runs++; return nil }}
+	again.Seed(kept[0])
+	if got := again.Last(); runs != 0 || len(got.Items) != 1 || got.Items[0].Detail != "limit reached" {
+		t.Errorf("seeded: runs %d, %+v", runs, got)
+	}
+}

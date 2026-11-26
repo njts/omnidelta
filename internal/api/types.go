@@ -179,6 +179,7 @@ type Connection struct {
 	Status   ConnectionStatus `json:"status"`
 	Detail   string           `json:"detail"`             // what the check found
 	Fallback string           `json:"fallback,omitempty"` // what Omnidelta does without it
+	Via      string           `json:"via,omitempty"`      // "connector": through a Sprites connector; "sprite": a credential kept on this Sprite
 }
 
 // Connections is the answer of GET /api/settings/connections.
@@ -286,7 +287,19 @@ type Agent struct {
 	CheckHours   int       `json:"checkHours"`          // hours between checks of every source
 	Week         AgentWeek `json:"week"`
 	Meaning      Meaning   `json:"meaning"`
-	Decider      string    `json:"decider"` // what decides on changes: "jev", "llm" (Claude standing in for Jev), or empty
+	Decider      string    `json:"decider"`          // what decides on changes: "jev", "llm" (Claude standing in for Jev), or empty
+	Sprite       string    `json:"sprite,omitempty"` // the Sprite it runs on; empty when not on one
+	Connectors   []string  `json:"connectors"`       // the services it reaches through Sprites connectors
+	Workers      bool      `json:"workers"`          // fixes are drafted and tested on worker Sprites
+	Problems     []Problem `json:"problems"`         // connections that stop work, from the last check
+}
+
+// Problem is a connection that stops part of the agent's work.
+type Problem struct {
+	Name   string           `json:"name"`   // such as Claude
+	Status ConnectionStatus `json:"status"` // failing, or missing
+	Detail string           `json:"detail"` // what the check found
+	Effect string           `json:"effect"` // what does not happen until it works
 }
 
 // AgentWeek is the agent's work in the last seven days.

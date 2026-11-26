@@ -27,6 +27,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 // Who decides on each change: Jev, or Claude standing in for it without the connector.
 const judgeName = (decider: string | undefined) => (decider === "jev" ? "Jev" : decider === "llm" ? "Claude" : "");
 const appsIn = (items: BoardItem[]) => new Set(items.map((b) => b.app.workspace.repo)).size;
+// A check's words as a sentence, so the next one can follow.
+const sentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+// "GitHub, Jev and Pinecone".
+const andList = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** The agent's week in a sentence or two, the numbers marked, and what waits for you beside it. */
 function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen: (b: BoardItem) => void }) {
@@ -159,6 +163,21 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
           <dd>{a.paused ? "Paused" : a.nextCheck ? until(a.nextCheck, now) : "On the next wake"}</dd>
         </div>
       </dl>
+      {a.sprite && (
+        <p className="console-where">
+          Runs on the Sprite <strong>{a.sprite}</strong>.
+          {a.connectors.length > 0 && ` Reaches ${andList(a.connectors)} through Sprites connectors, so their keys never reach it.`}
+          {a.workers && " Drafts each fix and runs its tests on worker Sprites, each deleted after its run."}
+        </p>
+      )}
+      {a.problems.map((p) => (
+        <p key={p.name} className="console-problem" role="status">
+          <strong>
+            {p.name} {p.status === "missing" ? "is not connected" : "is failing"}.
+          </strong>{" "}
+          {p.detail && sentence(p.detail)} {p.effect} <Link to="/settings#connections">Check again in Settings</Link>
+        </p>
+      ))}
       <div className="console-now">
         <h2>Now</h2>
         {running.length === 0 && a.paused && (

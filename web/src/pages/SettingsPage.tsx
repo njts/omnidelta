@@ -26,6 +26,8 @@ function ConnectionRow({ c }: { c: Connection }) {
       <p className="conn-head">
         <span className="conn-name">{c.name}</span>
         {c.required && <span className="card-note">Required</span>}
+        {c.via === "connector" && <span className="card-note">Sprites connector</span>}
+        {c.via === "sprite" && <span className="card-note">Kept on this Sprite</span>}
         {c.key === "fly" && c.status !== "ok" && (
           <a className="conn-action" href="#fly">
             Add a token
@@ -49,6 +51,10 @@ function Connections() {
       <div className="settings-aside">
         <h2 id="settings-conns">Connections</h2>
         <p>GitHub and Claude are required. Without any other, Omnidelta does the work another way.</p>
+        <p>
+          A Sprites connector keeps its service's key off this Sprite. A credential no connector can carry is kept on it, in a file only its own
+          user can read.
+        </p>
         <button type="button" className="btn-quiet btn-small" onClick={() => check.mutate()} disabled={check.isPending || conns.isPending}>
           {check.isPending ? "Checking…" : "Check again"}
         </button>
@@ -69,7 +75,7 @@ function Connections() {
               {conns.data.ready
                 ? "Everything required works."
                 : "Something required is missing or failing: Omnidelta cannot watch repos until it works."}{" "}
-              Checked at {checked?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+              Checked at {checked?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}.
             </p>
             <ul className="conns">
               {conns.data.items.map((c) => (

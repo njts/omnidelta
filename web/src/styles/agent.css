@@ -264,6 +264,35 @@
   color: var(--color-on-frame-muted);
 }
 
+/* Where the agent runs, and what stops its work. */
+.console-where {
+  max-width: var(--measure);
+  margin-bottom: var(--space-3);
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.console-where strong {
+  color: var(--color-on-frame);
+  font-family: var(--font-mono);
+  font-weight: var(--weight-regular);
+}
+
+.console-problem {
+  max-width: var(--measure);
+  margin-bottom: var(--space-3);
+  padding-left: var(--space-2);
+  border-left: var(--bar-height) solid var(--color-frame-attention);
+  color: var(--color-on-frame);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.console-problem strong {
+  color: var(--color-frame-attention);
+}
+
 /* A run: its steps as a bar of segments, the current one pulsing. */
 
 .now-run {

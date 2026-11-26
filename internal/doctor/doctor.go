@@ -38,7 +38,14 @@ type Result struct {
 	Status   Status
 	Detail   string // what the call returned, or why it failed
 	Fallback string // what Omnidelta does without it
+	Via      string // ViaConnector or ViaSprite: how Omnidelta reaches it
 }
+
+// How Omnidelta reaches a service.
+const (
+	ViaConnector = "connector" // through a Sprites connector: its credential never reaches this Sprite
+	ViaSprite    = "sprite"    // with a credential kept on this Sprite, as no connector can carry it
+)
 
 // Config says what to check.
 type Config struct {
@@ -57,19 +64,19 @@ type Config struct {
 
 // Checks are what is checked, in order.
 var Checks = []Result{
-	{Key: "github", Name: "GitHub", Required: true, Role: "Reads your repos, and opens draft pull requests on the ones you own."},
-	{Key: "claude", Name: "Claude", Required: true, Role: "Reads release notes into changes, and drafts fixes."},
+	{Key: "github", Name: "GitHub", Required: true, Role: "Reads your repos, and opens draft pull requests on the ones you own.", Via: ViaConnector},
+	{Key: "claude", Name: "Claude", Required: true, Role: "Reads release notes into changes, and drafts fixes.", Via: ViaSprite},
 	{Key: "typesafe", Name: "TypeSafe AI (Jev)", Role: "Judges sources, verdicts and reachability, with a probability for each.",
-		Fallback: "Claude answers the same questions."},
+		Fallback: "Claude answers the same questions.", Via: ViaConnector},
 	{Key: "pinecone", Name: "Pinecone", Role: "Finds the code a change is about by meaning, when no line names what changed. Jev then judges what it finds.",
-		Fallback: "Changes are found in the code by the names and versions they give."},
-	{Key: "tigris", Name: "Tigris", Role: "Keeps page snapshots and test logs.", Fallback: "They are kept on the Sprite's disk."},
+		Fallback: "Changes are found in the code by the names and versions they give.", Via: ViaConnector},
+	{Key: "tigris", Name: "Tigris", Role: "Keeps page snapshots and test logs.", Fallback: "They are kept on the Sprite's disk.", Via: ViaConnector},
 	{Key: "exa", Name: "Exa", Role: "Searches the web for official sources the registries do not name.",
-		Fallback: "Sources come from registries, repos and known pages only."},
+		Fallback: "Sources come from registries, repos and known pages only.", Via: ViaConnector},
 	{Key: "sprites", Name: "Sprites API token", Role: "Creates the worker Sprites that draft fixes and run tests.",
-		Fallback: "Changes are judged, but no fix is drafted."},
+		Fallback: "Changes are judged, but no fix is drafted.", Via: ViaSprite},
 	{Key: "fly", Name: "Fly.io token", Role: "Deploys apps to Fly.io, after an auto-update merges and with Deploy to Fly.io.",
-		Fallback: "Nothing is deployed: auto-update stops at the merge."},
+		Fallback: "Nothing is deployed: auto-update stops at the merge.", Via: ViaSprite},
 }
 
 // Failed counts the required checks that did not pass, and the optional
@@ -163,7 +170,7 @@ func calls(g *gateway.Client) map[string]func(context.Context) (string, error) {
 			if len(st.Namespaces) == 1 {
 				apps = "app"
 			}
-			return fmt.Sprintf("Index %s holds %d pieces of code from %d %s.", c.Name(), st.Total, len(st.Namespaces), apps), nil
+			return fmt.Sprintf("Index %s holds %s pieces of code from %d %s.", c.Name(), thousands(st.Total), len(st.Namespaces), apps), nil
 		},
 		"tigris": func(ctx context.Context) (string, error) {
 			var r struct {
@@ -197,7 +204,12 @@ func checkClaude(ctx context.Context, r claude.Runner) (Status, string) {
 	schema := json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`)
 	res, err := r.Extract(ctx, "Set ok to true.", []byte("health check"), schema)
 	if err != nil {
-		return Fail, err.Error()
+		// Claude's own words, such as a usage limit and when it resets, as a sentence.
+		msg := strings.TrimSpace(strings.TrimPrefix(err.Error(), "claude failed: "))
+		if !strings.HasSuffix(msg, ".") {
+			msg += "."
+		}
+		return Fail, msg
 	}
 	kind := "subscription token"
 	if r.KeyFile != "" {
@@ -240,4 +252,16 @@ func checkSprites(ctx context.Context, cfg Config) (Status, string) {
 		return Fail, fmt.Sprintf("The Sprites API answered HTTP %d.", resp.StatusCode)
 	}
 	return OK, "Token accepted."
+}
+
+// thousands writes n with a comma between each group of three digits, as the pages do.
+func thousands(n int) string {
+	s := fmt.Sprint(n)
+	if n < 0 {
+		return "-" + thousands(-n)
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

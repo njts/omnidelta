@@ -82,27 +82,36 @@ type Config struct {
 	Options *options.Live // the agent's settings; the defaults when nil
 	Meaning bool          // the code can be searched by meaning: the Pinecone connector reaches the Sprite
 	Decider string        // what decides on changes: "jev", "llm", or empty with neither
-	Log     *slog.Logger
-	Version string
+	Sprite  string        // the Sprite it runs on; empty when not on one
+	// The services reached through Sprites connectors, as they were found at start.
+	Connectors []string
+	// The latest check of what Omnidelta can use, without checking again;
+	// nil when connections are not reported.
+	Connections func() Connections
+	Log         *slog.Logger
+	Version     string
 }
 
 // Server is the /api handler.
 type Server struct {
-	store   *store.Store
-	hub     *Hub
-	mapper  Mapper
-	sources SourceFinder
-	ticker  Ticker
-	checker Checker
-	fixes   Fixes
-	busy    func() []string
-	owners  Owners
-	repos   func(ctx context.Context) ([]github.UserRepo, error)
-	ship    Shipper
-	fly     *fly.Client
-	options *options.Live
-	meaning bool
-	decider string
+	store      *store.Store
+	hub        *Hub
+	mapper     Mapper
+	sources    SourceFinder
+	ticker     Ticker
+	checker    Checker
+	fixes      Fixes
+	busy       func() []string
+	owners     Owners
+	repos      func(ctx context.Context) ([]github.UserRepo, error)
+	ship       Shipper
+	fly        *fly.Client
+	options    *options.Live
+	meaning    bool
+	decider    string
+	sprite     string
+	connectors []string
+	conns      func() Connections
 
 	repoCache repoCache
 	log       *slog.Logger
@@ -112,7 +121,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), meaning: c.Meaning, decider: c.Decider, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), meaning: c.Meaning, decider: c.Decider, sprite: c.Sprite, connectors: c.Connectors, conns: c.Connections, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -728,6 +737,29 @@ func (s *Server) setAgentSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, req)
 }
 
+// stops says what does not happen while a required connection fails.
+var stops = map[string]string{
+	"github": "No repo is read and no pull request opens.",
+	"claude": "No release note is read and no fix is drafted.",
+}
+
+// problems are, from the last check, the connections that stop work: a
+// required one that does not work, or any that is set up and fails.
+func problems(c Connections) []Problem {
+	out := []Problem{}
+	for _, it := range c.Items {
+		if it.Status == ConnectionStatusOK || !it.Required && it.Status != ConnectionStatusFailing {
+			continue
+		}
+		effect := stops[it.Key]
+		if effect == "" && it.Fallback != "" {
+			effect = "Meanwhile: " + it.Fallback
+		}
+		out = append(out, Problem{Name: it.Name, Status: it.Status, Detail: it.Detail, Effect: effect})
+	}
+	return out
+}
+
 // agent answers what the agent watches, when it checks, what it is doing,
 // and what it did in the last seven days.
 func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
@@ -740,7 +772,11 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 		Week: AgentWeek{Checked: f.Checked, Read: f.Read, Changes: f.Changes, Compared: f.Compared, ByName: f.ByName,
 			Searched: f.Searched, ByMeaning: f.ByMeaning, Judged: f.Judged, Updates: f.Updates,
 			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed},
-		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}, Decider: s.decider}
+		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}, Decider: s.decider,
+		Sprite: s.sprite, Connectors: append([]string{}, s.connectors...), Workers: s.fixes != nil, Problems: []Problem{}}
+	if s.conns != nil {
+		out.Problems = problems(s.conns())
+	}
 	if !f.LastFetch.IsZero() {
 		out.LastCheck = f.LastFetch.UTC().Format(time.RFC3339)
 	}
