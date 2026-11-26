@@ -36,13 +36,14 @@ type Searcher interface {
 
 // Finder finds sources for one dependency at a time.
 type Finder struct {
-	HTTP       *http.Client // registries and endoflife.date, called directly
-	NPM        string       // registry base URLs, replaceable in tests
-	PyPI       string
-	Repos      RepoAPI  // nil: repos are not checked
-	Search     Searcher // nil: no web search
-	Decider    decide.Decider
-	Thresholds decide.Thresholds
+	HTTP         *http.Client // registries and endoflife.date, called directly
+	NPM          string       // registry base URLs, replaceable in tests
+	PyPI         string
+	Repos        RepoAPI  // nil: repos are not checked
+	Search       Searcher // nil: no web search
+	Decider      decide.Decider
+	Thresholds   decide.Thresholds
+	ThresholdsOf func() decide.Thresholds // the thresholds as the settings have them now; Thresholds when nil
 }
 
 // NewFinder returns a finder for the public registries.
@@ -100,7 +101,11 @@ func (f *Finder) Discover(ctx context.Context, it model.StackItem) (Result, erro
 		if !ok {
 			return Result{}, fmt.Errorf("the decider gave no answer for %s", c.url)
 		}
-		status := f.Thresholds.Official(a.P)
+		th := f.Thresholds
+		if f.ThresholdsOf != nil {
+			th = f.ThresholdsOf()
+		}
+		status := th.Official(a.P)
 		res.Sources = append(res.Sources, model.Source{URL: c.url, Kind: c.kind, Title: c.title, FoundBy: c.foundBy,
 			Status: status, Probability: a.P, DecidedBy: a.Model})
 		switch {

@@ -1,7 +1,8 @@
 // Package sched decides when work runs. A paused Sprite runs nothing and
-// wakes only for an HTTP request, so the work is driven by ticks: one every
-// hour while the Sprite is awake, and one for each request an outside waker
-// makes to /api/tick. Each tick catches up on whatever fell due meanwhile.
+// wakes only for an HTTP request, so the work is driven by ticks: one each
+// period while the Sprite is awake, and one for each request an outside
+// waker makes to /api/tick. Each tick catches up on whatever fell due
+// meanwhile.
 // While work runs, a Sprite task keeps the Sprite from pausing.
 package sched
 
@@ -18,11 +19,13 @@ import (
 	"time"
 )
 
-// Ticker runs a tick at start, every hour, and on request.
+// Ticker runs a tick at start, once a period, and on request. The period
+// can change while it runs: it is read again each minute.
 type Ticker struct {
-	Tick  func(ctx context.Context) // starts whatever is due
-	Every time.Duration             // one hour when zero
-	Log   *slog.Logger
+	Tick    func(ctx context.Context) // starts whatever is due
+	Every   time.Duration             // one hour when zero
+	EveryOf func() time.Duration      // the period as the settings have it now; Every when nil
+	Log     *slog.Logger
 
 	mu   sync.Mutex
 	last time.Time
@@ -30,19 +33,17 @@ type Ticker struct {
 
 // Run ticks until ctx ends.
 func (t *Ticker) Run(ctx context.Context) {
-	every := t.Every
-	if every == 0 {
-		every = time.Hour
-	}
 	t.Now(ctx)
-	tk := time.NewTicker(every)
+	tk := time.NewTicker(time.Minute)
 	defer tk.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tk.C:
-			t.Now(ctx)
+			if time.Since(t.Last()) >= t.Period() {
+				t.Now(ctx)
+			}
 		}
 	}
 }
@@ -60,6 +61,23 @@ func (t *Ticker) Now(ctx context.Context) bool {
 	return true
 }
 
+type forcedKey struct{}
+
+// Force ticks at once, whenever the last tick ran, and tells the tick so:
+// a person asked for every source to be read now.
+func (t *Ticker) Force(ctx context.Context) {
+	t.mu.Lock()
+	t.last = time.Now()
+	t.mu.Unlock()
+	t.Tick(context.WithValue(ctx, forcedKey{}, true))
+}
+
+// Forced reports whether a person asked for this tick.
+func Forced(ctx context.Context) bool {
+	v, _ := ctx.Value(forcedKey{}).(bool)
+	return v
+}
+
 // Last reports when the last tick ran.
 func (t *Ticker) Last() time.Time {
 	t.mu.Lock()
@@ -69,6 +87,11 @@ func (t *Ticker) Last() time.Time {
 
 // Period is the time between ticks while the Sprite is awake.
 func (t *Ticker) Period() time.Duration {
+	if t.EveryOf != nil {
+		if d := t.EveryOf(); d > 0 {
+			return d
+		}
+	}
 	if t.Every == 0 {
 		return time.Hour
 	}

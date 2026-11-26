@@ -56,7 +56,7 @@ func (s *Service) ship(ctx context.Context, w *github.Writer, card model.Card, w
 	s.Store.MoveSiblingsDone(ctx, card)
 	s.Log.Info("auto-update merged", "card", card.ID, "pr", pr.URL, "sha", sha)
 	s.notify(card.ID)
-	if ws.FlyApp != "" && s.canDeploy() {
+	if ws.FlyApp != "" && s.canDeploy() && s.options().DeployAfterMerge {
 		s.deploy(ctx, ws, card.ID, model.DeployKindUpdate)
 	}
 }
@@ -169,6 +169,10 @@ func (s *Service) notifyApp(wsID int64) {
 // is idle: one change at a time per app, so each is tested, merged and
 // deployed on top of the last. It is safe to call often.
 func (s *Service) AutoUpdate(ctx context.Context) {
+	opts := s.options()
+	if opts.Paused {
+		return // a paused agent starts nothing on its own
+	}
 	all, err := s.Store.AutoUpdateWorkspaces(ctx)
 	if err != nil {
 		s.Log.Error("auto-update: list apps", "err", err)
@@ -181,12 +185,13 @@ func (s *Service) AutoUpdate(ctx context.Context) {
 		if busy, err := s.Store.WorkspaceBusy(ctx, ws.ID); err != nil || busy || deploying {
 			continue
 		}
-		// After a failure the app waits an hour: whatever broke one update
-		// is likely to break the next.
-		if failed, err := s.Store.FailedSince(ctx, ws.ID, time.Now().Add(-time.Hour)); err != nil || failed {
+		// After a failure the app waits, an hour unless the settings say
+		// otherwise: whatever broke one update is likely to break the next.
+		pause := time.Duration(opts.FailurePauseHours) * time.Hour
+		if failed, err := s.Store.FailedSince(ctx, ws.ID, time.Now().Add(-pause)); err != nil || pause > 0 && failed {
 			continue
 		}
-		card, err := s.Store.NextAutoUpdate(ctx, ws.ID)
+		card, err := s.Store.NextAutoUpdate(ctx, ws.ID, opts.AutoKinds)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}

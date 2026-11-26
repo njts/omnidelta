@@ -221,6 +221,29 @@ export interface Activity {
 }
 
 //////////
+// source: settings.go
+
+/**
+ * AgentSettings are the agent's options, set on the Settings page. Each
+ * part of the agent reads them as it works, so a change applies from its
+ * next step, with no restart.
+ */
+export interface AgentSettings {
+  paused: boolean; // no checks or updates of its own; updates a person starts still run
+  checkHours: number /* int */; // hours between checks of every source: 1, 3, 6, 12 or 24
+  readerModel: string; // the Claude model that reads release notes
+  fixModel: string; // the Claude model that drafts fixes
+  fixTurns: number /* int */; // the most turns a fix may take, 10 to 80
+  jevModel: string; // the Jev model that judges: jev-latest or jev-preview
+  surePercent: number /* int */; // a verdict or reachability less sure than this waits for a person, 50 to 95
+  sourcePercent: number /* int */; // a source at least this likely official is watched, 50 to 95
+  autoKinds: Kind[]; // the kinds of update Auto-update applies on its own
+  failurePauseHours: number /* int */; // how long an app's Auto-update waits after a failed update, 0 to 24
+  testMinutes: number /* int */; // how long one test job may run, 5 to 60
+  deployAfterMerge: boolean; // deploy an app linked to Fly.io once Auto-update merges
+}
+
+//////////
 // source: stack.go
 
 /**

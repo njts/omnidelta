@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/njts/omnidelta/internal/model"
 )
 
 // AgentFacts is what the agent watches, and the work it did since a time.
@@ -59,4 +62,36 @@ func (s *Store) Agent(ctx context.Context, since time.Time) (AgentFacts, error) 
 		f.LastFetch = parseTime(*last)
 	}
 	return f, nil
+}
+
+// agentKey is where the agent's settings are kept, as JSON.
+const agentKey = "agent"
+
+// AgentSettings reads the agent's settings: the stored ones laid over the
+// defaults, so an option added later starts at its default.
+func (s *Store) AgentSettings(ctx context.Context) (model.AgentSettings, error) {
+	out := model.DefaultAgentSettings()
+	v, err := s.Setting(ctx, agentKey)
+	if err != nil {
+		return out, err
+	}
+	if v == "" {
+		return out, nil
+	}
+	if err := json.Unmarshal([]byte(v), &out); err != nil {
+		return model.DefaultAgentSettings(), fmt.Errorf("agent settings: %w", err)
+	}
+	return out, nil
+}
+
+// SetAgentSettings keeps the agent's settings, once they are valid.
+func (s *Store) SetAgentSettings(ctx context.Context, a model.AgentSettings) error {
+	if err := a.Valid(); err != nil {
+		return err
+	}
+	b, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	return s.SetSetting(ctx, agentKey, string(b))
 }

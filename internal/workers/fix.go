@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,21 @@ type Fixer struct {
 	TokenFile string // holds the Claude token; read per run, passed with one command
 	KeyFile   string // holds a Console API key, used instead of TokenFile when set
 	Model     string
+	Turns     int // the most turns a fix may take; 40 when zero
+	// Options, when set, name the model and turns as the settings have them now.
+	Options func() (model string, turns int)
+}
+
+// options are the model and turns for the next fix.
+func (f *Fixer) options() (string, int) {
+	model, turns := f.Model, f.Turns
+	if f.Options != nil {
+		model, turns = f.Options()
+	}
+	if turns == 0 {
+		turns = 40
+	}
+	return model, turns
 }
 
 // Patch is a change to a repo.
@@ -84,7 +100,8 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 	env := append(append([]string{}, BaseEnv...), cred, "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	runCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
-	out, err := m.Run(runCtx, env, RepoDir, nil, "claude", ClaudeArgs(prompt, f.Model)...)
+	model, turns := f.options()
+	out, err := m.Run(runCtx, env, RepoDir, nil, "claude", ClaudeArgs(prompt, model, turns)...)
 	if err != nil {
 		return Patch{}, err
 	}
@@ -97,7 +114,7 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 	}
 
 	progress("Reading the change")
-	patch := Patch{Notes: strings.TrimSpace(result.Result), Model: f.Model}
+	patch := Patch{Notes: strings.TrimSpace(result.Result), Model: model}
 	status, err := m.Run(ctx, BaseEnv, RepoDir, nil, "bash", "-c", "git add -A && git diff --cached --name-status --no-renames")
 	if err != nil || status.Code != 0 {
 		return Patch{}, fmt.Errorf("list the change: %v %s", err, status.Stderr)
@@ -134,7 +151,7 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 // shell, edits accepted without asking, and nothing loaded from the repo:
 // no project settings, hooks or MCP servers. Never --bare, which ignores
 // the subscription token.
-func ClaudeArgs(prompt, model string) []string {
+func ClaudeArgs(prompt, model string, turns int) []string {
 	return []string{
 		"-p", prompt,
 		"--model", model,
@@ -145,7 +162,7 @@ func ClaudeArgs(prompt, model string) []string {
 		"--settings", `{"disableAllHooks":true}`,
 		"--no-session-persistence",
 		"--output-format", "json",
-		"--max-turns", "40",
+		"--max-turns", strconv.Itoa(turns),
 	}
 }
 

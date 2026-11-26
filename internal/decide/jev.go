@@ -15,8 +15,9 @@ import (
 // probabilities, not text, so every explanation Omnidelta shows is the
 // evidence it assembled, never generated prose.
 type Jev struct {
-	GW    *gateway.Client
-	Model string // "jev-latest" when empty; the answer names the resolved version
+	GW      *gateway.Client
+	Model   string        // "jev-latest" when empty; the answer names the resolved version
+	ModelOf func() string // the model as the settings name it now; Model when nil
 }
 
 const jevProvider = "typesafe"
@@ -51,6 +52,9 @@ type jevResponse struct {
 // ask sends one request, retrying rate limits (429) and overload (529) with
 // exponential backoff.
 func (j *Jev) ask(ctx context.Context, req jevRequest) (jevResponse, error) {
+	if req.Model == "" && j.ModelOf != nil {
+		req.Model = j.ModelOf()
+	}
 	if req.Model == "" {
 		req.Model = j.Model
 	}

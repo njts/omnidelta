@@ -68,6 +68,10 @@ export const client = {
   updates: (closed = false) => request<api.Updates>(`/api/updates${closed ? "?closed=1" : ""}`),
   activity: () => request<model.Activity[]>("/api/activity"),
   agent: () => request<api.Agent>("/api/agent"),
+  agentSettings: () => request<model.AgentSettings>("/api/settings/agent"),
+  setAgentSettings: (body: model.AgentSettings) =>
+    request<model.AgentSettings>("/api/settings/agent", { method: "PUT", body: JSON.stringify(body) }),
+  checkNow: () => request<api.TickResponse>("/api/tick?force=1", post()),
   flyApps: () => request<api.FlyApp[]>("/api/fly/apps"),
   fly: () => request<api.FlyStatus>("/api/settings/fly"),
   setFly: (body: api.FlySettings) => request<api.FlyStatus>("/api/settings/fly", { method: "PUT", body: JSON.stringify(body) }),

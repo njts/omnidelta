@@ -275,6 +275,8 @@ type Agent struct {
 	LastCheck    string    `json:"lastCheck,omitempty"` // RFC 3339: when sources were last read
 	NextCheck    string    `json:"nextCheck,omitempty"` // RFC 3339: when the next check is due, while the Sprite is awake
 	Busy         []string  `json:"busy"`                // work in progress, such as "drafting fixes"
+	Paused       bool      `json:"paused"`              // the agent starts nothing on its own
+	CheckHours   int       `json:"checkHours"`          // hours between checks of every source
 	Week         AgentWeek `json:"week"`
 }
 

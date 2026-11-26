@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -154,9 +155,13 @@ func TestAutoUpdateTakesTheMostUrgentCardAndWaitsAfterAFailure(t *testing.T) {
 	add("unsure", model.VerdictBreaking, model.ColumnNeedsYou)
 	add("ignored", model.VerdictIgnore, model.ColumnNew)
 
-	next, err := st.NextAutoUpdate(ctx, ws.ID)
+	next, err := st.NextAutoUpdate(ctx, ws.ID, model.Kinds)
 	if err != nil || next.ID != breaking.ID {
 		t.Fatalf("next = %q, %v", next.Title, err)
+	}
+	// Settings that let Auto-update apply security fixes only leave API changes to a person.
+	if _, err := st.NextAutoUpdate(ctx, ws.ID, []model.Kind{model.KindSecurity}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("with security fixes only, an API change was taken: %v", err)
 	}
 	// A failed update makes the app wait.
 	run, _ := st.StartRun(ctx, breaking.ID, "Drafting")
@@ -164,7 +169,7 @@ func TestAutoUpdateTakesTheMostUrgentCardAndWaitsAfterAFailure(t *testing.T) {
 	if failed, _ := st.FailedSince(ctx, ws.ID, time.Now().Add(-time.Hour)); !failed {
 		t.Error("a failure an instant ago is not seen")
 	}
-	next, err = st.NextAutoUpdate(ctx, ws.ID)
+	next, err = st.NextAutoUpdate(ctx, ws.ID, model.Kinds)
 	if err != nil || next.Title != "worth doing" {
 		t.Errorf("after the breaking card was tried: %q, %v", next.Title, err)
 	}

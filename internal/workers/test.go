@@ -21,7 +21,8 @@ var TestDomains = []string{
 // Tester runs a repo's tests on test workers.
 type Tester struct {
 	Factory Factory
-	Limit   time.Duration // how long one job may run; 15 minutes when zero
+	Limit   time.Duration        // how long one job may run; 15 minutes when zero
+	LimitOf func() time.Duration // the limit as the settings have it now; Limit when nil
 }
 
 // JobResult is one job's run.
@@ -116,6 +117,9 @@ func (t *Tester) run(ctx context.Context, m Machine, j Job, phase string) JobRes
 		dir += "/" + j.Dir
 	}
 	limit := t.Limit
+	if t.LimitOf != nil {
+		limit = t.LimitOf()
+	}
 	if limit == 0 {
 		limit = 15 * time.Minute
 	}

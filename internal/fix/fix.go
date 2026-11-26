@@ -47,11 +47,22 @@ type Service struct {
 	Fly       *fly.Client
 	NotifyApp func(model.Workspace)
 
+	// Options are the agent's settings as they are now; the defaults when nil.
+	Options func() model.AgentSettings
+
 	ctx       context.Context
 	mu        sync.Mutex
 	running   map[int64]bool
 	deploying map[int64]bool // by workspace
 	wg        sync.WaitGroup
+}
+
+// options are the agent's settings now.
+func (s *Service) options() model.AgentSettings {
+	if s.Options == nil {
+		return model.DefaultAgentSettings()
+	}
+	return s.Options()
 }
 
 // Init readies the service; runs stop when ctx ends. Runs a restart cut

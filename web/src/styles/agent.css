@@ -217,6 +217,15 @@
   color: var(--color-accent);
 }
 
+.console.is-paused .console-state dd,
+.console.is-paused .console-state dd::before {
+  color: var(--color-frame-attention);
+}
+
+.console.is-paused .console-state dd::before {
+  background: var(--color-frame-attention);
+}
+
 .console.is-live .console-state dd::before {
   background: var(--color-accent);
   animation: pulse 1.2s ease-in-out infinite;

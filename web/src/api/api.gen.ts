@@ -308,6 +308,8 @@ export interface Agent {
   lastCheck?: string; // RFC 3339: when sources were last read
   nextCheck?: string; // RFC 3339: when the next check is due, while the Sprite is awake
   busy: string[]; // work in progress, such as "drafting fixes"
+  paused: boolean; // the agent starts nothing on its own
+  checkHours: number /* int */; // hours between checks of every source
   week: AgentWeek;
 }
 /**

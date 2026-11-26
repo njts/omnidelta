@@ -108,12 +108,13 @@ function NowRun({ b, now }: { b: BoardItem; now: Date }) {
 function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Date }) {
   const live = running.length > 0 || a.busy.length > 0;
   const w = a.week;
+  const state = a.paused ? "Paused" : live ? "Working" : "Watching";
   return (
-    <section className={live ? "console is-live" : "console"} aria-label="The agent now">
+    <section className={["console", live && "is-live", a.paused && "is-paused"].filter(Boolean).join(" ")} aria-label="The agent now">
       <dl className="console-facts">
         <div className="console-state">
           <dt>Agent</dt>
-          <dd>{live ? "Working" : "Watching"}</dd>
+          <dd>{state}</dd>
         </div>
         <div>
           <dt>Apps</dt>
@@ -139,7 +140,13 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
       <div className="console-grid">
         <div className="console-now">
           <h2>Now</h2>
-          {running.length === 0 && (
+          {running.length === 0 && a.paused && (
+            <p className="console-idle">
+              The agent is paused: it reads nothing and applies nothing on its own. Updates you start still run.{" "}
+              <Link to="/settings#agent">Resume it in Settings</Link>
+            </p>
+          )}
+          {running.length === 0 && !a.paused && (
             <p className="console-idle">
               {a.busy.length > 0
                 ? `Busy ${a.busy.join(" and ")}.`

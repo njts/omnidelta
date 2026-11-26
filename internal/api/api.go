@@ -3,6 +3,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/njts/omnidelta/internal/fly"
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
+	"github.com/njts/omnidelta/internal/options"
 	"github.com/njts/omnidelta/internal/store"
 )
 
@@ -77,6 +79,7 @@ type Config struct {
 	Repos   func(ctx context.Context) ([]github.UserRepo, error)
 	Ship    Shipper
 	Fly     *fly.Client
+	Options *options.Live // the agent's settings; the defaults when nil
 	Log     *slog.Logger
 	Version string
 }
@@ -95,6 +98,7 @@ type Server struct {
 	repos   func(ctx context.Context) ([]github.UserRepo, error)
 	ship    Shipper
 	fly     *fly.Client
+	options *options.Live
 
 	repoCache repoCache
 	log       *slog.Logger
@@ -104,7 +108,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -131,6 +135,8 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("GET /api/updates", s.updates)
 	s.mux.HandleFunc("GET /api/activity", s.activity)
 	s.mux.HandleFunc("GET /api/agent", s.agent)
+	s.mux.HandleFunc("GET /api/settings/agent", s.getAgentSettings)
+	s.mux.HandleFunc("PUT /api/settings/agent", s.setAgentSettings)
 	s.mux.HandleFunc("GET /api/fly/apps", s.flyApps)
 	s.mux.HandleFunc("GET /api/settings/fly", s.getFly)
 	s.mux.HandleFunc("PUT /api/settings/fly", s.setFly)
@@ -357,6 +363,12 @@ func (s *Server) judgeAgain(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
 	if s.ticker == nil {
 		writeError(w, http.StatusServiceUnavailable, "no scheduled work on this server")
+		return
+	}
+	// A person asking for a check now gets one, whenever the last ran.
+	if f, ok := s.ticker.(forcer); ok && r.URL.Query().Get("force") != "" {
+		go f.Force(context.WithoutCancel(r.Context()))
+		writeJSON(w, http.StatusAccepted, TickResponse{Started: true})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, TickResponse{Started: s.ticker.Now(context.WithoutCancel(r.Context()))})
@@ -628,6 +640,37 @@ type clock interface {
 	Period() time.Duration
 }
 
+// forcer is a ticker that can tick at once, whenever it last did.
+type forcer interface {
+	Force(ctx context.Context)
+}
+
+// checkedKey is where the server keeps when sources were last read on schedule.
+const checkedKey = "agent.checked_at"
+
+func (s *Server) getAgentSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.options.Get())
+}
+
+// setAgentSettings keeps the agent's settings and puts them to work at once.
+func (s *Server) setAgentSettings(w http.ResponseWriter, r *http.Request) {
+	var req model.AgentSettings
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := req.Valid(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.SetAgentSettings(r.Context(), req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.options.Set(req)
+	s.log.Info("agent settings changed", "paused", req.Paused, "check_hours", req.CheckHours, "reader", req.ReaderModel, "fixer", req.FixModel, "jev", req.JevModel)
+	writeJSON(w, http.StatusOK, req)
+}
+
 // agent answers what the agent watches, when it checks, what it is doing,
 // and what it did in the last seven days.
 func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
@@ -642,7 +685,14 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 	if !f.LastFetch.IsZero() {
 		out.LastCheck = f.LastFetch.UTC().Format(time.RFC3339)
 	}
-	if c, ok := s.ticker.(clock); ok && !c.Last().IsZero() {
+	opts := s.options.Get()
+	out.Paused, out.CheckHours = opts.Paused, opts.CheckHours
+	// The next check: a period after the last one on schedule, or after the last tick.
+	if v, _ := s.store.Setting(r.Context(), checkedKey); v != "" && !opts.Paused {
+		if at, err := time.Parse(time.RFC3339, v); err == nil {
+			out.NextCheck = at.Add(time.Duration(opts.CheckHours) * time.Hour).UTC().Format(time.RFC3339)
+		}
+	} else if c, ok := s.ticker.(clock); ok && !c.Last().IsZero() && !opts.Paused {
 		out.NextCheck = c.Last().Add(c.Period()).UTC().Format(time.RFC3339)
 	}
 	if s.busy != nil {

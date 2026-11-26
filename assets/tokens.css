@@ -113,6 +113,7 @@
   --status-column: 216px;       /* an update row's status, aligned down the list */
   --action-column: 104px;       /* an update row's one button */
   --settings-aside: 256px;      /* a settings section's title and note, beside its controls */
+  --settings-index: 176px;      /* the index of Settings' sections */
   --timeline-badge: 24px;       /* a square on the activity line */
   --code-gutter: 48px;          /* line numbers beside cited code */
   --toast-width: 320px;

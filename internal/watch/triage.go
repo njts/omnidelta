@@ -115,6 +115,9 @@ func (w *Watcher) triage(ctx context.Context, ws model.Workspace, sources []*sou
 	cases := w.cases(found, families, func(c store.Change) { notMatched(c) })
 
 	th := w.Thresholds
+	if w.ThresholdsOf != nil {
+		th = w.ThresholdsOf()
+	}
 	if th == (decide.Thresholds{}) {
 		th = decide.DefaultThresholds
 	}

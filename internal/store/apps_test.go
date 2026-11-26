@@ -169,3 +169,29 @@ func TestAgentCountsWhatItWatchesAndItsWeek(t *testing.T) {
 		t.Errorf("since an hour from now: %+v, want no work, the same stack", later)
 	}
 }
+
+func TestAgentSettingsKeepWhatWasSetOverTheDefaults(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	got, err := s.AgentSettings(ctx)
+	if err != nil || got.FixModel != "claude-opus-5-5" || got.CheckHours != 1 {
+		t.Fatalf("before any change: %+v, %v", got, err)
+	}
+	got.Paused, got.CheckHours, got.FixModel = true, 6, "claude-sonnet-5-5"
+	if err := s.SetAgentSettings(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	// An option stored before it existed reads as its default.
+	if err := s.SetSetting(ctx, "agent", `{"paused":true,"checkHours":6,"fixModel":"claude-sonnet-5-5"}`); err != nil {
+		t.Fatal(err)
+	}
+	back, err := s.AgentSettings(ctx)
+	if err != nil || !back.Paused || back.CheckHours != 6 || back.FixModel != "claude-sonnet-5-5" || back.TestMinutes != 15 {
+		t.Errorf("read back: %+v, %v", back, err)
+	}
+	bad := back
+	bad.FixTurns = 1
+	if s.SetAgentSettings(ctx, bad) == nil {
+		t.Error("kept settings out of range")
+	}
+}

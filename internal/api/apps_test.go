@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -183,5 +184,31 @@ func TestAgentSaysWhatItWatches(t *testing.T) {
 	got := decode[Agent](t, call(t, srv, http.MethodGet, "/api/agent", ""))
 	if got.Apps != 1 || got.Busy == nil {
 		t.Errorf("agent = %+v, want 1 watched app and a list of work in progress", got)
+	}
+}
+
+func TestAgentSettingsAreReadKeptAndChecked(t *testing.T) {
+	srv, st, _ := newAppsAPI(t)
+	got := decode[model.AgentSettings](t, call(t, srv, http.MethodGet, "/api/settings/agent", ""))
+	if got.FixModel != "claude-opus-5-5" || got.CheckHours != 1 || got.Paused {
+		t.Fatalf("defaults = %+v", got)
+	}
+	got.Paused, got.CheckHours, got.ReaderModel = true, 6, "claude-sonnet-5-5"
+	body, _ := json.Marshal(got)
+	if rec := call(t, srv, http.MethodPut, "/api/settings/agent", string(body)); rec.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", rec.Code, rec.Body)
+	}
+	kept, _ := st.AgentSettings(context.Background())
+	if !kept.Paused || kept.CheckHours != 6 || kept.ReaderModel != "claude-sonnet-5-5" {
+		t.Errorf("kept = %+v", kept)
+	}
+	agent := decode[Agent](t, call(t, srv, http.MethodGet, "/api/agent", ""))
+	if !agent.Paused || agent.CheckHours != 6 {
+		t.Errorf("the agent says paused=%v every %dh, want paused every 6h", agent.Paused, agent.CheckHours)
+	}
+	got.CheckHours = 2
+	body, _ = json.Marshal(got)
+	if rec := call(t, srv, http.MethodPut, "/api/settings/agent", string(body)); rec.Code != http.StatusBadRequest {
+		t.Errorf("every 2 hours: %d, want 400", rec.Code)
 	}
 }

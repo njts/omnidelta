@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 import type { Connection } from "../api/api.gen";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { AgentSettingsSections } from "../components/settings/AgentSettings";
 import { useCheckConnections, useConnections, useFly, useGitHubApp, useSetFly } from "../api/queries";
 import { ErrorState, Skeleton } from "../components/States";
 
@@ -26,7 +27,7 @@ function ConnectionRow({ c }: { c: Connection }) {
         <span className="conn-name">{c.name}</span>
         {c.required && <span className="card-note">Required</span>}
         {c.key === "fly" && c.status !== "ok" && (
-          <a className="conn-action" href="#settings-fly">
+          <a className="conn-action" href="#fly">
             Add a token
           </a>
         )}
@@ -44,7 +45,7 @@ function Connections() {
   const check = useCheckConnections();
   const checked = conns.data ? new Date(conns.data.checkedAt) : undefined;
   return (
-    <section className="settings-section" aria-labelledby="settings-conns">
+    <section id="connections" className="settings-section" aria-labelledby="settings-conns">
       <div className="settings-aside">
         <h2 id="settings-conns">Connections</h2>
         <p>GitHub and Claude are required. Without any other, Omnidelta does the work another way.</p>
@@ -94,7 +95,7 @@ function FlySettings() {
     save.mutate({ org: orgValue, token: token.trim() }, { onSuccess: () => setToken("") });
   };
   return (
-    <section className="settings-section" aria-labelledby="settings-fly">
+    <section id="fly" className="settings-section" aria-labelledby="settings-fly">
       <div className="settings-aside">
         <h2 id="settings-fly">Fly.io</h2>
         <p>Omnidelta deploys an app after Auto-update merges an update, and when you press Deploy to Fly.io.</p>
@@ -131,89 +132,136 @@ function FlySettings() {
   );
 }
 
+// The page's sections, in order, for the index at its left.
+const sections = [
+  { id: "agent", label: "Agent" },
+  { id: "models", label: "Models" },
+  { id: "judgment", label: "Judgment" },
+  { id: "auto-update", label: "Auto-update" },
+  { id: "connections", label: "Connections" },
+  { id: "fly", label: "Fly.io" },
+  { id: "pull-requests", label: "Pull requests" },
+];
+
+/** Which section is in view, for the index to mark. */
+function useSectionInView(): string {
+  const [current, setCurrent] = useState(sections[0]!.id);
+  useEffect(() => {
+    const seen = new Map<string, boolean>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set(e.target.id, e.isIntersecting);
+        const first = sections.find((x) => seen.get(x.id));
+        if (first) setCurrent(first.id);
+      },
+      { rootMargin: "-20% 0px -60% 0px" },
+    );
+    for (const x of sections) {
+      const el = document.getElementById(x.id);
+      if (el) io.observe(el);
+    }
+    return () => io.disconnect();
+  });
+  return current;
+}
+
 export function SettingsPage() {
   const app = useGitHubApp();
   const [params] = useSearchParams();
   const back = returns[params.get("github") ?? ""];
+  const current = useSectionInView();
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow settings-page">
       <div className="page-head">
         <h1>Settings</h1>
-        <p className="lead">What Omnidelta connects to, and how it works on your repos.</p>
+        <p className="lead">How the agent works, what it connects to, and who it acts as on GitHub.</p>
       </div>
 
-      <Connections />
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Settings">
+          {sections.map((x) => (
+            <a key={x.id} href={`#${x.id}`} aria-current={current === x.id ? "true" : undefined}>
+              {x.label}
+            </a>
+          ))}
+        </nav>
+        <div className="settings-content">
+          <AgentSettingsSections />
 
-      <FlySettings />
+          <Connections />
 
-      <section className="settings-section" aria-labelledby="settings-prs">
-        <div className="settings-aside">
-          <h2 id="settings-prs">Pull requests</h2>
-          <p>Who opens them on your repos.</p>
-        </div>
-        <div className="settings-main">
-          {back && (
-            <p className={back.error ? "settings-return error" : "settings-return"} role={back.error ? "alert" : "status"}>
-              {back.text}
-            </p>
-          )}
-          {app.isPending && <Skeleton lines={3} label="Loading" />}
-          {app.isError && <ErrorState title="Settings did not load" error={app.error} onRetry={() => void app.refetch()} />}
+          <FlySettings />
 
-          {app.data?.ready && (
-            <div className="settings-body">
-              <div className="settings-identity">
-                <img src={logo} alt="" width={48} height={48} />
-                <p>
-                  Pull requests come from <strong>{app.data.bot}</strong>, Omnidelta's own GitHub App. It writes only to the repos you
-                  install it on, and only after checking they are yours. GitHub marks its commits as verified.
+          <section id="pull-requests" className="settings-section" aria-labelledby="settings-prs">
+            <div className="settings-aside">
+              <h2 id="settings-prs">Pull requests</h2>
+              <p>Who opens them on your repos.</p>
+            </div>
+            <div className="settings-main">
+              {back && (
+                <p className={back.error ? "settings-return error" : "settings-return"} role={back.error ? "alert" : "status"}>
+                  {back.text}
                 </p>
-              </div>
-              <ul className="settings-actions">
-                <li>
-                  <a href={app.data.installUrl} target="_blank" rel="noreferrer">
-                    Choose its repos
-                  </a>
-                </li>
-                <li>
-                  <a href={app.data.settingsUrl} target="_blank" rel="noreferrer">
-                    Change its logo and colour
-                  </a>
-                  <span className="item-note">
-                    Under Display information, upload the{" "}
-                    <a href={logo} download="omnidelta-logo.png">
-                      Omnidelta logo
-                    </a>{" "}
-                    and set the badge colour to FFD31A.
-                  </span>
-                </li>
-              </ul>
-            </div>
-          )}
-
-          {app.data && !app.data.ready && (
-            <div className="settings-body">
-              <p>
-                Pull requests are opened as you{app.data.owner ? ` (${app.data.owner})` : ""}, through the GitHub connector. Give Omnidelta
-                its own GitHub App and they come from the app's bot instead, under its own name and logo.
-              </p>
-              {app.data.createUrl && app.data.manifest && (
-                <form method="post" action={app.data.createUrl}>
-                  <input type="hidden" name="manifest" value={app.data.manifest} />
-                  <button type="submit" className="btn">
-                    Create the Omnidelta app on GitHub
-                  </button>
-                </form>
               )}
-              <p className="item-note">
-                GitHub asks you to confirm. Omnidelta then keeps the app's private key on this Sprite, readable only by it, and takes you to
-                choose the repos the app may write to: contents, pull requests and labels, nothing else.
-              </p>
+              {app.isPending && <Skeleton lines={3} label="Loading" />}
+              {app.isError && <ErrorState title="Settings did not load" error={app.error} onRetry={() => void app.refetch()} />}
+
+              {app.data?.ready && (
+                <div className="settings-body">
+                  <div className="settings-identity">
+                    <img src={logo} alt="" width={48} height={48} />
+                    <p>
+                      Pull requests come from <strong>{app.data.bot}</strong>, Omnidelta's own GitHub App. It writes only to the repos you
+                      install it on, and only after checking they are yours. GitHub marks its commits as verified.
+                    </p>
+                  </div>
+                  <ul className="settings-actions">
+                    <li>
+                      <a href={app.data.installUrl} target="_blank" rel="noreferrer">
+                        Choose its repos
+                      </a>
+                    </li>
+                    <li>
+                      <a href={app.data.settingsUrl} target="_blank" rel="noreferrer">
+                        Change its logo and colour
+                      </a>
+                      <span className="item-note">
+                        Under Display information, upload the{" "}
+                        <a href={logo} download="omnidelta-logo.png">
+                          Omnidelta logo
+                        </a>{" "}
+                        and set the badge colour to FFD31A.
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+              )}
+
+              {app.data && !app.data.ready && (
+                <div className="settings-body">
+                  <p>
+                    Pull requests are opened as you{app.data.owner ? ` (${app.data.owner})` : ""}, through the GitHub connector. Give
+                    Omnidelta its own GitHub App and they come from the app's bot instead, under its own name and logo.
+                  </p>
+                  {app.data.createUrl && app.data.manifest && (
+                    <form method="post" action={app.data.createUrl}>
+                      <input type="hidden" name="manifest" value={app.data.manifest} />
+                      <button type="submit" className="btn">
+                        Create the Omnidelta app on GitHub
+                      </button>
+                    </form>
+                  )}
+                  <p className="item-note">
+                    GitHub asks you to confirm. Omnidelta then keeps the app's private key on this Sprite, readable only by it, and takes
+                    you to choose the repos the app may write to: contents, pull requests and labels, nothing else.
+                  </p>
+                </div>
+              )}
             </div>
-          )}
+          </section>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

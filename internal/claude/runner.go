@@ -55,7 +55,18 @@ type Runner struct {
 	TokenFile string        // file holding CLAUDE_CODE_OAUTH_TOKEN
 	KeyFile   string        // file holding a Console API key, used instead of TokenFile when set
 	Model     string        // full model ID, e.g. "claude-haiku-5-5"
+	ModelOf   func() string // the model as the settings name it now; Model when nil
 	Timeout   time.Duration // per run; 3 minutes when zero
+}
+
+// model is the model for the next run.
+func (r Runner) model() string {
+	if r.ModelOf != nil {
+		if m := r.ModelOf(); m != "" {
+			return m
+		}
+	}
+	return r.Model
 }
 
 // Credential reads the install's one Claude credential and returns it as
@@ -87,7 +98,7 @@ type Result struct {
 // ExtractArgs are the arguments for a tool-less run that must return JSON
 // matching schema. The input arrives on stdin.
 func (r Runner) ExtractArgs(prompt string, schema json.RawMessage) []string {
-	args := []string{"-p", prompt, "--model", r.Model, "--tools", ""}
+	args := []string{"-p", prompt, "--model", r.model(), "--tools", ""}
 	args = append(args, GuardFlags()...)
 	return append(args, "--output-format", "json", "--json-schema", string(schema))
 }

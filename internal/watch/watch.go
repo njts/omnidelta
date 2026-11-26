@@ -36,10 +36,11 @@ type Watcher struct {
 	// Judging changes: the decider, its thresholds, where a workspace's
 	// code is on disk, and who hears of new cards. Without a decider no
 	// cards are made.
-	Decider    decide.Decider
-	Thresholds decide.Thresholds
-	RepoDir    func(ws model.Workspace) string
-	OnCard     func(model.Card)
+	Decider      decide.Decider
+	Thresholds   decide.Thresholds
+	ThresholdsOf func() decide.Thresholds // the thresholds as the settings have them now; Thresholds when nil
+	RepoDir      func(ws model.Workspace) string
+	OnCard       func(model.Card)
 
 	// Records that need no reading: known vulnerabilities in the libraries
 	// in use, and end-of-life dates of runtimes and images. Either may be

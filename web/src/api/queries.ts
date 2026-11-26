@@ -18,6 +18,7 @@ export const keys = {
   board: ["updates", "closed"] as const, // the updates with the ones closed lately, for the board
   activity: ["activity"] as const,
   agent: ["agent"] as const,
+  agentSettings: ["agent-settings"] as const,
   fly: ["fly"] as const,
   flyApps: ["fly-apps"] as const,
 };
@@ -159,6 +160,36 @@ export const useBoardUpdates = (enabled = true) =>
   useQuery({ queryKey: keys.board, queryFn: () => client.updates(true), enabled });
 
 export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: client.activity });
+
+/** The agent's settings. */
+export const useAgentSettings = () => useQuery({ queryKey: keys.agentSettings, queryFn: client.agentSettings });
+
+/** Changes the agent's settings at once on screen, then on the server; puts them back if it refuses. */
+export function useSetAgentSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: client.setAgentSettings,
+    onMutate: async (next: import("./model.gen").AgentSettings) => {
+      await qc.cancelQueries({ queryKey: keys.agentSettings });
+      const before = qc.getQueryData<import("./model.gen").AgentSettings>(keys.agentSettings);
+      qc.setQueryData(keys.agentSettings, next);
+      return { before };
+    },
+    onError: (_err, _next, ctx) => {
+      if (ctx?.before) qc.setQueryData(keys.agentSettings, ctx.before);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.agentSettings });
+      void qc.invalidateQueries({ queryKey: keys.agent });
+    },
+  });
+}
+
+/** Has the agent read every source now, whenever it last did. */
+export function useCheckNow() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: client.checkNow, onSettled: () => qc.invalidateQueries({ queryKey: keys.agent }) });
+}
 
 /** What the agent watches, when it checks, and its week; refreshed each minute and on every event. */
 export const useAgent = () => useQuery({ queryKey: keys.agent, queryFn: client.agent, refetchInterval: 60_000 });

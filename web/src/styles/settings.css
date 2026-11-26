@@ -1,0 +1,329 @@
+/* Settings: an index of its sections at the left, kept in view; each
+   section's title and purpose beside its options; each option a row with
+   its name and effect at the left and its control at the right. The agent
+   itself sits in a dark panel, like the console it runs. */
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: var(--settings-index) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-6);
+}
+
+.settings-nav {
+  position: sticky;
+  top: var(--space-2);
+  display: grid;
+}
+
+.settings-nav a {
+  padding: var(--space-1) var(--space-2);
+  border-left: var(--line-rule) solid var(--color-grey-2);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+}
+
+.settings-nav a:hover {
+  color: var(--color-ink);
+}
+
+.settings-nav a[aria-current="true"] {
+  border-left-color: var(--color-ink);
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+}
+
+.settings-content {
+  display: grid;
+  min-width: 0;
+}
+
+.settings-content .settings-section {
+  scroll-margin-top: var(--space-2);
+}
+
+/* One option: its name and effect, then its control. */
+
+.opt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.opt-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.opt-wide .opt-control {
+  justify-self: start;
+}
+
+/* The section's own rule is above its first option. */
+.settings-main > .opt:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.opt-text {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+}
+
+.opt-title {
+  font-weight: var(--weight-bold);
+}
+
+.opt-note {
+  max-width: var(--measure);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+/* The agent's own switch, in a dark panel. */
+
+.power {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-frame);
+  color: var(--color-on-frame);
+}
+
+.power-text {
+  display: grid;
+  flex: 1 1 var(--name-width);
+  gap: calc(var(--space-1) / 2);
+}
+
+.power-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-accent);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-bold);
+}
+
+.power-state::before {
+  content: "";
+  width: var(--status-mark);
+  height: var(--status-mark);
+  background: currentColor;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.power.is-paused .power-state {
+  color: var(--color-frame-attention);
+}
+
+.power.is-paused .power-state::before {
+  animation: none;
+}
+
+.power .opt-note {
+  color: var(--color-on-frame-muted);
+}
+
+.power .switch-word,
+.power .switch[data-on="true"] .switch-word {
+  color: var(--color-on-frame);
+}
+
+.power .switch-track {
+  border-color: var(--color-on-frame-muted);
+  background: var(--color-frame);
+}
+
+.power .switch[data-on="true"] .switch-track {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.power :focus-visible {
+  outline-color: var(--color-accent);
+}
+
+/* Models as tiles: name, what it is like, its id. */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.tile {
+  display: grid;
+  align-content: start;
+  gap: calc(var(--space-1) / 2);
+  padding: calc(var(--space-1) * 1.5) var(--space-2);
+  border: var(--line-hairline) solid var(--color-grey-2);
+  background: var(--color-card);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tile:hover {
+  border-color: var(--color-ink);
+}
+
+.tile[aria-checked="true"] {
+  border-color: var(--color-ink);
+  outline: var(--line-hairline) solid var(--color-ink);
+  outline-offset: calc(-1 * var(--line-rule));
+}
+
+.tile-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+}
+
+.tile-name::before {
+  content: "";
+  width: var(--status-mark);
+  height: var(--status-mark);
+  border: var(--line-hairline) solid var(--color-grey-1);
+}
+
+.tile[aria-checked="true"] .tile-name::before {
+  border-color: var(--color-ink);
+  background: var(--color-accent);
+}
+
+.tile-note {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.tile-id {
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+/* Kinds of update as chips: pressed is on. */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-height-small);
+  padding: 0 calc(var(--space-1) * 1.5);
+  border: var(--line-hairline) solid var(--color-grey-1);
+  background: var(--color-paper);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.chip::before {
+  content: "";
+  width: var(--status-mark);
+  height: var(--status-mark);
+  border: var(--line-hairline) solid currentColor;
+}
+
+.chip:hover {
+  border-color: var(--color-ink);
+  color: var(--color-ink);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-weight: var(--weight-bold);
+}
+
+.chip[aria-pressed="true"]::before {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+/* A number on a slider, the value beside it. */
+
+.slider {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) * 1.5);
+  font-weight: var(--weight-regular);
+}
+
+.slider input[type="range"] {
+  width: calc(var(--input-width) * 0.75);
+  accent-color: var(--color-ink);
+  cursor: pointer;
+}
+
+.slider-value {
+  min-width: var(--space-8);
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .power-state::before {
+    animation: none;
+  }
+}
+
+@media (max-width: 64rem) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-nav {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .settings-nav a {
+    padding: var(--space-1) 0;
+    border-left: 0;
+    border-bottom: var(--line-rule) solid transparent;
+  }
+
+  .settings-nav a[aria-current="true"] {
+    border-bottom-color: var(--color-ink);
+  }
+}
+
+@media (max-width: 40rem) {
+  .opt {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .slider input[type="range"] {
+    width: 100%;
+  }
+}

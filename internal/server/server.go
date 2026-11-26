@@ -14,6 +14,7 @@ import (
 	"github.com/njts/omnidelta/internal/api"
 	"github.com/njts/omnidelta/internal/fly"
 	"github.com/njts/omnidelta/internal/github"
+	"github.com/njts/omnidelta/internal/options"
 	"github.com/njts/omnidelta/internal/setup"
 	"github.com/njts/omnidelta/internal/store"
 	"github.com/njts/omnidelta/internal/ui"
@@ -33,6 +34,7 @@ type Config struct {
 	Repos   func(context.Context) ([]github.UserRepo, error) // the user's own repos; nil without GitHub
 	Ship    api.Shipper                                      // applies updates and deploys; nil when fixes are not drafted
 	Fly     *fly.Client
+	Options *options.Live      // the agent's settings; the defaults when nil
 	Setup   *setup.GitHubApp   // creates Omnidelta's GitHub App; nil without the GitHub connector
 	Conns   *setup.Connections // checks what Omnidelta can use; nil when not reported
 	Log     *slog.Logger
@@ -48,7 +50,7 @@ func New(c Config) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
-		Version: c.Version, Busy: c.Busy, Owners: c.Owners, Repos: c.Repos, Ship: c.Ship, Fly: c.Fly}))
+		Version: c.Version, Busy: c.Busy, Owners: c.Owners, Repos: c.Repos, Ship: c.Ship, Fly: c.Fly, Options: c.Options}))
 	if c.Conns != nil {
 		mux.HandleFunc("GET /api/settings/connections", c.Conns.Status)
 		mux.HandleFunc("POST /api/settings/connections/check", c.Conns.Check)

@@ -33,6 +33,7 @@ import (
 	"github.com/njts/omnidelta/internal/github"
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/objstore"
+	"github.com/njts/omnidelta/internal/options"
 	"github.com/njts/omnidelta/internal/sched"
 	"github.com/njts/omnidelta/internal/server"
 	"github.com/njts/omnidelta/internal/setup"
@@ -124,6 +125,22 @@ func serve(args []string) error {
 	}
 	defer st.Close()
 
+	// The agent's settings: every part below reads them as it works.
+	live := &options.Live{}
+	if saved, err := st.AgentSettings(context.Background()); err == nil {
+		live.Set(saved)
+	} else {
+		log.Warn("agent settings not read: using the defaults", "err", err)
+	}
+	thresholds := func() decide.Thresholds {
+		o := live.Get()
+		th := decide.DefaultThresholds
+		th.Verdict = float64(o.SurePercent) / 100
+		th.Reachability = float64(o.SurePercent) / 100
+		th.OfficialYes = float64(o.SourcePercent) / 100
+		return th
+	}
+
 	// Cancelling the base context ends open event streams and running
 	// mappings, so shutdown does not wait on them.
 	base, cancelBase := context.WithCancel(context.Background())
@@ -172,9 +189,9 @@ func serve(args []string) error {
 	if exa != nil {
 		reading.Pages = exa
 	}
-	decider := chooseDecider(conns, gw, tokenFile, keyFile, log)
+	decider := chooseDecider(conns, gw, tokenFile, keyFile, live, log)
 	var onCard func(model.Card) // set once fixes can be drafted
-	watcher := &watch.Watcher{Store: st, Fetch: reading, Objects: objects, Log: log, Decider: decider,
+	watcher := &watch.Watcher{Store: st, Fetch: reading, Objects: objects, Log: log, Decider: decider, ThresholdsOf: thresholds,
 		RepoDir: func(ws model.Workspace) string {
 			if *repos != "" {
 				return filepath.Join(*repos, ws.Repo)
@@ -197,7 +214,8 @@ func serve(args []string) error {
 	}
 	if hasClaude {
 		// Long release notes take a while to read; six minutes covers the largest.
-		watcher.Reader = &extract.Reader{Runner: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel, Timeout: 6 * time.Minute}}
+		watcher.Reader = &extract.Reader{Runner: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel,
+			ModelOf: func() string { return live.Get().ReaderModel }, Timeout: 6 * time.Minute}}
 	} else {
 		log.Warn("no Claude credential: sources are fetched but not read")
 	}
@@ -218,6 +236,7 @@ func serve(args []string) error {
 			search = exa
 		}
 		finder := discover.NewFinder(repoAPI, search, decider)
+		finder.ThresholdsOf = thresholds
 		finding = discover.NewRunner(base, st, finder, log, func(id int64) {
 			hub.Publish(api.Event{Type: api.EventTypeStackUpdated, WorkspaceID: id})
 		})
@@ -250,9 +269,11 @@ func serve(args []string) error {
 	if ghClient != nil && hasClaude && tokErr == nil {
 		factory := &workers.Sprites{Client: sprites.New(strings.TrimSpace(string(tok)))}
 		fixing = &fix.Service{Store: st, GitHub: ghClient, Apps: apps, Fetch: fetcher, Objects: objects, Log: log,
-			Fixer:  &workers.Fixer{Factory: factory, TokenFile: tokenFile, KeyFile: keyFile, Model: fixModel},
-			Tester: &workers.Tester{Factory: factory},
-			HTTP:   &http.Client{Timeout: 30 * time.Second},
+			Fixer: &workers.Fixer{Factory: factory, TokenFile: tokenFile, KeyFile: keyFile, Model: fixModel,
+				Options: func() (string, int) { o := live.Get(); return o.FixModel, o.FixTurns }},
+			Tester:  &workers.Tester{Factory: factory, LimitOf: live.TestLimit},
+			Options: live.Get,
+			HTTP:    &http.Client{Timeout: 30 * time.Second},
 			Notify: func(c model.Card) {
 				hub.Publish(api.Event{Type: api.EventTypeCardUpdated, WorkspaceID: c.WorkspaceID, Card: &c})
 			},
@@ -304,23 +325,33 @@ func serve(args []string) error {
 	busy := func() bool {
 		return watching.Busy() || finding != nil && finding.Busy() || fixing != nil && fixing.Busy()
 	}
-	ticker := &sched.Ticker{Log: log, Tick: func(ctx context.Context) {
+	ticker := &sched.Ticker{Log: log, EveryOf: live.CheckEvery, Tick: func(ctx context.Context) {
 		if reviews != nil {
 			go reviews.Check(base) // outlives the tick that started it
 		}
-		all, err := st.WorkspaceSummaries(ctx)
-		if err != nil {
-			log.Error("tick: list workspaces", "err", err)
+		// A paused agent starts nothing on its own; a person can still ask.
+		forced := sched.Forced(ctx)
+		if live.Get().Paused && !forced {
+			log.Info("tick: the agent is paused")
 			return
 		}
-		for _, ws := range all {
-			if ws.ConfirmedAt == nil || !ws.Watching {
-				continue
+		// Sources are read once a period, whoever wakes the Sprite meanwhile.
+		if forced || checkDue(ctx, st, live.CheckEvery()) {
+			st.SetSetting(ctx, checkedKey, time.Now().UTC().Format(time.RFC3339))
+			all, err := st.WorkspaceSummaries(ctx)
+			if err != nil {
+				log.Error("tick: list workspaces", "err", err)
+				return
 			}
-			if finding != nil {
-				finding.Start(ws.ID)
+			for _, ws := range all {
+				if ws.ConfirmedAt == nil || !ws.Watching {
+					continue
+				}
+				if finding != nil {
+					finding.Start(ws.ID)
+				}
+				watching.Start(ws.ID)
 			}
-			watching.Start(ws.ID)
 		}
 		if fixing != nil {
 			go fixing.AutoUpdate(base)
@@ -395,7 +426,7 @@ func serve(args []string) error {
 	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
 		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners,
-		Repos: repoList, Ship: ship, Fly: flyClient})
+		Repos: repoList, Ship: ship, Fly: flyClient, Options: live})
 	if err != nil {
 		return err
 	}
@@ -482,14 +513,15 @@ func chooseObjects(ctx context.Context, conns map[string]gateway.Connection, gw 
 // chooseDecider picks Jev when its connector reaches this Sprite, and the
 // LLM decider with the Claude credential otherwise. With neither, sources
 // are not looked for.
-func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, tokenFile, keyFile string, log *slog.Logger) decide.Decider {
+func chooseDecider(conns map[string]gateway.Connection, gw *gateway.Client, tokenFile, keyFile string, live *options.Live, log *slog.Logger) decide.Decider {
 	if _, ok := conns["typesafe"]; ok {
 		log.Info("decisions by Jev")
-		return &decide.Jev{GW: gw}
+		return &decide.Jev{GW: gw, ModelOf: func() string { return live.Get().JevModel }}
 	}
 	if tokenFile != "" || keyFile != "" {
 		log.Info("decisions by the LLM fallback", "model", readerModel)
-		return &decide.LLM{Runner: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel}}
+		return &decide.LLM{Runner: claude.Runner{TokenFile: tokenFile, KeyFile: keyFile, Model: readerModel,
+			ModelOf: func() string { return live.Get().ReaderModel }}}
 	}
 	log.Warn("no decider: connect TypeSafeAI or provide a Claude credential; sources are not looked for")
 	return nil
@@ -593,4 +625,19 @@ func runDoctor(args []string) error {
 		return fmt.Errorf("%d check(s) failed", n)
 	}
 	return nil
+}
+
+// checkedKey is where the time sources were last read on schedule is kept,
+// so a restart or a waker between checks does not read them early.
+const checkedKey = "agent.checked_at"
+
+// checkDue reports whether a period has passed since sources were last read
+// on schedule.
+func checkDue(ctx context.Context, st *store.Store, every time.Duration) bool {
+	v, err := st.Setting(ctx, checkedKey)
+	if err != nil || v == "" {
+		return true
+	}
+	at, err := time.Parse(time.RFC3339, v)
+	return err != nil || time.Since(at) >= every-time.Minute
 }

@@ -212,13 +212,21 @@ WHERE c.workspace_id = ? AND r.state = 'failed' AND r.finished_at > ?`, workspac
 // NextAutoUpdate is the card auto-update takes next for a workspace: a
 // confident verdict that asks for action, never tried before, the most
 // urgent first. It returns ErrNotFound when there is none.
-func (s *Store) NextAutoUpdate(ctx context.Context, workspaceID int64) (model.Card, error) {
+func (s *Store) NextAutoUpdate(ctx context.Context, workspaceID int64, kinds []model.Kind) (model.Card, error) {
+	if len(kinds) == 0 {
+		return model.Card{}, ErrNotFound
+	}
+	args := []any{workspaceID}
+	for _, k := range kinds {
+		args = append(args, string(k))
+	}
 	var id int64
 	err := s.db.QueryRowContext(ctx, `
 SELECT c.id FROM cards c
 WHERE c.workspace_id = ? AND c.column_name = 'new' AND c.verdict IN ('breaking', 'act_by_date', 'worth_implementing')
+  AND c.kind IN (`+strings.TrimSuffix(strings.Repeat("?, ", len(kinds)), ", ")+`)
   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.card_id = c.id)
-ORDER BY `+boardOrder+` LIMIT 1`, workspaceID).Scan(&id)
+ORDER BY `+boardOrder+` LIMIT 1`, args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Card{}, ErrNotFound
 	}
