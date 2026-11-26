@@ -3,6 +3,7 @@ package mapper
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -413,6 +414,33 @@ func TestSkipsInstalledAndVendoredCode(t *testing.T) {
 		"app/requirements.txt":                 "flask==3.0.0\n",
 	})
 	diffLines(t, got, []string{"library PyPI flask 3.0.0 @ app/requirements.txt:1"})
+}
+
+// A few kilobytes of ARG references must not become megabytes of image
+// name: what a Dockerfile costs to read stays in proportion to its size.
+func TestDockerfileArgsExpandWithinBounds(t *testing.T) {
+	const n = 4096
+	big := "ARG A=" + strings.Repeat("x", n) + "\nFROM " + strings.Repeat("$A", n) + "\n"
+	wide := "ARG B=node\nARG T=" + strings.Repeat("1", 300) + "\nFROM ${B}:${T}${T}\n"
+	for name, src := range map[string]string{"long value, many references": big, "result past the bound": wide} {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		res, err := Map(fstest.MapFS{"Dockerfile": {Data: []byte(src)}}, DefaultLimits)
+		runtime.ReadMemStats(&after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range res.Items {
+			t.Errorf("%s: image item of %d bytes", name, len(it.Name))
+		}
+		if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 8<<20 {
+			t.Errorf("%s: mapping a %d-byte Dockerfile allocated %d bytes", name, len(src), alloc)
+		}
+	}
+	// References that stay within the bound are still filled in.
+	got := mapFiles(t, map[string]string{"Dockerfile": "ARG NODE=20\nARG BASE=node\nFROM ${BASE}:${NODE:-18}-alpine AS build\nFROM build\n"})
+	diffLines(t, got, []string{"image docker node 20-alpine @ Dockerfile:3"})
 }
 
 func TestEvidenceSnippetsAndHighlights(t *testing.T) {

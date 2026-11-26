@@ -62,8 +62,15 @@ func splitImage(ref string) (name, version string) {
 	return name, version
 }
 
+// maxImageRef bounds an image reference, before and after ARG defaults are
+// filled in, so that what a Dockerfile costs to read stays in proportion to
+// its size. A repository name is at most 255 bytes; a tag and a digest add a
+// little over 200.
+const maxImageRef = 512
+
 // dockerfile reads the base images of each build stage. ARG defaults are
-// filled in; stages built FROM an earlier stage, and scratch, are skipped.
+// filled in; stages built FROM an earlier stage, and scratch, are skipped,
+// and so is a reference longer than maxImageRef.
 func (m *mapping) dockerfile(p string) {
 	f := m.read(p, m.lim.MaxFileSize, false)
 	if f == nil {
@@ -73,7 +80,7 @@ func (m *mapping) dockerfile(p string) {
 	stages := map[string]bool{}
 	for i, line := range f.lines {
 		if mm := argRE.FindStringSubmatch(line); mm != nil {
-			if mm[2] != "" {
+			if mm[2] != "" && len(mm[2]) <= maxImageRef {
 				args[mm[1]] = strings.Trim(mm[2], `"'`)
 			}
 			continue
@@ -82,9 +89,12 @@ func (m *mapping) dockerfile(p string) {
 		if mm == nil {
 			continue
 		}
-		ref := expandArgs(mm[1], args)
+		ref, ok := "", false
+		if len(mm[1]) <= maxImageRef {
+			ref, ok = expandArgs(mm[1], args)
+		}
 		lower := strings.ToLower(ref)
-		skip := lower == "scratch" || stages[lower] || strings.Contains(ref, "$")
+		skip := !ok || lower == "scratch" || stages[lower] || strings.Contains(ref, "$")
 		if mm[2] != "" {
 			stages[strings.ToLower(mm[2])] = true
 		}
@@ -96,17 +106,28 @@ func (m *mapping) dockerfile(p string) {
 	}
 }
 
-func expandArgs(s string, args map[string]string) string {
-	return argRefRE.ReplaceAllStringFunc(s, func(ref string) string {
+// expandArgs fills in ARG references. It reports false, and stops filling
+// them in, once the result would be longer than maxImageRef.
+func expandArgs(s string, args map[string]string) (string, bool) {
+	n := len(s)
+	out := argRefRE.ReplaceAllStringFunc(s, func(ref string) string {
+		if n > maxImageRef {
+			return ""
+		}
 		mm := argRefRE.FindStringSubmatch(ref)
-		if v, ok := args[mm[1]]; ok {
-			return v
+		v, ok := args[mm[1]]
+		if !ok {
+			v = ref
+			if mm[2] != "" {
+				v = mm[2]
+			}
 		}
-		if mm[2] != "" {
-			return mm[2]
+		if n += len(v) - len(ref); n > maxImageRef {
+			return ""
 		}
-		return ref
+		return v
 	})
+	return out, n <= maxImageRef
 }
 
 // compose reads the images a Compose file runs.
