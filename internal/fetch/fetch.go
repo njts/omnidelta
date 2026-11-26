@@ -109,6 +109,10 @@ func (f *Fetcher) Versioned(ctx context.Context, src model.Source, used string) 
 	return entries, nil
 }
 
+// maxMajors is how many major versions after the one in use are looked up
+// by tag on one read; each costs a call or two through the connector.
+const maxMajors = 10
+
 func (f *Fetcher) releases(ctx context.Context, owner, repo, used string) ([]Entry, error) {
 	rels, err := f.GitHub.Releases(ctx, owner, repo, 100)
 	if err != nil {
@@ -124,8 +128,12 @@ func (f *Fetcher) releases(ctx context.Context, owner, repo, used string) ([]Ent
 	}
 	// The first release of each major version since the one in use is where
 	// breaking changes are announced; older ones fall off the first page.
-	if u, ok := ParseVersion(used); ok {
-		for m := u.Major + 1; m <= latest; m++ {
+	// Tags are upstream's to choose, so at most maxMajors are looked up,
+	// counted so that no version number, however large, can overflow, and
+	// none once ctx ends.
+	if u, ok := ParseVersion(used); ok && latest > u.Major {
+		for i := 1; i <= min(latest-u.Major, maxMajors) && ctx.Err() == nil; i++ {
+			m := u.Major + i
 			for _, tag := range []string{fmt.Sprintf("v%d.0.0", m), fmt.Sprintf("%d.0.0", m)} {
 				if have[tag] {
 					break

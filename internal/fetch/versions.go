@@ -17,14 +17,25 @@ type Version struct {
 var versionRE = regexp.MustCompile(`^[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?([-.]?(?:a|b|rc|alpha|beta|pre|dev)[\w.]*)?`)
 
 // ParseVersion reads a version from a tag or a version string, ignoring a
-// leading v and anything after the numbers but a pre-release marker.
+// leading v and anything after the numbers but a pre-release marker. A
+// number too large for an int is not a version.
 func ParseVersion(s string) (Version, bool) {
 	mm := versionRE.FindStringSubmatch(strings.TrimSpace(s))
 	if mm == nil {
 		return Version{}, false
 	}
-	n := func(s string) int { v, _ := strconv.Atoi(s); return v }
-	return Version{Major: n(mm[1]), Minor: n(mm[2]), Patch: n(mm[3]), Pre: mm[4] != ""}, true
+	var n [3]int
+	for i, part := range mm[1:4] {
+		if part == "" {
+			continue
+		}
+		v, err := strconv.Atoi(part)
+		if err != nil {
+			return Version{}, false
+		}
+		n[i] = v
+	}
+	return Version{Major: n[0], Minor: n[1], Patch: n[2], Pre: mm[4] != ""}, true
 }
 
 // Less orders versions; a pre-release comes before its release.

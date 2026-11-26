@@ -48,6 +48,11 @@ func TestParseVersion(t *testing.T) {
 	if _, ok := ParseVersion("nightly"); ok {
 		t.Error("a word parsed as a version")
 	}
+	for _, s := range []string{"v99999999999999999999", "1.99999999999999999999", "2.0.99999999999999999999"} {
+		if v, ok := ParseVersion(s); ok {
+			t.Errorf("ParseVersion(%q) = %+v: a number too large for an int is not a version", s, v)
+		}
+	}
 	if a, _ := ParseVersion("2.0.0-rc.1"); !a.Less(Version{2, 0, 0, false}) {
 		t.Error("a pre-release must come before its release")
 	}
@@ -168,6 +173,73 @@ func TestVersionedReleasesFollowTheMigrationGuide(t *testing.T) {
 	}
 	if !strings.Contains(v1.Text(), "openai.ChatCompletion.create") {
 		t.Error("the migration guide's text is missing from the entry")
+	}
+}
+
+// hugeTags publishes releases whose tags claim very large majors, and
+// counts the lookups by tag; none of those tags exist.
+type hugeTags struct {
+	fakeGitHub
+	tags    []string
+	lookups int
+}
+
+func (h *hugeTags) Releases(_ context.Context, owner, repo string, n int) ([]github.Release, error) {
+	var out []github.Release
+	for _, t := range h.tags {
+		out = append(out, github.Release{Tag: t, Prerelease: true})
+	}
+	return out, nil
+}
+
+func (h *hugeTags) ReleaseByTag(_ context.Context, owner, repo, tag string) (github.Release, error) {
+	h.lookups++
+	return github.Release{}, errors.New("404")
+}
+
+// Upstream chooses its tags, and a repo the version in use: neither can
+// make one read look up more than a few majors.
+func TestVersionedReleasesLookUpAFewMajorsAtMost(t *testing.T) {
+	src := model.Source{URL: "https://github.com/up/lib/releases", Kind: "releases"}
+	for _, tt := range []struct {
+		tags []string
+		used string
+		max  int
+	}{
+		{[]string{"v99999999999999999999"}, "v1", 0},  // not a version
+		{[]string{"v9223372036854775807"}, "v1", 2 * maxMajors},
+		{[]string{"v100001.0.0"}, "1.0.0", 2 * maxMajors},
+		{[]string{"v4.2.2"}, "v99999999999999999999", 0}, // the version in use is not one
+		{[]string{"v9223372036854775807"}, "v9223372036854775807", 0},
+		{[]string{"v3.0.0"}, "v1", 4}, // v2.0.0 and 2.0.0, then 3.0.0 is on the page
+	} {
+		h := &hugeTags{tags: tt.tags}
+		done := make(chan error, 1)
+		go func() {
+			_, err := (&Fetcher{GitHub: h}).Versioned(context.Background(), src, tt.used)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("tags %v, in use %s: the read did not return", tt.tags, tt.used)
+		}
+		if h.lookups > tt.max {
+			t.Errorf("tags %v, in use %s: %d lookups by tag, want at most %d", tt.tags, tt.used, h.lookups, tt.max)
+		}
+	}
+	// A read stops looking up tags once its context ends.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	h := &hugeTags{tags: []string{"v50.0.0"}}
+	if _, err := (&Fetcher{GitHub: h}).Versioned(ctx, src, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if h.lookups != 0 {
+		t.Errorf("%d lookups after the context ended", h.lookups)
 	}
 }
 
