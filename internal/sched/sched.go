@@ -60,6 +60,21 @@ func (t *Ticker) Now(ctx context.Context) bool {
 	return true
 }
 
+// Last reports when the last tick ran.
+func (t *Ticker) Last() time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.last
+}
+
+// Period is the time between ticks while the Sprite is awake.
+func (t *Ticker) Period() time.Duration {
+	if t.Every == 0 {
+		return time.Hour
+	}
+	return t.Every
+}
+
 // SpriteSocket is the Sprite's local API, reachable only inside a Sprite.
 const SpriteSocket = "/.sprite/api.sock"
 

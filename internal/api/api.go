@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/njts/omnidelta/internal/discover"
 	"github.com/njts/omnidelta/internal/fly"
@@ -129,6 +130,7 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("POST /api/apps/{owner}/{repo}/launch", s.launchApp)
 	s.mux.HandleFunc("GET /api/updates", s.updates)
 	s.mux.HandleFunc("GET /api/activity", s.activity)
+	s.mux.HandleFunc("GET /api/agent", s.agent)
 	s.mux.HandleFunc("GET /api/fly/apps", s.flyApps)
 	s.mux.HandleFunc("GET /api/settings/fly", s.getFly)
 	s.mux.HandleFunc("PUT /api/settings/fly", s.setFly)
@@ -618,6 +620,37 @@ func (s *Server) fixCard(w http.ResponseWriter, r *http.Request) {
 	}
 	s.fixes.Start(c.ID)
 	writeJSON(w, http.StatusAccepted, c)
+}
+
+// clock is a ticker that can say when it last ticked and how often it ticks.
+type clock interface {
+	Last() time.Time
+	Period() time.Duration
+}
+
+// agent answers what the agent watches, when it checks, what it is doing,
+// and what it did in the last seven days.
+func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
+	f, err := s.store.Agent(r.Context(), time.Now().Add(-7*24*time.Hour))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := Agent{Apps: f.Apps, Dependencies: f.Dependencies, Sources: f.Sources, Busy: []string{},
+		Week: AgentWeek{Checked: f.Checked, Read: f.Read, Changes: f.Changes, Judged: f.Judged, Updates: f.Updates,
+			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed}}
+	if !f.LastFetch.IsZero() {
+		out.LastCheck = f.LastFetch.UTC().Format(time.RFC3339)
+	}
+	if c, ok := s.ticker.(clock); ok && !c.Last().IsZero() {
+		out.NextCheck = c.Last().Add(c.Period()).UTC().Format(time.RFC3339)
+	}
+	if s.busy != nil {
+		if b := s.busy(); b != nil {
+			out.Busy = b
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) attention(w http.ResponseWriter, r *http.Request) {

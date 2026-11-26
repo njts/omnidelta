@@ -113,7 +113,7 @@ export function StackPage({ workspaceId, embedded }: { workspaceId?: number; emb
     return (
       <EmptyState title="No repo here">
         <p>
-          Nothing is watched at this address. <Link to="/">Back to repos</Link>
+          Nothing is watched at this address. <Link to="/">Back to the agent</Link>
         </p>
       </EmptyState>
     );

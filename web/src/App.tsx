@@ -3,6 +3,7 @@ import { useLiveEvents } from "./api/live";
 import { useWorkspaces } from "./api/queries";
 import { Masthead } from "./components/Masthead";
 import { ActivityPage } from "./pages/ActivityPage";
+import { AgentPage } from "./pages/AgentPage";
 import { AppPage } from "./pages/AppPage";
 import { AppsPage } from "./pages/AppsPage";
 import { FlowPage } from "./pages/FlowPage";
@@ -32,7 +33,8 @@ export function App() {
       <Masthead live={live} />
       <main id="main" tabIndex={-1}>
         <Routes>
-          <Route path="/" element={<UpdatesPage />} />
+          <Route path="/" element={<AgentPage />} />
+          <Route path="/updates" element={<UpdatesPage />} />
           <Route path="/apps" element={<AppsPage />} />
           <Route path="/apps/:owner/:repo" element={<AppPage tab="updates" />} />
           <Route path="/apps/:owner/:repo/flow" element={<AppPage tab="flow" />} />

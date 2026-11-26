@@ -4,7 +4,7 @@
  * asks for you. The label says what is counted; screen readers hear both.
  */
 export function Flaps({ n, label, accent = false }: { n: number; label: string; accent?: boolean }) {
-  const digits = String(Math.max(0, Math.min(Math.round(n), 999)))
+  const digits = String(Math.max(0, Math.min(Math.round(n), 99999)))
     .padStart(2, "0")
     .split("");
   const lead = n < 10 ? 1 : 0;

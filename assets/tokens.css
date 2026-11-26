@@ -42,6 +42,10 @@
   --color-on-frame: #F6F5F0;    /* 16.9:1 on the frame */
   --color-on-frame-muted: #A3A198; /* 7.2:1 on the frame */
   --color-frame-line: #3A3934;  /* hairlines and flap hinges on the frame */
+  --color-frame-raised: #23231F; /* a panel or a flap on the frame */
+  --color-frame-done: #7BD49A;  /* status on the frame: 10.5:1 */
+  --color-frame-attention: #FF9F5A; /* 9.3:1 */
+  --color-frame-failure: #FF8A80; /* 8.2:1 */
 
   /* Verdict colours. Functional only. */
   --color-status-breaking: #B3261E;
@@ -133,6 +137,7 @@
     --color-on-frame: #F0EFE9;
     --color-on-frame-muted: #A3A198;
     --color-frame-line: #33322D;
+    --color-frame-raised: #161614;
     --color-status-breaking: #FF8A80;
     --color-status-dated: #FF9F5A;
     --color-status-worth: #7BD49A;

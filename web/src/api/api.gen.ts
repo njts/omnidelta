@@ -297,3 +297,29 @@ export interface FlySettings {
   org: string;
   token?: string;
 }
+/**
+ * Agent is the answer of GET /api/agent: what the agent watches, when it
+ * checks, what it is doing, and the work it did in the last seven days.
+ */
+export interface Agent {
+  apps: number /* int */; // watched
+  dependencies: number /* int */; // confirmed, across watched apps
+  sources: number /* int */; // official or unsure sources they are watched through
+  lastCheck?: string; // RFC 3339: when sources were last read
+  nextCheck?: string; // RFC 3339: when the next check is due, while the Sprite is awake
+  busy: string[]; // work in progress, such as "drafting fixes"
+  week: AgentWeek;
+}
+/**
+ * AgentWeek is the agent's work in the last seven days.
+ */
+export interface AgentWeek {
+  checked: number /* int */; // sources fetched
+  read: number /* int */; // releases, changelog sections and pages read
+  changes: number /* int */; // changes found in them
+  judged: number /* int */; // changes judged against an app's code
+  updates: number /* int */; // judged to touch the code
+  drafted: number /* int */; // fixes drafted and tested
+  merged: number /* int */;
+  deployed: number /* int */;
+}

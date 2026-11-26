@@ -265,3 +265,27 @@ type FlySettings struct {
 	Org   string `json:"org"`
 	Token string `json:"token,omitempty"`
 }
+
+// Agent is the answer of GET /api/agent: what the agent watches, when it
+// checks, what it is doing, and the work it did in the last seven days.
+type Agent struct {
+	Apps         int       `json:"apps"`                // watched
+	Dependencies int       `json:"dependencies"`        // confirmed, across watched apps
+	Sources      int       `json:"sources"`             // official or unsure sources they are watched through
+	LastCheck    string    `json:"lastCheck,omitempty"` // RFC 3339: when sources were last read
+	NextCheck    string    `json:"nextCheck,omitempty"` // RFC 3339: when the next check is due, while the Sprite is awake
+	Busy         []string  `json:"busy"`                // work in progress, such as "drafting fixes"
+	Week         AgentWeek `json:"week"`
+}
+
+// AgentWeek is the agent's work in the last seven days.
+type AgentWeek struct {
+	Checked  int `json:"checked"` // sources fetched
+	Read     int `json:"read"`    // releases, changelog sections and pages read
+	Changes  int `json:"changes"` // changes found in them
+	Judged   int `json:"judged"`  // changes judged against an app's code
+	Updates  int `json:"updates"` // judged to touch the code
+	Drafted  int `json:"drafted"` // fixes drafted and tested
+	Merged   int `json:"merged"`
+	Deployed int `json:"deployed"`
+}

@@ -11,7 +11,7 @@ const liveText: Record<LiveState, string> = {
   offline: "Offline: changes show after a reload",
 };
 
-/** The name, the five places, and whether the page is live. Updates counts what asks for you. */
+/** The name, the places, and whether the page is live. Updates counts what asks for you. */
 export function Masthead({ live }: { live: LiveState }) {
   const updates = useUpdates();
   const waiting = updates.data ? attentionCount(updates.data.apps) : 0;
@@ -23,6 +23,9 @@ export function Masthead({ live }: { live: LiveState }) {
       </Link>
       <nav aria-label="Main">
         <NavLink to="/" end>
+          Agent
+        </NavLink>
+        <NavLink to="/updates">
           Updates
           {waiting > 0 && (
             <span className="nav-count">

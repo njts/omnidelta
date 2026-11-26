@@ -17,6 +17,7 @@ export const keys = {
   updates: ["updates"] as const,
   board: ["updates", "closed"] as const, // the updates with the ones closed lately, for the board
   activity: ["activity"] as const,
+  agent: ["agent"] as const,
   fly: ["fly"] as const,
   flyApps: ["fly-apps"] as const,
 };
@@ -158,6 +159,9 @@ export const useBoardUpdates = (enabled = true) =>
   useQuery({ queryKey: keys.board, queryFn: () => client.updates(true), enabled });
 
 export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: client.activity });
+
+/** What the agent watches, when it checks, and its week; refreshed each minute and on every event. */
+export const useAgent = () => useQuery({ queryKey: keys.agent, queryFn: client.agent, refetchInterval: 60_000 });
 
 export const useFly = () => useQuery({ queryKey: keys.fly, queryFn: client.fly });
 

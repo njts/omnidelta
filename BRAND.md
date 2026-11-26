@@ -38,6 +38,8 @@ The mark is drawn as filled paths only: no strokes and no font glyphs.
 | Frame: the top bar and split flaps | `#141413` | | `#000000` | |
 | Text on the frame | `#F6F5F0` | 16.9:1 | `#F0EFE9` | 18.4:1 |
 | Quiet text on the frame | `#A3A198` | 7.2:1 | `#A3A198` | 8.6:1 |
+| A panel or flap on the frame | `#23231F` | | `#161614` | |
+| Done, needs you, failed: on the frame | `#7BD49A` `#FF9F5A` `#FF8A80` | 10.5, 9.3, 8.2:1 | the same | |
 | Breaking | `#B3261E` | 6.0:1 | `#FF8A80` | 8.2:1 |
 | Act by date | `#9A4600` | 5.9:1 | `#FF9F5A` | 9.3:1 |
 | Worth implementing | `#1E6B3A` | 6.0:1 | `#7BD49A` | 10.5:1 |

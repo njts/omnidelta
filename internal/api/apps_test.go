@@ -175,3 +175,13 @@ func TestTheBoardGetsClosedUpdatesAndMovesWholeUpgrades(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentSaysWhatItWatches(t *testing.T) {
+	srv, st, _ := newAppsAPI(t)
+	ctx := context.Background()
+	st.CreateWorkspace(ctx, "njts", "shop")
+	got := decode[Agent](t, call(t, srv, http.MethodGet, "/api/agent", ""))
+	if got.Apps != 1 || got.Busy == nil {
+		t.Errorf("agent = %+v, want 1 watched app and a list of work in progress", got)
+	}
+}

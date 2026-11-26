@@ -67,6 +67,7 @@ export const client = {
   launchApp: (owner: string, repo: string) => request<api.App>(`${appPath(owner, repo)}/launch`, post()),
   updates: (closed = false) => request<api.Updates>(`/api/updates${closed ? "?closed=1" : ""}`),
   activity: () => request<model.Activity[]>("/api/activity"),
+  agent: () => request<api.Agent>("/api/agent"),
   flyApps: () => request<api.FlyApp[]>("/api/fly/apps"),
   fly: () => request<api.FlyStatus>("/api/settings/fly"),
   setFly: (body: api.FlySettings) => request<api.FlyStatus>("/api/settings/fly", { method: "PUT", body: JSON.stringify(body) }),

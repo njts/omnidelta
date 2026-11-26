@@ -45,6 +45,7 @@ function apply(qc: QueryClient, e: Event): void {
       void qc.invalidateQueries({ queryKey: ["app"] });
       void qc.invalidateQueries({ queryKey: keys.updates });
       void qc.invalidateQueries({ queryKey: keys.activity });
+      void qc.invalidateQueries({ queryKey: keys.agent });
       return;
     case EventTypeStackUpdated:
       void qc.invalidateQueries({ queryKey: keys.stack(e.workspaceId) });
@@ -58,6 +59,7 @@ function apply(qc: QueryClient, e: Event): void {
       void qc.invalidateQueries({ queryKey: keys.updates });
       void qc.invalidateQueries({ queryKey: keys.apps });
       void qc.invalidateQueries({ queryKey: keys.activity });
+      void qc.invalidateQueries({ queryKey: keys.agent });
   }
 }
 

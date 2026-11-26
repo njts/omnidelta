@@ -6,7 +6,7 @@
 **Omnidelta keeps the apps you built up to date, the way an app store keeps installed apps up to date.**
 Watch an app and you see every update that touches its code. Turn on Auto-update and Omnidelta fixes, tests, merges and deploys on its own.
 
-<img src="docs/board.png" alt="The Updates board: a column per stage, from To do to Done, with the demo app's updates as cards." width="840">
+<img src="docs/agent.png" alt="The Agent page: what Omnidelta read, judged and drafted this week, what waits for you, and its console: what it watches, when it checks next, and its week on split flaps." width="840">
 
 ## Who it is for
 
@@ -50,7 +50,7 @@ Updates open as a board: one column per stage, from To do to Done, and a lane fo
 
 Keyboard: Space picks a card up, the arrow keys carry it, Space drops it. Prefer one row per update, grouped by app? Press **List**.
 
-<img src="docs/updates.png" alt="The Updates page as a list: an app's updates, one row each, with a status and one button." width="840">
+<img src="docs/board.png" alt="The Updates board: a column per stage, from To do to Done, with the demo app's updates as cards." width="840">
 
 ## Flow, live
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/njts/omnidelta/internal/model"
 )
@@ -125,5 +126,46 @@ func TestClosedUpdatesLeaveOutWhatTheDeciderSetAside(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "unsure-skipped,skipped,merged" {
 		t.Errorf("closed updates = %v, want the one skipped last first, then skipped, then merged", got)
+	}
+}
+
+func TestAgentCountsWhatItWatchesAndItsWeek(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ws, err := s.CreateWorkspace(ctx, "acme", "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveMappedStack(ctx, ws.ID, "abc", []model.StackItem{
+		{Kind: model.ItemKindLibrary, Ecosystem: "PyPI", Name: "stripe", Label: "stripe", Version: "5.5.0", Direct: true},
+		{Kind: model.ItemKindLibrary, Ecosystem: "PyPI", Name: "flask", Label: "Flask", Version: "2.2.2", Direct: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConfirmStack(ctx, ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: "stripe 13", Kind: model.KindAPIChange,
+		Verdict: model.VerdictBreaking, Confidence: 0.9, Column: model.ColumnNew, Dependency: "PyPI:stripe", Target: "13.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(ctx, c.ID, "Drafting"); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := s.Agent(ctx, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Apps != 1 || f.Dependencies != 2 || f.Updates != 1 || f.Drafted != 1 || f.Merged != 0 {
+		t.Errorf("facts = %+v, want 1 app, 2 dependencies, 1 update, 1 fix drafted", f)
+	}
+	later, err := s.Agent(ctx, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if later.Updates != 0 || later.Drafted != 0 || later.Dependencies != 2 {
+		t.Errorf("since an hour from now: %+v, want no work, the same stack", later)
 	}
 }

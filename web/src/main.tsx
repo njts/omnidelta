@@ -14,6 +14,7 @@ import "./styles/report.css";
 import "./styles/apps.css";
 import "./styles/signs.css";
 import "./styles/flow.css";
+import "./styles/agent.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
