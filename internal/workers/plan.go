@@ -1,10 +1,12 @@
 package workers
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -59,6 +61,97 @@ func Plan(dir string, p Patch) (before, after []Job) {
 		}
 	}
 	return before, planJobs(dir, wfs, changed)
+}
+
+// GateFiles lists the files a patch changes that decide how it is tested:
+// CI workflow files, the scripts their run steps name by path (and the
+// Makefile of a folder whose steps run make), and the scripts of a
+// package.json. A patch that edits them could pass tests it rewrote, so it
+// is never merged with no person present. Test files themselves may change:
+// a migration updates the tests that use what it changes.
+func GateFiles(dir string, p Patch) []string {
+	gate := map[string]bool{}
+	named := ciNamedFiles(dir, workflowsIn(dir))
+	for _, name := range p.Changed() {
+		if isWorkflow(name) || named[name] {
+			gate[name] = true
+		}
+	}
+	for name, b := range p.Files {
+		if path.Base(name) == "package.json" && scriptsChanged(filepath.Join(dir, filepath.FromSlash(name)), b) {
+			gate[name] = true
+		}
+	}
+	for _, name := range p.Deleted {
+		if path.Base(name) == "package.json" {
+			gate[name] = true
+		}
+	}
+	out := make([]string, 0, len(gate))
+	for name := range gate {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// scriptExts are the files a CI step runs by naming them.
+var scriptExts = map[string]bool{".sh": true, ".bash": true, ".py": true, ".js": true, ".mjs": true, ".cjs": true,
+	".ts": true, ".rb": true, ".pl": true, ".ps1": true}
+
+// ciNamedFiles are the repo files the workflows' run steps name: scripts run
+// by their path, and the Makefile of a folder whose steps run make.
+func ciNamedFiles(dir string, wfs map[string][]byte) map[string]bool {
+	out := map[string]bool{}
+	for _, b := range wfs {
+		var wf workflow
+		if yaml.Unmarshal(b, &wf) != nil {
+			continue
+		}
+		for _, j := range wf.Jobs {
+			for _, s := range j.Steps {
+				at := cleanDir(j.Defaults.Run.WorkingDirectory)
+				if wd := cleanDir(s.WorkingDirectory); wd != "" {
+					at = wd
+				}
+				words := strings.FieldsFunc(s.Run, func(r rune) bool {
+					return r == ' ' || r == '\t' || r == '\n' || strings.ContainsRune(";&|()<>\"'`", r)
+				})
+				for _, w := range words {
+					if w == "make" || strings.HasSuffix(w, "/make") {
+						out[path.Join(at, "Makefile")] = true
+						continue
+					}
+					w = strings.TrimPrefix(w, "./")
+					if !strings.Contains(w, "/") && !scriptExts[path.Ext(w)] || !filepath.IsLocal(w) {
+						continue
+					}
+					name := path.Clean(path.Join(at, w))
+					if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err == nil && fi.Mode().IsRegular() {
+						out[name] = true
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// scriptsChanged reports whether a patched package.json runs other scripts
+// than the one at file: npm test and the like run what they say.
+func scriptsChanged(file string, patched []byte) bool {
+	scripts := func(b []byte) map[string]any {
+		var pkg struct {
+			Scripts map[string]any `json:"scripts"`
+		}
+		json.Unmarshal(b, &pkg)
+		return pkg.Scripts
+	}
+	before, err := os.ReadFile(file)
+	if err != nil {
+		return len(scripts(patched)) > 0
+	}
+	return !reflect.DeepEqual(scripts(before), scripts(patched))
 }
 
 // workflowsIn reads the repo's workflow files, by their path in the repo.

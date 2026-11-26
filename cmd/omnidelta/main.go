@@ -277,7 +277,7 @@ func serve(args []string) error {
 	if ghClient != nil && hasClaude && tokErr == nil {
 		factory := &workers.Sprites{Client: sprites.New(strings.TrimSpace(string(tok)))}
 		fixing = &fix.Service{Store: st, GitHub: ghClient, Apps: apps, Fetch: fetcher, Objects: objects, Log: log,
-			Fixer: &workers.Fixer{Factory: factory, TokenFile: tokenFile, KeyFile: keyFile, Model: fixModel,
+			Fixer: &workers.Fixer{Factory: factory, TokenFile: tokenFile, KeyFile: keyFile, Model: fixModel, ClaudeVersion: workers.ClaudeVersion,
 				Options: func() (string, int) { o := live.Get(); return o.FixModel, o.FixTurns }},
 			Tester:  &workers.Tester{Factory: factory, LimitOf: live.TestLimit},
 			Options: live.Get,

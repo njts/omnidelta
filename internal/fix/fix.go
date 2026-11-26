@@ -277,7 +277,7 @@ func (s *Service) run(cardID int64, auto, held bool) {
 	// it ships only if Auto-update is still on at each step (see ship).
 	if ws.AutoUpdate && ws.Watching && !ws.ReportOnly {
 		s.ship(ctx, w, shipping{card: card, siblings: siblings, wsID: ws.ID, auto: auto, held: held,
-			runID: runID, pr: pr, head: head, passed: passed, left: left})
+			runID: runID, pr: pr, head: head, passed: passed, left: left, gate: workers.GateFiles(snap.Dir, patch)})
 	}
 }
 
@@ -517,6 +517,10 @@ func explain(err error) string {
 		return "Omnidelta opens pull requests only on repos you own, so this repo is in report-only mode."
 	case errors.Is(err, workers.ErrNoChange):
 		return "Claude found nothing to change in the code for this card."
+	case errors.Is(err, workers.ErrCredentialInPatch):
+		return "What Claude returned held the Claude credential it ran with, so it was discarded and nothing was written to GitHub."
+	case errors.Is(err, workers.ErrClaudeVersion):
+		return "The fix worker could not run the Claude Code version fixes are pinned to (" + workers.ClaudeVersion + "), so no fix was drafted. Try again later."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "The run took too long and was stopped."
 	case errors.As(err, &wo):

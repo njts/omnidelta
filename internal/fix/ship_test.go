@@ -353,6 +353,39 @@ func TestShipCarriesSiblingsOnlyWhenTheRuleAllows(t *testing.T) {
 	}
 }
 
+// A change that edits what decides how it is tested passed tests it may
+// have rewritten: it waits for a person, however its tests went.
+func TestShipLeavesChangesToTheirOwnTestsToAPerson(t *testing.T) {
+	yes := true
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "njts", "demo")
+	st.SetReportOnly(ctx, ws.ID, false)
+	ws, _ = st.SetAutoUpdate(ctx, ws.ID, true)
+	card, _ := st.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: "fastlib 2.0 removes fetch()", Kind: model.KindAPIChange,
+		Verdict: model.VerdictBreaking, Confidence: 0.9, Column: model.ColumnInReview})
+	run, _ := st.StartRun(ctx, card.ID, "Drafting")
+	st.FinishRun(ctx, run, store.RunEnd{Step: "Opened", PRNumber: 5, PRNodeID: "PR_node5", HeadSHA: "t3st3d", TestsPassed: &yes})
+	hub := &fakeHub{}
+	gh := hub.server(t)
+	w, _ := gh.ForOwnedRepo(ctx, "njts", "demo", nil, nil)
+	s := &Service{Store: st, GitHub: gh, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ctx: ctx,
+		running: map[int64]bool{}, deploying: map[int64]bool{}, redeploy: map[int64]int64{}}
+	s.ship(ctx, w, shipping{card: card, wsID: ws.ID, auto: true, held: true, runID: run, pr: github.PullRequest{Number: 5, NodeID: "PR_node5"},
+		head: "t3st3d", passed: &yes, gate: []string{".github/workflows/ci.yml", "tests/check.sh"}})
+	got, _ := st.Card(ctx, card.ID)
+	if got.Column != model.ColumnNeedsYou || !strings.Contains(got.Work.Step, "edits .github/workflows/ci.yml, tests/check.sh, which decide how it is tested") {
+		t.Errorf("card in %s, step %q", got.Column, got.Work.Step)
+	}
+	if len(hub.calls) != 0 {
+		t.Errorf("GitHub was asked %v", hub.calls)
+	}
+}
+
 // Release notes read through the connector from a private repo stay off a
 // repo that shows its pull requests to more people.
 func TestPrivateSourcesStayOffPublicRepos(t *testing.T) {

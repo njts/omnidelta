@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +24,19 @@ var FixDomains = []string{"api.anthropic.com"}
 // ErrNoChange means Claude made no change to the repo.
 var ErrNoChange = errors.New("the fix worker changed nothing")
 
+// ClaudeVersion is the Claude Code version fixes run with: the one whose
+// refusal to read process files, and anything outside the repo, was checked
+// with the fix worker's exact command. Change it only after checking a new
+// version the same way.
+const ClaudeVersion = "2.1.319"
+
+// ErrClaudeVersion means a fix worker could not run the pinned Claude Code.
+var ErrClaudeVersion = errors.New("the fix worker does not run the pinned Claude Code")
+
+// ErrCredentialInPatch means what the fix worker returned holds the Claude
+// credential it ran with, so none of it is used.
+var ErrCredentialInPatch = errors.New("the fix worker's change or reply holds the Claude credential")
+
 // Fixer drafts code changes on fix workers.
 type Fixer struct {
 	Factory   Factory
@@ -31,6 +46,10 @@ type Fixer struct {
 	Turns     int // the most turns a fix may take; 40 when zero
 	// Options, when set, name the model and turns as the settings have them now.
 	Options func() (model string, turns int)
+	// ClaudeVersion, when set, is the only Claude Code version a fix runs
+	// with: a worker with another is given this one before its network is
+	// limited, and one that cannot have it is not used.
+	ClaudeVersion string
 }
 
 // options are the model and turns for the next fix.
@@ -80,11 +99,22 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 		return Patch{}, err
 	}
 	progress("Starting a fix worker")
-	m, err := f.Factory.New(ctx, workerName("od-fix", id), FixDomains)
+	name := workerName("od-fix", id)
+	var m Machine
+	if p, ok := f.Factory.(Preparer); ok && f.ClaudeVersion != "" {
+		m, err = p.NewPrepared(ctx, name, FixDomains, func(m Machine) error { return pinClaude(ctx, m, f.ClaudeVersion) })
+	} else {
+		m, err = f.Factory.New(ctx, name, FixDomains)
+	}
 	if err != nil {
 		return Patch{}, err
 	}
 	defer m.Delete(context.WithoutCancel(ctx))
+	if f.ClaudeVersion != "" {
+		if v, err := claudeVersion(ctx, m); err != nil || v != f.ClaudeVersion {
+			return Patch{}, fmt.Errorf("%w: it runs %q, not %s (%v)", ErrClaudeVersion, v, f.ClaudeVersion, err)
+		}
+	}
 
 	progress("Copying the repo to the fix worker")
 	if err := must(m.Run(ctx, BaseEnv, "", bytes.NewReader(repo), "bash", "-c", "mkdir -p "+RepoDir+" && tar -xzf - -C "+RepoDir)); err != nil {
@@ -144,7 +174,86 @@ func (f *Fixer) Fix(ctx context.Context, id, dir, prompt string, progress func(s
 	if patch.Files, err = untarFiles(files.Stdout, 16<<20); err != nil {
 		return Patch{}, err
 	}
+	// The credential was in the environment Claude Code ran in. Whatever
+	// it wrote goes to GitHub, so none of it may carry the credential.
+	if _, secret, _ := strings.Cut(cred, "="); holds(patch, secret) {
+		return Patch{}, ErrCredentialInPatch
+	}
 	return patch, nil
+}
+
+// pinClaude gives a new worker the Claude Code version fixes run with: the
+// image's when it is that one, otherwise installed. It runs before the
+// worker's network is limited, while the worker holds no repo and no token.
+func pinClaude(ctx context.Context, m Machine, version string) error {
+	if v, err := claudeVersion(ctx, m); err == nil && v == version {
+		return nil
+	}
+	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	out, err := m.Run(ictx, BaseEnv, "", nil, "claude", "install", version)
+	if err != nil {
+		return err
+	}
+	if out.Code != 0 {
+		return fmt.Errorf("install Claude Code %s: %s", version, firstLines(string(out.Stderr)+string(out.Stdout), 3))
+	}
+	return nil
+}
+
+// claudeVersion is the version of Claude Code a worker runs.
+func claudeVersion(ctx context.Context, m Machine) (string, error) {
+	out, err := m.Run(ctx, BaseEnv, "", nil, "claude", "--version")
+	if err != nil {
+		return "", err
+	}
+	if out.Code != 0 {
+		return "", fmt.Errorf("claude --version: exit %d", out.Code)
+	}
+	v, _, _ := strings.Cut(strings.TrimSpace(string(out.Stdout)), " ")
+	return v, nil
+}
+
+// holds reports whether any part of the patch carries secret, as it is or
+// base64-encoded.
+func holds(p Patch, secret string) bool {
+	if len(secret) < 8 {
+		return false
+	}
+	forms := secretForms(secret)
+	in := func(s string) bool {
+		for _, f := range forms {
+			if strings.Contains(s, f) {
+				return true
+			}
+		}
+		return false
+	}
+	if in(p.Notes) || in(p.Diff) || in(p.Stat) {
+		return true
+	}
+	for name, b := range p.Files {
+		if in(name) || in(string(b)) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(p.Deleted, in)
+}
+
+// secretForms are the ways secret shows in text: as it is, and base64 in
+// either alphabet at each of the three alignments a longer text can give it,
+// without the characters its neighbours share.
+func secretForms(secret string) []string {
+	forms := []string{secret}
+	for pad, skip := range []int{0, 2, 3} {
+		enc := base64.StdEncoding.EncodeToString(append(make([]byte, pad), secret...))
+		if len(enc)-4-skip < 8 {
+			continue
+		}
+		core := enc[skip : len(enc)-4]
+		forms = append(forms, core, strings.NewReplacer("+", "-", "/", "_").Replace(core))
+	}
+	return forms
 }
 
 // ClaudeArgs are the fix worker's Claude Code flags: file tools only, no

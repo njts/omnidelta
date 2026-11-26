@@ -28,6 +28,7 @@ type shipping struct {
 	head     string   // the commit the tests ran on
 	passed   *bool    // the tests after the change: nil when none ran
 	left     []string // tested files the commit could not include
+	gate     []string // files the change edits that decide how it is tested
 }
 
 // ship merges a tested change and deploys it, for an app with auto-update
@@ -56,6 +57,11 @@ func (s *Service) ship(ctx context.Context, w *github.Writer, sh shipping) {
 		return
 	case !sh.held:
 		hold("Not merged: another update of this app was running at the same time, so this one waits for you.")
+		return
+	case len(sh.gate) > 0:
+		// Tests a change rewrote are no gate: such a change is merged by a
+		// person. A change that leaves them alone is tested as CI tests now.
+		hold("Not merged: the change edits " + strings.Join(sh.gate, ", ") + ", which decide how it is tested, so it waits for you.")
 		return
 	}
 	if reserved := s.reserved(sh.siblings); len(reserved) > 0 {

@@ -73,11 +73,30 @@ type Sprites struct {
 }
 
 func (s *Sprites) New(ctx context.Context, name string, allow []string) (Machine, error) {
+	return s.NewPrepared(ctx, name, allow, nil)
+}
+
+// Preparer is a Factory that can set a worker up before its network is
+// limited: the setup may need to download, and the worker holds nothing yet.
+type Preparer interface {
+	NewPrepared(ctx context.Context, name string, allow []string, setup func(Machine) error) (Machine, error)
+}
+
+// NewPrepared makes a worker, runs setup on it while its network is still
+// open, then limits the network to allow. A worker whose setup fails is
+// deleted.
+func (s *Sprites) NewPrepared(ctx context.Context, name string, allow []string, setup func(Machine) error) (Machine, error) {
 	sp, err := s.create(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("create worker %s: %w", name, err)
 	}
 	m := &spriteMachine{s: sp, client: s.Client, name: name}
+	if setup != nil {
+		if err := setup(m); err != nil {
+			m.Delete(context.WithoutCancel(ctx))
+			return nil, fmt.Errorf("prepare worker %s: %w", name, err)
+		}
+	}
 	if allow == nil {
 		return m, nil // a deploy worker: see Deployer
 	}
