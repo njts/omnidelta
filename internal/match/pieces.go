@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,8 +44,8 @@ const (
 // Left out: tests, generated and minified files, migrations, translations
 // and fixtures. A release note is about how an app uses a dependency, and
 // these are not where it does, or would match a search for the words alone.
-// Lines that look like credentials are blanked, and a piece holding a
-// private key is left out, so no secret reaches the index.
+// Credentials are blanked where they can be recognised (see blank), and
+// every piece that touches a private key block is left out.
 func (ix *Index) Pieces(limit int, deps []string) ([]Piece, int) {
 	ranks := make([][]file, 3)
 	for _, f := range ix.files {
@@ -135,13 +136,18 @@ func (ix *Index) Lines(file string, from, to int) []string {
 	return nil
 }
 
-// cut splits a file into pieces at blank lines.
+// cut splits a file into pieces at blank lines. A private key block is
+// longer than a piece can be, so the blocks are found in the whole file
+// first, and no piece that touches one is kept.
 func cut(f file) []Piece {
+	key := keyLines(f)
 	var out []Piece
 	start := 0
 	flush := func(end int) { // lines[start:end]
-		if p, ok := piece(f, start, end); ok {
-			out = append(out, p)
+		if !slices.Contains(key[start:end], true) {
+			if p, ok := piece(f, start, end); ok {
+				out = append(out, p)
+			}
 		}
 		start = end
 	}
@@ -172,15 +178,17 @@ func piece(f file, start, end int) (Piece, bool) {
 	b.WriteString(f.path)
 	b.WriteByte('\n')
 	content := 0
+	literal := literalValues(f.path)
 	for _, l := range f.lines[start:end] {
-		if strings.Contains(l, "PRIVATE KEY-----") {
+		if opens, closes := keyMarker(l); opens || closes {
 			return Piece{}, false
 		}
-		l = strings.TrimRight(l, " \t\r")
+		// The whole line is blanked before it is cut: a cut can take away
+		// the quote that ends a value.
+		l = blank(strings.TrimRight(l, " \t\r"), literal)
 		if len(l) > maxLine {
 			l = l[:maxLine]
 		}
-		l = blank(l)
 		content += len(strings.Join(strings.Fields(l), ""))
 		b.WriteString(l)
 		b.WriteByte('\n')
@@ -269,12 +277,71 @@ var (
 	keyShapes = regexp.MustCompile(`\b(?:(?:sk|rk|pk)_(?:live|test)_[0-9A-Za-z]{8,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|` +
 		`github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|` +
 		`eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})`)
-	// A value given to a name that says it is secret.
-	secretValue = regexp.MustCompile(`(?i)((?:api[_-]?key|secret|token|passw(?:or)?d|private[_-]?key|access[_-]?key|credentials?)\w*["']?\s*[:=]\s*)(["'])[^"'\s]{8,}(["'])`)
+	// A name that says its value is secret, and what joins the value to it.
+	secretName = `(?i)((?:api[_-]?key|secret|token|passw(?:or)?d|private[_-]?key|access[_-]?key|credentials?)\w*["']?\s*[:=]\s*)`
+	// Its value in quotes, to the closing quote or the end of the line,
+	// spaces included.
+	quotedSecret = regexp.MustCompile(secretName + `(["'])[^"']{8,}(["']|$)`)
+	// Its value without quotes, to whitespace, a quote, a comma or a
+	// semicolon.
+	bareSecret = regexp.MustCompile(secretName + `([^\s"',;]{8,})`)
+	// A password in a URL: scheme://user:password@host.
+	urlPassword = regexp.MustCompile(`(\b[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]*:)[^\s@/]+@`)
 )
 
-// blank replaces what looks like a credential with [blanked].
-func blank(l string) string {
+// blank replaces what looks like a credential with [blanked]: keys by their
+// shape, passwords in URLs, and values given to a name that says they are
+// secret. A value without quotes is blanked only where literal says it is
+// one; in code it is an expression, such as the call that reads the secret.
+// No pattern finds every secret, so this is a filter, not a guarantee.
+func blank(l string, literal bool) string {
 	l = keyShapes.ReplaceAllString(l, "[blanked]")
-	return secretValue.ReplaceAllString(l, "${1}${2}[blanked]${3}")
+	l = urlPassword.ReplaceAllString(l, "${1}[blanked]@")
+	l = quotedSecret.ReplaceAllString(l, "${1}${2}[blanked]${3}")
+	if !literal {
+		return l
+	}
+	return bareSecret.ReplaceAllStringFunc(l, func(m string) string {
+		mm := bareSecret.FindStringSubmatch(m)
+		if strings.HasPrefix(mm[2], "$") {
+			return m // a variable that holds the secret, not the secret
+		}
+		return mm[1] + "[blanked]"
+	})
+}
+
+// literalValues reports whether a value written without quotes in the file
+// is a literal: configuration, scripts and build files.
+func literalValues(p string) bool {
+	base := path.Base(p)
+	switch path.Ext(base) {
+	case ".yml", ".yaml", ".ini", ".cfg", ".toml", ".sh":
+		return true
+	}
+	return strings.HasPrefix(base, "Dockerfile") || base == "Makefile" || base == "Procfile"
+}
+
+// keyMarker reports whether a line begins or ends a private key block, in
+// PEM, OpenSSH or PGP armor. A key written as one escaped string does both.
+func keyMarker(l string) (begin, end bool) {
+	if !strings.Contains(l, "PRIVATE KEY") {
+		return false, false
+	}
+	return strings.Contains(l, "-----BEGIN"), strings.Contains(l, "-----END")
+}
+
+// keyLines marks the lines of f inside a private key block, from its BEGIN
+// line to its END line, or to the end of the file when it has none.
+func keyLines(f file) []bool {
+	in := make([]bool, len(f.lines))
+	open := false
+	for i, l := range f.lines {
+		begin, end := keyMarker(l)
+		open = open || begin
+		in[i] = open || end
+		if end {
+			open = false
+		}
+	}
+	return in
 }

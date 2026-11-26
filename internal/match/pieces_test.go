@@ -1,6 +1,7 @@
 package match
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -111,6 +112,89 @@ func TestPiecesBlankSecrets(t *testing.T) {
 	ix, _ = NewIndex(fstest.MapFS{"deploy.sh": {Data: []byte("#!/bin/sh\ncat > key.pem <<EOF\n" + key + "EOF\n")}})
 	if ps, _ := ix.Pieces(0, nil); len(ps) != 0 {
 		t.Errorf("a piece with a private key is left out, got %v", ps)
+	}
+}
+
+// Credentials written the ways configuration, scripts and code write them
+// are blanked, whole lines before they are cut; what is not a credential,
+// and code that only reads one, stays.
+func TestPiecesBlankCredentialsInEveryForm(t *testing.T) {
+	long := strings.Repeat("L", 300)
+	files := map[string]string{
+		"docker-compose.yml": "services:\n  db:\n    image: postgres:16\n    environment:\n" +
+			"      POSTGRES_PASSWORD: DUMMYpgpass0001\n      SECRET_KEY: DUMMYdjangosecret0003\n" +
+			"      DATABASE_URL: postgres://app:DUMMYurlpass0002@db:5432/app\n      API_TOKEN: ${API_TOKEN}\n",
+		"config.ini":  "[database]\nhost = db.internal\nport = 5432\nuser = app\npassword = DUMMYinipass0004\n",
+		"deploy.sh":   "#!/bin/sh\nset -eu\nexport AWS_SECRET_ACCESS_KEY=DUMMYawsSecretAbcdEFGH0005\nexport API_TOKEN=$VAULT_API_TOKEN\nfly deploy --remote-only\n",
+		"Dockerfile":  "FROM python:3.12-slim\nENV STRIPE_API_KEY=DUMMYstripekey0007\nWORKDIR /app\nCOPY . .\nCMD [\"gunicorn\", \"app:app\"]\n",
+		"settings.py": "import os\nDB_PASSWORD = \"DUMMY spaced pass 0011\"\nAPI_KEY = \"" + long + "\"\ntoken = request.headers.get(\"Authorization\")\nDEBUG = os.environ.get(\"DEBUG\") == \"1\"\n",
+	}
+	fsys := fstest.MapFS{}
+	for p, s := range files {
+		fsys[p] = &fstest.MapFile{Data: []byte(s)}
+	}
+	ix, _ := NewIndex(fsys)
+	ps, _ := ix.Pieces(0, nil)
+	var all strings.Builder
+	for _, p := range ps {
+		all.WriteString(p.Text + "\n")
+	}
+	text := all.String()
+	for _, leak := range []string{"DUMMYpgpass", "DUMMYdjango", "DUMMYurlpass", "DUMMYinipass", "DUMMYawsSecret", "DUMMYstripe", "DUMMY spaced", "LLLLLLLL"} {
+		if strings.Contains(text, leak) {
+			t.Errorf("pieces keep %q:\n%s", leak, text)
+		}
+	}
+	for _, keep := range []string{
+		"image: postgres:16", "DATABASE_URL: postgres://app:[blanked]@db:5432/app", "API_TOKEN: ${API_TOKEN}",
+		"host = db.internal", "export API_TOKEN=$VAULT_API_TOKEN", "fly deploy --remote-only", "FROM python:3.12-slim",
+		`token = request.headers.get("Authorization")`, `API_KEY = "[blanked]"`, `DEBUG = os.environ.get("DEBUG") == "1"`,
+	} {
+		if !strings.Contains(text, keep) {
+			t.Errorf("pieces lost %q:\n%s", keep, text)
+		}
+	}
+}
+
+// A private key block is longer than a piece: wherever it falls, no line of
+// it reaches the index, and the pieces around it are kept.
+func TestPiecesLeaveOutEveryLineOfAPrivateKey(t *testing.T) {
+	var body []string
+	for i := range 49 {
+		body = append(body, fmt.Sprintf("MIIJ%060d", i))
+	}
+	block := func(kind string) string {
+		return "-----BEGIN " + kind + "-----\n" + strings.Join(body, "\n") + "\n-----END " + kind + "-----\n"
+	}
+	files := map[string]string{
+		"unterminated.sh": "#!/bin/sh\ncat > key.pem <<EOF\n" + strings.Split(block("RSA PRIVATE KEY"), "-----END")[0],
+		"pgp.sh":          "#!/bin/sh\ngpg --import <<EOF\n" + block("PGP PRIVATE KEY BLOCK") + "EOF\n",
+		"secret.yaml":     "apiVersion: v1\nkind: Secret\nstringData:\n  tls.key: |\n    " + strings.ReplaceAll(block("PRIVATE KEY"), "\n", "\n    ") + "\n",
+	}
+	for pre := range maxLines {
+		files[fmt.Sprintf("deploy%02d.sh", pre)] = "#!/bin/sh\n" + lines(pre, func(i int) string { return fmt.Sprintf("echo preparing step %d of the release", i) }) +
+			"cat > key.pem <<EOF\n" + block("RSA PRIVATE KEY") + "EOF\n" +
+			lines(12, func(i int) string { return fmt.Sprintf("echo finishing step %d of the release", i) })
+	}
+	fsys := fstest.MapFS{}
+	for p, s := range files {
+		fsys[p] = &fstest.MapFile{Data: []byte(s)}
+	}
+	ix, _ := NewIndex(fsys)
+	ps, _ := ix.Pieces(0, nil)
+	kept := 0
+	for _, p := range ps {
+		for _, l := range body {
+			if strings.Contains(p.Text, l) {
+				t.Fatalf("%s:%d-%d keeps a line of a private key", p.File, p.From, p.To)
+			}
+		}
+		if strings.Contains(p.Text, "finishing step") {
+			kept++
+		}
+	}
+	if kept == 0 {
+		t.Error("the code after a key was left out too")
 	}
 }
 

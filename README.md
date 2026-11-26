@@ -84,7 +84,7 @@ Some release notes describe a behaviour, not a function, so no search for a name
 2. A change that no line names is searched for in its own words: the 3 closest pieces.
 3. Jev decides which piece, if any, uses what changed. Code counts only when Jev is at least 70% sure, and the update says it was found by meaning.
 
-Tests, generated and minified files stay out of the index, and credentials are blanked first. Without Pinecone, changes are found by the names and versions they give.
+Tests, generated and minified files stay out of the index. Before code is sent, keys with a known shape, passwords in URLs and the values of settings named as secrets are blanked, and private key blocks are left out. Without Pinecone, changes are found by the names and versions they give.
 
 ## What it won't do
 
