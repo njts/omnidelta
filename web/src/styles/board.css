@@ -1,8 +1,10 @@
 /* The board: a column for each stage of an update, read left to right like
-   a departure board. Each column is a well with a heading over a heavy
-   rule; its cards sit on the well with a hairline. Dragging fades the
-   columns that would not take the card, and marks the one under it in
-   yellow, like a highlighted line. */
+   a departure board, and a lane for each app, so an app's cards stay
+   together. The column headings stay at the top of the window while the
+   lanes scroll under them. Each cell is a well; cards sit on it with a
+   hairline, and an edge in the colour of their status: orange asks for
+   you, red failed, green is done. Dragging fades what would not take the
+   card, and marks the cell under it in yellow, like a highlighted line. */
 
 .page-board {
   max-width: none;
@@ -10,26 +12,26 @@
 
 .board {
   display: grid;
+}
+
+/* The headings and every lane's row of cells share one set of columns. */
+.b-heads,
+.b-row {
+  display: grid;
   grid-template-columns:
     repeat(4, minmax(var(--board-column), 1fr))
     repeat(2, minmax(var(--board-column-closed), 0.8fr));
-  align-items: stretch; /* every well as tall as the longest, so a card drops anywhere in a column */
-  gap: var(--space-1);
-  overflow-x: auto;
-  padding-bottom: var(--space-2);
-  scroll-snap-type: x proximity;
+  column-gap: var(--space-1);
 }
 
-.b-col {
-  display: grid;
-  align-content: start;
-  min-height: var(--column-min-height);
-  background: var(--color-well);
-  scroll-snap-align: start;
-  transition: opacity 120ms ease-out;
+.b-heads {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--color-paper);
 }
 
-.b-col-head {
+.b-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -38,7 +40,7 @@
   border-bottom: var(--line-rule) solid var(--color-ink);
 }
 
-.b-col-head h2 {
+.b-head h2 {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-weight: var(--weight-bold);
@@ -51,11 +53,91 @@
   line-height: var(--leading-xs);
 }
 
-.b-hint {
-  padding: var(--space-2);
-  color: var(--color-grey-1);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+/* A lane: the app's name over its row of cells. The name stays under the
+   headings while its lane scrolls by. */
+
+.b-lane {
+  padding-top: var(--space-2);
+}
+
+.b-lane + .b-lane {
+  margin-top: var(--space-2);
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.b-lane-only {
+  padding-top: var(--space-1);
+}
+
+.b-lane-head {
+  position: sticky;
+  top: calc(var(--leading-sm) + 2 * var(--space-1) + var(--line-rule));
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-1);
+  background: var(--color-paper);
+}
+
+.b-lane-head h3 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.b-lane-head h3 a {
+  text-decoration: none;
+}
+
+.b-lane-head h3 a:hover {
+  text-decoration: underline;
+}
+
+.b-lane-head .u-auto {
+  margin-left: auto;
+}
+
+.b-lane-toggle {
+  display: grid;
+  place-items: center;
+  width: var(--control-height-tiny);
+  height: var(--control-height-tiny);
+  margin-right: calc(-1 * var(--space-1));
+  padding: 0;
+  border: var(--line-hairline) solid transparent;
+  background: none;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.b-lane-toggle:hover {
+  border-color: var(--color-ink);
+}
+
+.b-chevron {
+  width: var(--leading-xs);
+  height: var(--leading-xs);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  transition: transform 120ms ease-out;
+}
+
+.b-lane-toggle[aria-expanded="false"] .b-chevron {
+  transform: rotate(-90deg);
+}
+
+/* A cell: one app's cards in one column. */
+
+.b-cell {
+  display: grid;
+  align-content: start;
+  min-height: calc(var(--space-8) + var(--space-4));
+  background: var(--color-well);
+  transition: opacity 120ms ease-out;
 }
 
 .b-cards {
@@ -65,57 +147,81 @@
   list-style: none;
 }
 
-.b-cards:empty {
-  display: none;
-}
-
 .b-slot {
   display: grid;
 }
 
+.b-fold {
+  justify-self: start;
+  margin: 0 var(--space-2) var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+/* A card */
+
 .b-card {
   display: grid;
-  gap: calc(var(--space-1) / 2);
   min-width: 0;
-  padding: var(--space-1) var(--space-2) var(--space-2);
   border: var(--line-hairline) solid var(--color-grey-2);
+  border-left: var(--bar-height) solid var(--color-grey-2);
   background: var(--color-card);
-  text-align: left;
   cursor: grab;
   touch-action: manipulation;
 }
 
-.b-card:hover {
-  border-color: var(--color-ink);
+.b-card[data-tone="attention"] {
+  border-left-color: var(--color-status-dated);
+}
+
+.b-card[data-tone="failure"] {
+  border-left-color: var(--color-status-breaking);
+}
+
+.b-card[data-tone="done"] {
+  border-left-color: var(--color-status-worth);
+}
+
+.b-card[data-tone="working"] {
+  border-left-color: var(--color-ink);
+}
+
+.b-card:hover,
+.b-card.is-open {
+  border-top-color: var(--color-ink);
+  border-right-color: var(--color-ink);
+  border-bottom-color: var(--color-ink);
+}
+
+.b-card.is-open {
+  background: color-mix(in srgb, var(--color-accent) 30%, var(--color-card));
 }
 
 .b-card.is-fixed {
   cursor: pointer;
 }
 
-.b-card.is-open {
-  border-color: var(--color-ink);
-  background: color-mix(in srgb, var(--color-accent) 30%, var(--color-card));
-}
-
 .b-card.is-dragging {
   opacity: 0.35;
 }
 
-.b-card:focus-visible {
-  outline-offset: calc(-1 * var(--line-focus));
-}
-
 .b-card-overlay {
-  border-color: var(--color-ink);
+  border-top-color: var(--color-ink);
+  border-right-color: var(--color-ink);
+  border-bottom-color: var(--color-ink);
   cursor: grabbing;
 }
 
-.b-app {
-  color: var(--color-grey-1);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  overflow-wrap: anywhere;
+.b-open {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+  padding: var(--space-1) calc(var(--space-1) * 1.5) calc(var(--space-1) / 2);
+  text-align: left;
+}
+
+.b-open:focus-visible {
+  outline-offset: calc(-1 * var(--line-focus));
 }
 
 .b-what {
@@ -152,12 +258,19 @@
   overflow-wrap: anywhere;
 }
 
+/* Done and Skipped: the name, the version and the outcome. */
+.b-cell-closed .b-title {
+  display: none;
+}
+
+/* The footer: the status at the left, the card's one button at the right. */
 .b-foot {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1);
-  margin-top: calc(var(--space-1) / 2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-1);
+  min-height: calc(var(--control-height-tiny) + var(--space-1));
+  padding: 0 calc(var(--space-1) * 1.5) var(--space-1);
 }
 
 .b-foot .status {
@@ -170,15 +283,8 @@
   height: calc(var(--status-mark) - var(--line-rule));
 }
 
-.b-figure {
-  flex: none;
-  color: var(--color-grey-1);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-}
-
 .b-step {
+  grid-column: 1 / -1;
   overflow: hidden;
   color: var(--color-grey-1);
   font-size: var(--text-xs);
@@ -187,71 +293,128 @@
   text-overflow: ellipsis;
 }
 
-/* Done and Skipped: the name, the version and the outcome. */
-.b-col-closed .b-title,
-.b-col-closed .b-app {
-  display: none;
-}
-
-.b-col-closed .b-card {
-  padding-bottom: var(--space-1);
-}
-
-.b-col-closed .b-name {
-  font-weight: var(--weight-regular);
-}
-
-.b-fold {
-  justify-self: start;
-  margin: 0 var(--space-2) var(--space-2);
+.b-act {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height-tiny);
+  padding: 0 var(--space-1);
+  border: var(--line-hairline) solid var(--color-ink);
+  background: var(--color-card);
+  color: var(--color-ink);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.b-act:hover {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+.b-act:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.b-act-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-weight: var(--weight-regular);
+  text-decoration: underline;
+  text-underline-offset: var(--line-rule);
+}
+
+.b-act-link:hover {
+  background: none;
+  color: var(--color-ink);
+  text-decoration-thickness: var(--line-rule);
 }
 
 /* While a card moves */
 
-.board.is-dragging .b-col.is-not-target {
+.board.is-dragging .b-cell.is-not-target {
   opacity: 0.4;
 }
 
-.board.is-dragging .b-col.is-target {
+.board.is-dragging .b-cell.is-target {
   outline: var(--line-hairline) dashed var(--color-grey-1);
   outline-offset: calc(-1 * var(--line-hairline));
 }
 
-.board.is-dragging .b-col.is-over {
+.board.is-dragging .b-cell.is-over {
   outline: var(--line-focus) solid var(--color-ink);
   outline-offset: calc(-1 * var(--line-focus));
-}
-
-.b-col.is-over .b-col-head {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-.b-col.is-over .b-count {
-  color: var(--color-on-accent);
+  background: color-mix(in srgb, var(--color-accent) 35%, var(--color-well));
 }
 
 .b-card-skeleton {
   display: block;
   height: calc(var(--space-8) + var(--space-3));
-  margin: var(--space-1) var(--space-1) 0;
+  margin: var(--space-1);
   background: var(--color-grey-2);
   opacity: 0.6;
   animation: pulse 1.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .b-col {
+  .b-cell,
+  .b-chevron {
     transition: none;
   }
 }
 
-/* Phones: one column at a time, the next one peeking in. */
+/* Narrower than all six columns (1256 px with the page's margins): the
+   board scrolls sideways, and its headings scroll with it. */
+@media (max-width: 78.5rem) {
+  .board {
+    overflow-x: auto;
+    padding-bottom: var(--space-2);
+  }
+
+  .b-heads,
+  .b-row {
+    min-width: calc(4 * var(--board-column) + 2 * var(--board-column-closed) + 5 * var(--space-1));
+  }
+
+  .b-heads,
+  .b-lane-head {
+    position: static;
+  }
+}
+
+/* Phones: one column at a time, the next one peeking in; an app's name
+   stays in view as its lane scrolls. */
 @media (max-width: 40rem) {
   .board {
-    grid-template-columns: repeat(6, 85%);
     scroll-snap-type: x mandatory;
+  }
+
+  .b-heads,
+  .b-lane {
+    width: max-content;
+  }
+
+  .b-heads,
+  .b-row {
+    grid-template-columns: repeat(6, calc(var(--board-column) + var(--space-4)));
+    min-width: 0;
+  }
+
+  .b-head,
+  .b-cell {
+    scroll-snap-align: start;
+  }
+
+  .b-lane-head {
+    position: sticky;
+    left: 0;
+    width: fit-content;
   }
 }

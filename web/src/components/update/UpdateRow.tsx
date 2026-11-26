@@ -49,7 +49,7 @@ export function UpdateRow({
     );
   }
   return (
-    <li className={open ? "u-row is-open" : "u-row"} aria-current={open || undefined}>
+    <li className={open ? "u-row is-open" : "u-row"} aria-current={open || undefined} data-tone={st.tone}>
       <button type="button" className="u-open" onClick={onOpen} aria-label={`${u.name}${change ? ` ${change}` : ""}: ${st.label}. Details`}>
         <span className="u-what">
           <span className="u-name">{u.name}</span>

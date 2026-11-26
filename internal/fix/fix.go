@@ -393,6 +393,9 @@ func explain(err error) string {
 	case github.Forbidden(err):
 		return "GitHub refused the change: Omnidelta's GitHub App is not allowed to change these files. If they are CI workflow files, grant the app the Workflows permission."
 	}
+	if strings.Contains(err.Error(), "create worker ") {
+		return "Omnidelta could not start a worker: the Sprites API did not answer in time. Try again."
+	}
 	if status, message, ok := github.StatusOf(err); ok {
 		switch {
 		case status >= 500:

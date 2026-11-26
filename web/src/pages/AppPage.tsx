@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
+import type { AppUpdates } from "../api/api.gen";
 import { Link, NavLink, useParams } from "react-router";
 import { useActivity, useApp, useBoardUpdates, useChangeApp, useDeployApp, useFly, useFlyApps, useMeta, useUpdates } from "../api/queries";
 import { DeployCell } from "../components/DeployCell";
+import { Flaps } from "../components/Flaps";
+import { Monogram } from "../components/Monogram";
 import { BoardSkeleton, UpdateBoard } from "../components/board/UpdateBoard";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { Status } from "../components/Status";
@@ -10,11 +13,11 @@ import { Toast, type ToastMessage } from "../components/Toast";
 import { findItem, useUpdateActions } from "../components/update/actions";
 import { UpdateSheet } from "../components/update/UpdateSheet";
 import { ViewSwitch } from "../components/ViewSwitch";
-import { activityLink, activityText, appLine } from "../lib/updates";
+import { activityLink, activityText, appLine, updatesSummary } from "../lib/updates";
 import { useUpdatesView } from "../lib/view";
 import { ReportPage } from "./ReportPage";
 import { StackPage } from "./StackPage";
-import { boardDrop, UpdateGroup } from "./UpdatesPage";
+import { boardAct, boardDrop, UpdateGroup } from "./UpdatesPage";
 
 export type AppTab = "updates" | "dependencies" | "report";
 
@@ -24,13 +27,17 @@ export function AppPage({ tab }: { tab: AppTab }) {
   const app = useApp(owner, repo);
   const board = view === "board" && tab === "updates";
   const updates = useUpdates();
-  const boardUpdates = useBoardUpdates(board);
+  const actions = useUpdateActions();
+  const wsId = app.data?.workspace?.id;
+  const mine = (groups: AppUpdates[] | undefined) => (groups ?? []).filter((g) => g.workspace.id === wsId);
+  // The list holds open updates only; an address naming a closed one looks it up among the board's.
+  const listHit = board ? undefined : findItem(mine(updates.data?.apps), actions.openId);
+  const boardUpdates = useBoardUpdates(board || (actions.openId > 0 && Boolean(updates.data) && !listHit));
   const activity = useActivity();
   const fly = useFly();
   const meta = useMeta();
   const change = useChangeApp();
   const deploy = useDeployApp();
-  const actions = useUpdateActions();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
   const say = (text: string, tone: ToastMessage["tone"] = "info") => setToast({ id: ++toastId.current, text, tone });
@@ -44,8 +51,16 @@ export function AppPage({ tab }: { tab: AppTab }) {
   const group = source.data?.apps.find((g) => g.workspace.id === ws?.id);
   const history = (activity.data ?? []).filter((x) => x.workspaceId === ws?.id).slice(0, 8);
   const verdicts = new Map((meta.data?.verdicts ?? []).map((v) => [v.key, v.label]));
-  const selected = group ? findItem([group], actions.openId) : undefined;
+  const selected = listHit ?? findItem(mine(boardUpdates.data?.apps), actions.openId);
   const base = `/apps/${owner}/${repo}`;
+  const openGroup = updates.data?.apps.find((g) => g.workspace.id === ws?.id);
+  const summary =
+    ws?.watching && !ws.reportOnly && updates.data
+      ? updatesSummary(
+          openGroup ? [openGroup] : [],
+          (activity.data ?? []).filter((x) => x.workspaceId === ws.id),
+        )
+      : undefined;
 
   const flip = (field: "watching" | "autoUpdate" | "flyApp", value: boolean | string) =>
     change.mutate(
@@ -69,7 +84,10 @@ export function AppPage({ tab }: { tab: AppTab }) {
         <p className="crumb">
           <Link to="/apps">Apps</Link>
         </p>
-        <h1>{repo}</h1>
+        <div className="app-title">
+          <Monogram name={repo} theirs={ws?.reportOnly} large />
+          <h1>{repo}</h1>
+        </div>
         <p className="meta">
           <a href={`https://github.com/${owner}/${repo}`}>
             github.com/{owner}/{repo}
@@ -77,6 +95,15 @@ export function AppPage({ tab }: { tab: AppTab }) {
           {a && <span className="meta-sep">{appLine(a)}</span>}
         </p>
       </div>
+
+      {summary && summary.open + summary.mergedWeek > 0 && (
+        <div className="flap-strip" role="group" aria-label={`${repo} at a glance`}>
+          <Flaps n={summary.askForYou} label="Ask for you" accent={summary.askForYou > 0} />
+          <Flaps n={summary.updating} label="Updating now" />
+          <Flaps n={summary.prsOpen} label="Pull requests open" />
+          <Flaps n={summary.mergedWeek} label="Merged this week" />
+        </div>
+      )}
 
       {app.isPending && <Skeleton lines={2} label="Loading the app" />}
       {app.isError && <ErrorState title="The app did not load" error={app.error} onRetry={() => void app.refetch()} />}
@@ -160,10 +187,12 @@ export function AppPage({ tab }: { tab: AppTab }) {
               {boardUpdates.data && (
                 <UpdateBoard
                   groups={group ? [group] : []}
-                  showApp={false}
+                  lanes={false}
                   openId={actions.openId}
+                  busyCard={actions.busyCard}
                   onOpen={(b) => actions.open(b.card.id)}
                   onDrop={boardDrop(actions.run)}
+                  onAct={boardAct(actions.run)}
                 />
               )}
             </>
@@ -186,29 +215,29 @@ export function AppPage({ tab }: { tab: AppTab }) {
                   onAct={actions.run}
                 />
               )}
-              {history.length > 0 && (
-                <section className="history" aria-labelledby="history-title">
-                  <h2 id="history-title">History</h2>
-                  <ol className="act-list">
-                    {history.map((x, i) => {
-                      const t = activityText(x);
-                      const link = activityLink(x);
-                      return (
-                        <li key={i} className="act">
-                          <time dateTime={x.at}>{new Date(x.at).toLocaleDateString([], { day: "numeric", month: "short" })}</time>
-                          <Status tone={t.tone}>{t.text}</Status>
-                          {link && (
-                            <a href={link.url} target="_blank" rel="noreferrer" className="act-link">
-                              {link.label}
-                            </a>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </section>
-              )}
             </>
+          )}
+          {tab === "updates" && history.length > 0 && (
+            <section className="history" aria-labelledby="history-title">
+              <h2 id="history-title">History</h2>
+              <ol className="act-list">
+                {history.map((x, i) => {
+                  const t = activityText(x);
+                  const link = activityLink(x);
+                  return (
+                    <li key={i} className="act">
+                      <time dateTime={x.at}>{new Date(x.at).toLocaleDateString([], { day: "numeric", month: "short" })}</time>
+                      <Status tone={t.tone}>{t.text}</Status>
+                      {link && (
+                        <a href={link.url} target="_blank" rel="noreferrer" className="act-link">
+                          {link.label}
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
           )}
           {tab === "dependencies" && <StackPage workspaceId={ws.id} embedded />}
           {tab === "report" && <ReportPage workspaceId={ws.id} embedded />}

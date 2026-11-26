@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App, Update } from "../api/api.gen";
 import type { Activity, Card, Work } from "../api/model.gen";
-import { activityDetail, activityLink, activityText, appLine, attentionCount, changeText, dayLabel, githubInWords, groupUpdates, itemState, rowState, runSteps, shortTitle, sureText } from "./updates";
+import { activityDetail, activityLink, activityText, appLine, attentionCount, changeText, dayLabel, githubInWords, groupUpdates, itemState, rowState, runSteps, shortTitle, sureText, updatesSummary } from "./updates";
 
 const card = (over: Partial<Card> = {}): Card => ({
   id: 1, workspaceId: 1, title: "t", summary: "", kind: "api_change", verdict: "breaking", confidence: 0.8,
@@ -144,6 +144,8 @@ describe("activity in words", () => {
     expect(githubInWords('github: HTTP 422: {"message":"Invalid tree info","status":"422"}')).toMatch(/^The change was only to CI workflow files/);
     expect(githubInWords("github: HTTP 500: ")).toBe("GitHub had a problem on its side (HTTP 500). Try again in a few minutes.");
     expect(githubInWords("The service restarted during the run.")).toBe("The service restarted during the run.");
+    const worker = act({ kind: "failed", detail: 'create worker od-fix-31-78a5d1: failed to create sprite: Post "https://api.sprites.dev/v1/sprites": net/http: TLS handshake timeout' });
+    expect(activityDetail(worker)).toMatch(/^Omnidelta could not start a worker/);
   });
 });
 
@@ -156,5 +158,39 @@ describe("attentionCount", () => {
     expect(attentionCount([mine, theirs])).toBe(2);
     // An app that updates itself handles the breaking change on its own.
     expect(attentionCount([{ ...mine, workspace: { reportOnly: false, autoUpdate: true } }])).toBe(1);
+  });
+});
+
+describe("updatesSummary", () => {
+  it("counts the user's own apps: open, asking, running, in review and merged this week", () => {
+    const now = new Date("2026-11-26T12:00:00Z");
+    const u = (c: Card): Update => ({ card: c, name: "x" });
+    const mine = {
+      workspace: { reportOnly: false, autoUpdate: false },
+      updates: [
+        u(card({ id: 1, dependency: "npm:a", target: "1" })),
+        u(card({ id: 2, dependency: "npm:b", target: "1", work: work({ state: "running" }) })),
+        u(card({ id: 3, dependency: "npm:c", target: "1", column: "in_review", work: work({ prUrl: "u", prState: "open" }) })),
+      ],
+    };
+    const theirs = { workspace: { reportOnly: true, autoUpdate: false }, updates: [u(card({ id: 9, column: "needs_you" }))] };
+    const act = (at: string): Activity => ({ at, workspaceId: 1, app: "acme/shop", kind: "merged", subject: "a 1" });
+    expect(updatesSummary([mine, theirs], [act("2026-11-25T00:00:00Z"), act("2026-11-01T00:00:00Z")], now)).toEqual({
+      open: 3,
+      askForYou: 1,
+      updating: 1,
+      prsOpen: 1,
+      mergedWeek: 1,
+    });
+  });
+});
+
+describe("monogramOf", () => {
+  it("takes the first letters of the first two words, or the first two letters", async () => {
+    const { monogramOf } = await import("../components/Monogram");
+    expect(monogramOf("omnidelta-demo")).toBe("OD");
+    expect(monogramOf("console")).toBe("CO");
+    expect(monogramOf("www.unifraction.io")).toBe("WU");
+    expect(monogramOf("x")).toBe("X");
   });
 });

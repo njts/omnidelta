@@ -2,8 +2,10 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { AppUpdates, Update } from "../api/api.gen";
 import type { Column } from "../api/model.gen";
-import { useBoardUpdates, useMeta, useUpdates, type CardAction } from "../api/queries";
+import { useActivity, useBoardUpdates, useMeta, useUpdates, type CardAction } from "../api/queries";
 import { BoardSkeleton, UpdateBoard } from "../components/board/UpdateBoard";
+import { Flaps } from "../components/Flaps";
+import { Monogram } from "../components/Monogram";
 import { EmptyState, ErrorState } from "../components/States";
 import { Status } from "../components/Status";
 import { Toast } from "../components/Toast";
@@ -12,7 +14,7 @@ import { UpdateRow } from "../components/update/UpdateRow";
 import { UpdateSheet } from "../components/update/UpdateSheet";
 import { ViewSwitch } from "../components/ViewSwitch";
 import type { BoardItem, Drop } from "../lib/board";
-import { groupUpdates } from "../lib/updates";
+import { groupUpdates, updatesSummary } from "../lib/updates";
 import { useUpdatesView } from "../lib/view";
 
 /** Placeholder rows that take the room the list will take. */
@@ -57,6 +59,7 @@ export function UpdateGroup({
     <section className="u-group" aria-label={`${ws.repo}: ${n} updates`}>
       {titled && (
         <header className="u-group-head">
+          <Monogram name={ws.repo} theirs={ws.reportOnly} />
           <h2>
             <Link to={`/apps/${ws.owner}/${ws.repo}`}>{ws.repo}</Link>
           </h2>
@@ -91,21 +94,29 @@ export function UpdateGroup({
 /** What a drop on the board does, as the action the list's buttons take. */
 const dropAction: Record<Drop, CardAction> = { update: "update", skip: "skip", done: "done", move: "move" };
 
+// The change a card's status comes from: the one a move or an action applies to.
+const stateUpdate = (b: BoardItem): Update => [b.item.lead, ...b.item.more].find((x) => x.card.id === b.card.id) ?? b.item.lead;
+
 /** Acts on a board drop: the change the card's status comes from moves, and its upgrade with it. */
 export function boardDrop(run: (u: Update, action: CardAction, column?: Column) => void) {
-  return (b: BoardItem, to: Column, drop: Drop) => {
-    const u = [b.item.lead, ...b.item.more].find((x) => x.card.id === b.card.id) ?? b.item.lead;
-    run(u, dropAction[drop], drop === "move" ? to : undefined);
-  };
+  return (b: BoardItem, to: Column, drop: Drop) => run(stateUpdate(b), dropAction[drop], drop === "move" ? to : undefined);
+}
+
+/** Acts on a card's own button, as the list's button does. */
+export function boardAct(run: (u: Update, action: CardAction) => void) {
+  return (b: BoardItem, action: CardAction) => run(stateUpdate(b), action);
 }
 
 export function UpdatesPage() {
   const [view, setView] = useUpdatesView();
   const [params, setParams] = useSearchParams();
   const list = useUpdates();
-  const board = useBoardUpdates(view === "board");
-  const meta = useMeta();
   const { openId, open, close, run, busyCard, toast } = useUpdateActions();
+  // The list holds open updates only; an address naming a closed one looks it up among the board's.
+  const listHit = view === "list" ? findItem(list.data?.apps ?? [], openId) : undefined;
+  const board = useBoardUpdates(view === "board" || (openId > 0 && Boolean(list.data) && !listHit));
+  const meta = useMeta();
+  const activity = useActivity();
   const verdicts = new Map((meta.data?.verdicts ?? []).map((v) => [v.key, v.label]));
   const query = view === "board" ? board : list;
   const data = query.data;
@@ -113,7 +124,7 @@ export function UpdatesPage() {
   const shownGroups = (data?.apps ?? []).filter((g) => !appFilter || g.workspace.repo === appFilter);
   const open_ = data?.apps.reduce((n, g) => n + groupUpdates(g.updates).length, 0) ?? 0;
   const appsWithOpen = data?.apps.filter((g) => g.updates.length > 0).length ?? 0;
-  const selected = findItem(data?.apps ?? [], openId);
+  const selected = listHit ?? findItem(board.data?.apps ?? [], openId);
   const setApp = (repo: string) =>
     setParams((p) => {
       if (repo) p.set("app", repo);
@@ -121,11 +132,14 @@ export function UpdatesPage() {
       return p;
     });
 
+  const summary = data && !appFilter ? updatesSummary(data.apps, activity.data ?? []) : undefined;
   const updatesText = (n: number) => (n === 1 ? "1 update" : `${n} updates`);
   let lead = "Everything your watched apps need, the most urgent first.";
   if (data && view === "board" && appFilter) {
     const g = shownGroups[0];
     lead = `${updatesText(g ? groupUpdates(g.updates).length : 0)} in ${appFilter}.`;
+  } else if (data && view === "board" && data.watching > 0 && open_ === 0) {
+    lead = data.watching === 1 ? "Your watched app is up to date." : `All ${data.watching} watched apps are up to date.`;
   } else if (data && open_ > 0) {
     lead = `${updatesText(open_)} in ${appsWithOpen === 1 ? "1 app" : `${appsWithOpen} apps`}.`;
     if (data.upToDate.length) lead += ` ${data.upToDate.length === 1 ? "1 app is" : `${data.upToDate.length} apps are`} up to date.`;
@@ -137,7 +151,16 @@ export function UpdatesPage() {
       <div className="page-head page-head-row">
         <div className="page-head">
           <h1>Updates</h1>
-          <p className="lead">{lead}</p>
+          {summary && summary.open + summary.mergedWeek > 0 ? (
+            <div className="flap-strip" role="group" aria-label="Your apps at a glance">
+              <Flaps n={summary.askForYou} label="Ask for you" accent={summary.askForYou > 0} />
+              <Flaps n={summary.updating} label="Updating now" />
+              <Flaps n={summary.prsOpen} label="Pull requests open" />
+              <Flaps n={summary.mergedWeek} label="Merged this week" />
+            </div>
+          ) : (
+            <p className="lead">{lead}</p>
+          )}
         </div>
         <div className="page-tools">
           {boardView && (data?.apps.length ?? 0) > 1 && (
@@ -182,10 +205,12 @@ export function UpdatesPage() {
       {boardView && (
         <UpdateBoard
           groups={shownGroups}
-          showApp={!appFilter && (data?.apps.length ?? 0) > 1}
+          lanes={shownGroups.length > 1}
           openId={openId}
+          busyCard={busyCard}
           onOpen={(b) => open(b.card.id)}
           onDrop={boardDrop(run)}
+          onAct={boardAct(run)}
         />
       )}
       {selected && (

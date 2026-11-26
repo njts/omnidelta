@@ -12,6 +12,7 @@ import "./styles/components.css";
 import "./styles/stack.css";
 import "./styles/report.css";
 import "./styles/apps.css";
+import "./styles/signs.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

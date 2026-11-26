@@ -37,6 +37,12 @@
   --color-well: #ECEAE3;        /* the ground of a board column */
   --color-card: #FBFAF7;        /* a card on that ground */
 
+  /* The frame: the bar at the top and the split flaps, dark like a departure board in both schemes. */
+  --color-frame: #141413;
+  --color-on-frame: #F6F5F0;    /* 16.9:1 on the frame */
+  --color-on-frame-muted: #A3A198; /* 7.2:1 on the frame */
+  --color-frame-line: #3A3934;  /* hairlines and flap hinges on the frame */
+
   /* Verdict colours. Functional only. */
   --color-status-breaking: #B3261E;
   --color-status-dated: #9A4600;
@@ -97,6 +103,7 @@
   --row-height: 56px;           /* the least height of a list row: two lines and a 32 px control */
   --control-height: 40px;       /* buttons and inputs */
   --control-height-small: 32px; /* buttons in rows, filters */
+  --control-height-tiny: 24px;  /* a board card's own button */
   --status-mark: 8px;           /* the square before a status word */
   --name-width: 264px;          /* the first column of an update row */
   --status-column: 216px;       /* an update row's status, aligned down the list */
@@ -105,6 +112,11 @@
   --timeline-badge: 24px;       /* a square on the activity line */
   --code-gutter: 48px;          /* line numbers beside cited code */
   --toast-width: 320px;
+  --flap-width: 28px;           /* one digit of a split-flap counter */
+  --flap-height: 40px;
+  --monogram: 32px;             /* an app's two letters in a square */
+  --monogram-large: 48px;
+  --tile-min: 320px;            /* an app's tile on the Apps page */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -117,6 +129,10 @@
     --color-on-accent: #121210;
     --color-well: #0B0B0A;
     --color-card: #1C1C19;
+    --color-frame: #000000;
+    --color-on-frame: #F0EFE9;
+    --color-on-frame-muted: #A3A198;
+    --color-frame-line: #33322D;
     --color-status-breaking: #FF8A80;
     --color-status-dated: #FF9F5A;
     --color-status-worth: #7BD49A;

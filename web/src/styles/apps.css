@@ -49,8 +49,9 @@ a.btn-quiet {
   cursor: progress;
 }
 
-/* Switch: a square track and knob. Off is paper with the knob at the left;
-   on is ink with the knob at the right; the word beside it says it too. */
+/* Switch: a square track and knob. Off is paper with a grey knob at the
+   left; on is the yellow ground with an ink knob at the right, like a
+   highlighted line; the word beside it says it too. */
 
 .switch-field {
   display: inline-grid;
@@ -86,26 +87,31 @@ a.btn-quiet {
   left: var(--line-hairline);
   width: var(--switch-knob-width);
   height: var(--switch-knob-height);
-  background: var(--color-grey-1);
+  background: var(--color-grey-2);
   transition: transform 80ms ease-out, background-color 80ms ease-out;
 }
 
 .switch[data-on="true"] .switch-track {
   border-color: var(--color-ink);
-  background: var(--color-ink);
+  background: var(--color-accent);
 }
 
 .switch[data-on="true"] .switch-knob {
-  background: var(--color-paper);
+  background: var(--color-on-accent);
   transform: translateX(var(--switch-travel));
 }
 
 .switch-word {
   min-width: var(--space-6);
+  color: var(--color-grey-1);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
-  font-weight: var(--weight-bold);
   text-align: left;
+}
+
+.switch[data-on="true"] .switch-word {
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
 }
 
 .switch:hover .switch-track {
@@ -117,7 +123,7 @@ a.btn-quiet {
 }
 
 .switch[data-on="true"]:hover .switch-knob {
-  background: var(--color-paper);
+  background: var(--color-on-accent);
 }
 
 .switch[aria-disabled="true"] {
@@ -229,7 +235,7 @@ a.btn-quiet {
   padding-top: var(--space-1);
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-1) var(--space-2);
   padding-bottom: var(--space-1);
   border-bottom: var(--line-rule) solid var(--color-ink);
@@ -264,14 +270,36 @@ a.btn-quiet {
   list-style: none;
 }
 
+/* A row: an edge in the colour of its status, as on the board's cards. */
 .u-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--status-column) var(--action-column);
   align-items: center;
   gap: 0 var(--space-3);
   min-height: var(--row-height);
-  padding: var(--space-1) 0;
+  padding: var(--space-1) 0 var(--space-1) calc(var(--space-1) * 1.5);
   border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  border-left: var(--bar-height) solid var(--color-grey-2);
+}
+
+.u-row[data-tone="attention"] {
+  border-left-color: var(--color-status-dated);
+}
+
+.u-row[data-tone="failure"] {
+  border-left-color: var(--color-status-breaking);
+}
+
+.u-row[data-tone="done"] {
+  border-left-color: var(--color-status-worth);
+}
+
+.u-row[data-tone="working"] {
+  border-left-color: var(--color-ink);
+}
+
+.u-row-skeleton {
+  border-left-color: transparent;
 }
 
 .u-row:hover {
@@ -411,6 +439,9 @@ a.btn-quiet {
 
 .sheet-app {
   grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--color-grey-1);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -591,9 +622,10 @@ a.btn-quiet {
   background: color-mix(in srgb, var(--color-grey-2) 50%, var(--color-paper));
 }
 
+/* The chosen one is ink, like a pressed key; yellow stays for what asks for you. */
 .segmented button[aria-pressed="true"] {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-ink);
+  color: var(--color-paper);
   font-weight: var(--weight-bold);
 }
 
@@ -605,7 +637,7 @@ a.btn-quiet {
 }
 
 .segmented button[aria-pressed="true"] .seg-count {
-  color: var(--color-on-accent);
+  color: color-mix(in srgb, var(--color-paper) 75%, var(--color-ink));
 }
 
 .view-icon {
@@ -976,8 +1008,8 @@ a.btn-quiet {
 .act-day h2 {
   padding-bottom: var(--space-1);
   border-bottom: var(--line-rule) solid var(--color-ink);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
   font-weight: var(--weight-bold);
 }
 

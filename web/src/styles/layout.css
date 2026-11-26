@@ -1,14 +1,21 @@
 /* Masthead and page frame. */
 
+/* The frame: a dark bar like the head of a departure board. The current
+   page is in the board's yellow; the rest in its quiet grey. */
 .masthead {
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
   gap: 0 var(--space-4);
   padding: 0 var(--space-4);
-  border-bottom: var(--line-hairline) solid var(--color-ink);
+  background: var(--color-frame);
+  color: var(--color-on-frame);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
+}
+
+.masthead :focus-visible {
+  outline-color: var(--color-accent);
 }
 
 .brand {
@@ -16,6 +23,7 @@
   align-items: center;
   gap: var(--space-1);
   padding-block: var(--space-2);
+  color: var(--color-on-frame);
   font-weight: var(--weight-bold);
   text-decoration: none;
 }
@@ -40,20 +48,20 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  margin-bottom: calc(-1 * var(--line-hairline));
   padding-block: var(--space-2);
   border-bottom: var(--line-rule) solid transparent;
-  color: var(--color-grey-1);
+  color: var(--color-on-frame-muted);
   text-decoration: none;
 }
 
 .masthead nav a:hover {
-  color: var(--color-ink);
+  color: var(--color-on-frame);
 }
 
 .masthead nav a[aria-current="page"] {
-  border-bottom-color: var(--color-ink);
-  color: var(--color-ink);
+  border-bottom-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: var(--weight-bold);
 }
 
 /* How many updates ask for you: a figure on the yellow ground. */
@@ -74,23 +82,23 @@
   align-items: center;
   gap: var(--space-1);
   margin-left: auto;
-  color: var(--color-grey-1);
+  color: var(--color-on-frame-muted);
 }
 
 .live::before {
   content: "";
   width: var(--space-1);
   height: var(--space-1);
-  border: var(--line-hairline) solid var(--color-grey-1);
+  border: var(--line-hairline) solid var(--color-on-frame-muted);
 }
 
 .live[data-state="live"]::before {
-  border-color: var(--color-ink);
-  background: var(--color-ink);
+  border-color: var(--color-on-frame);
+  background: var(--color-on-frame);
 }
 
 main {
-  padding: var(--space-6) var(--space-4) var(--space-8);
+  padding: var(--space-4) var(--space-4) var(--space-8);
 }
 
 main:focus {
@@ -113,8 +121,8 @@ main:focus {
 }
 
 h1 {
-  font-size: var(--text-2xl);
-  line-height: var(--leading-2xl);
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
   overflow-wrap: anywhere;
@@ -172,7 +180,7 @@ h1 {
   }
 
   h1 {
-    font-size: var(--text-xl);
-    line-height: var(--leading-xl);
+    font-size: var(--text-2xl);
+    line-height: var(--leading-2xl);
   }
 }

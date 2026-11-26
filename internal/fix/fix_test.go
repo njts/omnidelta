@@ -141,6 +141,8 @@ func TestExplainSaysWhatGitHubRefusedInWords(t *testing.T) {
 			"GitHub refused the change: Invalid tree info (HTTP 422)."},
 		{&github.StatusError{Status: 500, Body: ""}, "GitHub had a problem on its side (HTTP 500). Try again in a few minutes."},
 		{&github.StatusError{Status: 409, Body: "not json"}, "GitHub refused the change (HTTP 409)."},
+		{errors.New("create worker od-fix-31-78a5d1: failed to create sprite: net/http: TLS handshake timeout"),
+			"Omnidelta could not start a worker: the Sprites API did not answer in time. Try again."},
 	} {
 		if got := explain(tt.err); got != tt.want {
 			t.Errorf("explain(%v)\n got %q\nwant %q", tt.err, got, tt.want)

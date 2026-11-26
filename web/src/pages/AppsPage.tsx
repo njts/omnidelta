@@ -4,6 +4,7 @@ import type { App } from "../api/api.gen";
 import { useApps, useChangeApp, useDeployApp } from "../api/queries";
 import { AddRepoDialog } from "../components/AddRepoDialog";
 import { DeployCell } from "../components/DeployCell";
+import { Monogram } from "../components/Monogram";
 import { ErrorState } from "../components/States";
 import { Switch } from "../components/Switch";
 import { Toast, type ToastMessage } from "../components/Toast";
@@ -67,7 +68,7 @@ export function AppsPage() {
       <div className="page-head page-head-row">
         <div className="page-head">
           <h1>Apps</h1>
-          <p className="lead">Watch an app to see its updates. Auto-update applies them once the tests pass, then deploys.</p>
+          <p className="lead">Watch an app to see its updates. Auto-update applies them when the tests pass.</p>
         </div>
         <AddRepoDialog label="Add someone else's repo" quiet />
       </div>
@@ -96,31 +97,23 @@ export function AppsPage() {
 
       {apps.isPending && <RowsSkeleton rows={6} />}
       {apps.isError && <ErrorState title="Your apps did not load" error={apps.error} onRetry={() => void apps.refetch()} />}
-      {data && rows.length === 0 && <p className="empty">{query ? `No app is named like “${query}”.` : "No watched apps yet: turn on Watch for one."}</p>}
+      {data && rows.length === 0 && (
+        <p className="empty">{query ? `No app is named like “${query}”.` : "No watched apps yet: turn on Watch for one."}</p>
+      )}
       {data && watchedRows.length > 0 && (
         <section className="apps-section" aria-labelledby="apps-watched">
-          <h2 id="apps-watched" className="visually-hidden">
-            Watched apps
-          </h2>
-          <table className="apps-table">
-            <thead>
-              <tr>
-                <th scope="col">Watched</th>
-                <th scope="col">Fly.io</th>
-                <th scope="col" className="col-switch">
-                  Watch
-                </th>
-                <th scope="col" className="col-switch">
-                  Auto-update
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {watchedRows.map((a) => {
-                const ws = a.workspace;
-                return (
-                  <tr key={`${a.repo.owner}/${a.repo.name}`} data-watched="true">
-                    <th scope="row">
+          <div className="apps-rest-head">
+            <h2 id="apps-watched">Watched</h2>
+            <span className="u-count">{watchedRows.length}</span>
+          </div>
+          <ul className="app-tiles">
+            {watchedRows.map((a) => {
+              const ws = a.workspace;
+              return (
+                <li key={`${a.repo.owner}/${a.repo.name}`} className="app-tile">
+                  <div className="app-tile-head">
+                    <Monogram name={a.repo.name} theirs={ws?.reportOnly} large />
+                    <div className="app-tile-title">
                       <Link className="app-name" to={`/apps/${a.repo.owner}/${a.repo.name}`}>
                         {a.repo.name}
                       </Link>
@@ -129,27 +122,43 @@ export function AppsPage() {
                         {a.repo.private && <span className="app-tag">Private</span>}
                         {a.repo.fork && <span className="app-tag">Fork</span>}
                       </span>
-                    </th>
-                    <td data-label="Fly.io">
-                      <DeployCell app={a} fly={data.fly} busy={deploy.isPending} onDeploy={(launch) => ship(a, launch)} />
-                    </td>
-                    <td data-label="Watch" className="col-switch">
-                      <Switch label={`Watch ${a.repo.name}`} checked saving={saving(a, "watching")} onChange={(v) => flip(a, "watching", v)} />
-                    </td>
-                    <td data-label="Auto-update" className="col-switch">
-                      <Switch
-                        label={`Auto-update ${a.repo.name}`}
-                        checked={Boolean(ws?.autoUpdate)}
-                        saving={saving(a, "autoUpdate")}
-                        disabledReason={ws?.reportOnly ? "Not your repo" : undefined}
-                        onChange={(v) => flip(a, "autoUpdate", v)}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </div>
+                  </div>
+                  <dl className="app-tile-controls">
+                    <div>
+                      <dt>Watch</dt>
+                      <dd>
+                        <Switch
+                          label={`Watch ${a.repo.name}`}
+                          checked
+                          saving={saving(a, "watching")}
+                          onChange={(v) => flip(a, "watching", v)}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Auto-update</dt>
+                      <dd>
+                        <Switch
+                          label={`Auto-update ${a.repo.name}`}
+                          checked={Boolean(ws?.autoUpdate)}
+                          saving={saving(a, "autoUpdate")}
+                          disabledReason={ws?.reportOnly ? "Not your repo" : undefined}
+                          onChange={(v) => flip(a, "autoUpdate", v)}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Fly.io</dt>
+                      <dd>
+                        <DeployCell app={a} fly={data.fly} busy={deploy.isPending} onDeploy={(launch) => ship(a, launch)} />
+                      </dd>
+                    </div>
+                  </dl>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
 
@@ -170,7 +179,12 @@ export function AppsPage() {
                   {a.repo.fork && <span className="app-tag">Fork</span>}
                   {a.workspace?.flyApp && <span className="app-tag">Fly.io</span>}
                 </span>
-                <Switch label={`Watch ${a.repo.name}`} checked={false} saving={saving(a, "watching")} onChange={(v) => flip(a, "watching", v)} />
+                <Switch
+                  label={`Watch ${a.repo.name}`}
+                  checked={false}
+                  saving={saving(a, "watching")}
+                  onChange={(v) => flip(a, "watching", v)}
+                />
               </li>
             ))}
           </ul>

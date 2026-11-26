@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import type { Deploy, Workspace } from "../../api/model.gen";
 import { location, sourceName } from "../../lib/format";
 import { changeText, itemState, runSteps, shortTitle, sureText, type UpdateItem } from "../../lib/updates";
+import { Monogram } from "../Monogram";
 import { Path } from "../Path";
 import { Status } from "../Status";
 import { CodeLines, Findings, InlineCode, Probabilities } from "./Evidence";
@@ -66,6 +67,7 @@ export function UpdateSheet({
         <Dialog.Content className="sheet" aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()}>
           <header className="sheet-head">
             <p className="sheet-app">
+              <Monogram name={ws.repo} theirs={ws.reportOnly} />
               {ws.owner}/{ws.repo}
             </p>
             <Dialog.Title className="sheet-title">

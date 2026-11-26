@@ -165,10 +165,16 @@ export function githubInWords(text: string): string {
   return message ? `GitHub refused the change: ${message} (HTTP ${status}).` : `GitHub refused the change (HTTP ${status}).`;
 }
 
+/** A worker that could not be made, as older runs stored it: "create worker od-fix-31-…: …". */
+const workerFailed = /^create worker \S+: /;
+
 /** An activity's detail as the timeline shows it: the pull request goes to the link, test results say so, and refusals are in words. */
 export function activityDetail(a: Activity): string {
   const d = (a.detail ?? "").replace(prAtStart, "").trim();
   if (!d) return "";
+  if (a.kind === "failed" && workerFailed.test(d)) {
+    return "Omnidelta could not start a worker: the Sprites API did not answer in time. Try again.";
+  }
   if (a.kind === "failed") return githubInWords(d);
   if (a.kind === "drafted") return `Tests: ${d}`;
   return d;
@@ -189,6 +195,33 @@ export function attentionCount(apps: { workspace: { reportOnly: boolean; autoUpd
     }
   }
   return n;
+}
+
+/** What the Updates page counts on its flaps, over the user's own apps. */
+export interface UpdatesSummary {
+  open: number; // upgrades not done or skipped
+  askForYou: number; // orange or red: see attentionCount
+  updating: number; // being drafted or tested now
+  prsOpen: number; // pull requests waiting to be merged
+  mergedWeek: number; // merged in the last seven days
+}
+
+export function updatesSummary(
+  apps: { workspace: { reportOnly: boolean; autoUpdate: boolean }; updates: Update[] }[],
+  activity: Activity[],
+  now: Date = new Date(),
+): UpdatesSummary {
+  const mine = apps.filter((g) => !g.workspace.reportOnly);
+  const items = mine.flatMap((g) => groupUpdates(g.updates));
+  const states = items.map((it) => itemState(it, now).card.work);
+  const week = now.getTime() - 7 * 24 * 3600 * 1000;
+  return {
+    open: items.length,
+    askForYou: attentionCount(mine),
+    updating: states.filter((w) => w?.state === "running").length,
+    prsOpen: states.filter((w) => w?.prUrl && w.prState !== "merged" && w.prState !== "closed").length,
+    mergedWeek: activity.filter((a) => a.kind === "merged" && new Date(a.at).getTime() >= week).length,
+  };
 }
 
 /** "Today", "Yesterday", or the date, for grouping a timeline by day. */

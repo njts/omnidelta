@@ -35,13 +35,17 @@ The mark is drawn as filled paths only: no strokes and no font glyphs.
 | Text on the accent | `#141413` | 12.8:1 | `#121210` | 13.0:1 |
 | Well, a board column's ground | `#ECEAE3` | | `#0B0B0A` | |
 | Card, on the well | `#FBFAF7` | | `#1C1C19` | |
+| Frame: the top bar and split flaps | `#141413` | | `#000000` | |
+| Text on the frame | `#F6F5F0` | 16.9:1 | `#F0EFE9` | 18.4:1 |
+| Quiet text on the frame | `#A3A198` | 7.2:1 | `#A3A198` | 8.6:1 |
 | Breaking | `#B3261E` | 6.0:1 | `#FF8A80` | 8.2:1 |
 | Act by date | `#9A4600` | 5.9:1 | `#FF9F5A` | 9.3:1 |
 | Worth implementing | `#1E6B3A` | 6.0:1 | `#7BD49A` | 10.5:1 |
 
 Contrast is measured against paper, except for text on the accent.
 
-- **Yellow is a ground under ink, like a highlighter.** It marks matched code, the drop target and a highlighted word. It is never text on light paper.
+- **Yellow is a ground under ink, like a highlighter.** It marks matched code, the drop target, the update that is open, and the count of what asks for you. It is never text on light paper.
+- **On the frame, yellow is the departure board's letters:** the current page and the figure that asks for you. Nothing else on the frame is yellow.
 - **Status colours** mark verdicts only, never decoration. A verdict is always named in words as well.
 - **Text contrast:** all text meets WCAG AA (4.5:1).
 
