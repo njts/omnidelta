@@ -67,6 +67,8 @@ describe("appLine, activityText and dayLabel", () => {
     const now = new Date(2026, 10, 25, 12);
     expect(dayLabel(new Date(2026, 10, 25, 9).toISOString(), now)).toBe("Today");
     expect(dayLabel(new Date(2026, 10, 24, 23).toISOString(), now)).toBe("Yesterday");
+    expect(dayLabel(new Date(2026, 10, 3, 9).toISOString(), now)).toBe("3 Nov");
+    expect(dayLabel(new Date(2025, 8, 30, 9).toISOString(), now)).toBe("30 Sep 2025");
   });
 });
 

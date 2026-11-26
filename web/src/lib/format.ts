@@ -6,6 +6,19 @@ const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 const day = (d: Date) => `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** 26 Nov, or 26 Nov 2025 in another year: a day in local time, as headings and lists give it. */
+export function shortDay(d: Date, now: Date = new Date()): string {
+  const year = d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`;
+  return `${d.getDate()} ${months[d.getMonth()]}${year}`;
+}
+
+/** Wed: the day of the week in local time, in English whatever the browser's locale. */
+export function weekday(d: Date): string {
+  return weekdays[d.getDay()] ?? "";
+}
+
 /** 7 Oct 2024, in UTC. */
 export function formatDate(iso: string): string {
   const d = new Date(iso);

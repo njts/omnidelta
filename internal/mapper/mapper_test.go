@@ -322,6 +322,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: [ "3.11", '3.12' ]
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # tag=v4.0.2
+      - uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9
 `,
 				"docs/.github/workflows/ignored.yml": "    - uses: actions/stale@v9\n",
 			},
@@ -330,9 +333,12 @@ jobs:
 				"runtime runtime python 3.12 dev @ .github/workflows/test.yml:17",
 				"platform github-actions runner ubuntu-20.04 dev @ .github/workflows/test.yml:3",
 				"image docker alpine 3.19 dev @ .github/workflows/test.yml:13",
+				"action github-actions actions/cache v4.0.2 @ .github/workflows/test.yml:19",
 				"action github-actions actions/checkout v4 @ .github/workflows/test.yml:8",
+				"action github-actions actions/labeler 8558fd74291d67161a8a78ce36a881fa63b766a9 @ .github/workflows/test.yml:20",
 				"action github-actions actions/setup-node v4 @ .github/workflows/test.yml:9",
 				"action github-actions actions/setup-python v5 @ .github/workflows/test.yml:15",
+				"action github-actions actions/upload-artifact v7.0.1 @ .github/workflows/test.yml:18",
 				"action github-actions github/codeql-action v3 @ .github/workflows/test.yml:14",
 			},
 		},

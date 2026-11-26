@@ -1,6 +1,6 @@
 import type { App, Update } from "../api/api.gen";
 import type { Activity, Card, Deploy } from "../api/model.gen";
-import { dueText, percent } from "./format";
+import { dueText, percent, shortDay } from "./format";
 
 /**
  * What a status means, which decides its colour: attention (orange) for
@@ -250,7 +250,7 @@ export function dayLabel(iso: string, now: Date = new Date()): string {
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
   if (day(d) === day(y)) return "Yesterday";
-  return d.toLocaleDateString([], { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  return shortDay(d, now);
 }
 
 /** One upgrade of a dependency: every open change that arrives in the same version, the most urgent first. */
@@ -335,7 +335,7 @@ export function runSteps(card: Card, auto: boolean, deploy?: Deploy): RunStep[] 
   steps[2] = { ...steps[2]!, detail: w.prNumber ? `Pull request #${w.prNumber}` : undefined, href: w.prUrl || undefined };
   if (!merges) return steps;
   if (merged) {
-    steps[3] = { ...steps[3]!, state: "done" };
+    steps[3] = { ...steps[3]!, state: "done", detail: w.step.startsWith("Merged") ? w.step : "Merged." };
     if (steps[4] && deploy) {
       const s: StepState = deploy.state === "running" ? "running" : deploy.state === "failed" ? "failed" : "done";
       steps[4] = { ...steps[4], state: s, detail: deploy.state === "failed" ? deploy.error : deploy.state === "running" ? deploy.step : deploy.url };

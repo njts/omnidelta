@@ -137,11 +137,22 @@
 }
 
 /* On paper: the report alone, links as plain text. */
+.report-all {
+  justify-self: start;
+  margin-top: var(--space-2);
+}
+
 @media print {
   .masthead,
   .tabs,
-  .ws-action {
+  .ws-action,
+  .report-all {
     display: none;
+  }
+
+  /* A printed report has every entry, folded on screen or not. */
+  .report-rest {
+    display: block;
   }
 
   .report a {

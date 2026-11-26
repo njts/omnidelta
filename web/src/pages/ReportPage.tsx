@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import type { Card, Evidence, StackItem, Workspace } from "../api/model.gen";
 import { useBoard, useMeta, useStack } from "../api/queries";
@@ -93,13 +93,47 @@ function VulnEntry({ v, ws }: { v: Vulnerability; ws: Workspace }) {
   );
 }
 
-function Section({ id, title, count, empty, children }: { id: string; title: string; count: number; empty: string; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  count,
+  empty,
+  fold,
+  children,
+}: {
+  id: string;
+  title: string;
+  count: number;
+  empty: string;
+  fold?: number; // past this many, the rest wait behind a button on screen; a printed report has them all
+  children: ReactNode;
+}) {
+  const [all, setAll] = useState(false);
+  const list = Children.toArray(children);
+  const shown = fold !== undefined && !all ? list.slice(0, fold) : list;
+  const rest = list.slice(shown.length);
   return (
     <section className="report-section" aria-labelledby={id}>
       <h2 id={id}>
         {title} <span className="report-count">{count}</span>
       </h2>
-      {count === 0 ? <p className="report-empty">{empty}</p> : <ol className="report-list">{children}</ol>}
+      {count === 0 ? (
+        <p className="report-empty">{empty}</p>
+      ) : (
+        <>
+          <ol className="report-list">{shown}</ol>
+          {rest.length > 0 && (
+            <>
+              <ol className="report-list report-rest" hidden>
+                {rest}
+              </ol>
+              <button type="button" className="btn-quiet btn-small report-all" onClick={() => setAll(true)}>
+                Show all {list.length}
+              </button>
+            </>
+          )}
+        </>
+      )}
     </section>
   );
 }
@@ -219,13 +253,13 @@ function Report({
         ))}
       </Section>
 
-      <Section id="report-you" title="Waiting for your call" count={s.needsYou.length} empty="Every open change was judged with confidence.">
+      <Section id="report-you" title="Waiting for your call" count={s.needsYou.length} empty="Every open change was judged with confidence." fold={10}>
         {s.needsYou.map((c) => (
           <Entry key={c.id} card={c} ws={ws} verdicts={verdicts} kinds={kinds} />
         ))}
       </Section>
 
-      <Section id="report-worth" title="Worth doing" count={s.worthDoing.length} empty="Nothing else is worth doing now.">
+      <Section id="report-worth" title="Worth doing" count={s.worthDoing.length} empty="Nothing else is worth doing now." fold={10}>
         {s.worthDoing.map((c) => (
           <Entry key={c.id} card={c} ws={ws} verdicts={verdicts} kinds={kinds} />
         ))}

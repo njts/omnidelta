@@ -13,6 +13,11 @@ var (
 	setupRE  = regexp.MustCompile(`^\s*(node|python|go|java|ruby|dotnet|deno|bun)-version:\s*(.+?)\s*$`)
 	runsOnRE = regexp.MustCompile(`^\s*runs-on:\s*["']?([A-Za-z0-9._-]+)["']?\s*(?:#.*)?$`)
 	runnerRE = regexp.MustCompile(`^(ubuntu|windows|macos)-[A-Za-z0-9.]+$`)
+	// A full commit hash an action is pinned to, and the tag its comment
+	// names, as Dependabot and Renovate write it: "@<sha> # v7.0.1", or
+	// "# tag=v7.0.1".
+	commitRE    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	pinnedTagRE = regexp.MustCompile(`#\s*(?:tag=)?(v?\d+(?:\.\d+){0,3}(?:-[0-9A-Za-z.]+)?)\s*$`)
 )
 
 // setupRuntimes maps the setup-* actions' version inputs to runtime names.
@@ -38,7 +43,7 @@ func (m *mapping) workflow(p string) {
 	for i, line := range f.lines {
 		n := i + 1
 		if mm := usesRE.FindStringSubmatch(line); mm != nil {
-			m.uses(f, n, mm[1])
+			m.uses(f, n, mm[1], line)
 			continue
 		}
 		if mm := setupRE.FindStringSubmatch(line); mm != nil {
@@ -55,7 +60,10 @@ func (m *mapping) workflow(p string) {
 	}
 }
 
-func (m *mapping) uses(f *textFile, n int, ref string) {
+// uses reads one step's action and the version it runs. An action pinned to
+// a commit runs the tag its comment names, when it names one: the version
+// to compare with the action's releases.
+func (m *mapping) uses(f *textFile, n int, ref, line string) {
 	switch {
 	case strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "../"):
 		return // an action in this repo
@@ -71,6 +79,11 @@ func (m *mapping) uses(f *textFile, n int, ref string) {
 	parts := strings.SplitN(action, "/", 3)
 	if !ok || version == "" || len(parts) < 2 {
 		return
+	}
+	if commitRE.MatchString(version) {
+		if mm := pinnedTagRE.FindStringSubmatch(line); mm != nil {
+			version = mm[1]
+		}
 	}
 	m.add(model.StackItem{Kind: model.ItemKindAction, Ecosystem: "github-actions", Name: parts[0] + "/" + parts[1],
 		Version: version, Direct: true, Evidence: []model.Evidence{f.ev(n, version)}})

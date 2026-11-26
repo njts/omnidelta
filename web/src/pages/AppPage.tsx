@@ -25,6 +25,7 @@ import { Toast, type ToastMessage } from "../components/Toast";
 import { findItem, useUpdateActions } from "../components/update/actions";
 import { UpdateSheet } from "../components/update/UpdateSheet";
 import { ViewSwitch } from "../components/ViewSwitch";
+import { shortDay } from "../lib/format";
 import { activityLink, activityText, appLine, updatesSummary } from "../lib/updates";
 import { useUpdatesView } from "../lib/view";
 import { ReportPage } from "./ReportPage";
@@ -254,7 +255,7 @@ export function AppPage({ tab }: { tab: AppTab }) {
                   const link = activityLink(x);
                   return (
                     <li key={i} className="act">
-                      <time dateTime={x.at}>{new Date(x.at).toLocaleDateString([], { day: "numeric", month: "short" })}</time>
+                      <time dateTime={x.at}>{shortDay(new Date(x.at))}</time>
                       <Status tone={t.tone}>{t.text}</Status>
                       {link && (
                         <a href={link.url} target="_blank" rel="noreferrer" className="act-link">

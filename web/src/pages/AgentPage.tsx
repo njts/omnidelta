@@ -11,7 +11,7 @@ import { UpdateSheet } from "../components/update/UpdateSheet";
 import { askingItems, departureStatus, departures, movedAt, runningItems } from "../lib/agent";
 import type { BoardItem } from "../lib/board";
 import { elapsed, until, useNow } from "../lib/clock";
-import { percent } from "../lib/format";
+import { percent, weekday } from "../lib/format";
 import { activityLink, activityText, changeText, itemState, runSteps, shortTitle } from "../lib/updates";
 
 // Times as a departure board gives them: 24-hour, hours and minutes, with the
@@ -20,7 +20,7 @@ const clock = (iso: string | undefined, now: Date) => {
   if (!iso) return "";
   const t = new Date(iso);
   const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  return t.toDateString() === now.toDateString() ? time : `${t.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return t.toDateString() === now.toDateString() ? time : `${weekday(t)} ${time}`;
 };
 const num = (n: number) => n.toLocaleString();
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
