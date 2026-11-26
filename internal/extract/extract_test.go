@@ -88,3 +88,33 @@ func TestCheckForgivesOnlyTypography(t *testing.T) {
 		t.Error("a quote too short to mean anything was accepted")
 	}
 }
+
+// What the reader names beside a quote must be in it: the source's words,
+// not the reader's, decide what code a change touches and by when.
+func TestCheckBindsWhatTheReaderNamesToTheQuote(t *testing.T) {
+	docs := []fetch.Doc{{URL: "https://example.com/notes", Text: "## 2.0.0\n" +
+		"* Removed `Client.legacy()` in 2.0.0. Python 3.7 support ends on September 13th, 2024.\n"}}
+	quote := "Removed `Client.legacy()` in 2.0.0. Python 3.7 support ends on September 13th, 2024."
+	for _, tt := range []struct {
+		name               string
+		symbols            []string
+		versions, deadline string
+		wantSymbols        string
+		wantVersions       string
+		wantDeadline       string
+	}{
+		{"all of it stated", []string{"Client.legacy()", "legacy"}, "Python 3.7", "2024-09-13", "Client.legacy(),legacy", "Python 3.7", "2024-09-13"},
+		{"a symbol the quote lacks", []string{"Client.legacy", "Client.session"}, "", "", "Client.legacy", "", ""},
+		{"a version the quote lacks", nil, "Python 3.7, 3.8", "", "", "", ""},
+		{"a date the quote lacks", nil, "2.0.0", "2025-01-01", "", "2.0.0", ""},
+		{"no number to check", nil, "the next major", "", "", "the next major", ""},
+	} {
+		it, ok := Check(Item{Kind: "api_change", Title: "x", Quote: quote, Symbols: tt.symbols, Versions: tt.versions, Deadline: tt.deadline}, docs)
+		if !ok {
+			t.Fatalf("%s: dropped", tt.name)
+		}
+		if got := strings.Join(it.Symbols, ","); got != tt.wantSymbols || it.Versions != tt.wantVersions || it.Deadline != tt.wantDeadline {
+			t.Errorf("%s: symbols %q, versions %q, deadline %q", tt.name, got, it.Versions, it.Deadline)
+		}
+	}
+}

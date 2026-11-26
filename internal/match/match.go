@@ -321,6 +321,21 @@ func MentionsVersion(text string, it model.StackItem) bool {
 
 var listedVersion = regexp.MustCompile(`\d+(?:\.\d+)*`)
 
+// VersionIn reports whether text gives the version of it that a change
+// would name: its release line, or a service's dated API version. Matching
+// by version needs that number in the words the source published, not
+// only in a reader's title.
+func VersionIn(text string, it model.StackItem) bool {
+	v := versionOf(it)
+	if v == "" {
+		return false
+	}
+	if strings.Count(v, "-") == 2 && len(v) == 10 {
+		return strings.Contains(text, v)
+	}
+	return regexp.MustCompile(`(^|[^0-9.])` + regexp.QuoteMeta(v) + `([^0-9]|$)`).MatchString(text)
+}
+
 // versionOf is the version to look for: the release line of a runtime or
 // image ("3.8" of "3.8.10" or "3.8-slim"), or a service's API version.
 func versionOf(it model.StackItem) string {

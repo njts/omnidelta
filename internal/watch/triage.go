@@ -485,6 +485,10 @@ func (w *Watcher) match(ix *match.Index, c store.Change, s *source, runtimes []*
 		}
 	}
 	text := strings.Join([]string{c.Title, c.Summary, c.Quote, c.Versions}, "\n")
+	// The version itself must be in words the source published: the quote,
+	// or the versions, which extract.Check binds to the quote and a record
+	// such as endoflife.date's sets. A reader's title alone names nothing.
+	bound := c.Quote + "\n" + c.Versions
 	var d *dep
 	byVersion := false
 	for _, sd := range s.deps {
@@ -493,7 +497,7 @@ func (w *Watcher) match(ix *match.Index, c store.Change, s *source, runtimes []*
 		}
 		switch sd.item.Kind {
 		case model.ItemKindRuntime, model.ItemKindImage, model.ItemKindPlatform, model.ItemKindService:
-			if match.MentionsVersion(text, sd.item) {
+			if match.MentionsVersion(text, sd.item) && match.VersionIn(bound, sd.item) {
 				d, byVersion = sd, true
 			}
 		}
@@ -504,7 +508,7 @@ func (w *Watcher) match(ix *match.Index, c store.Change, s *source, runtimes []*
 	// 3.8"); a GitHub Action's or an image's name their own.
 	if len(hits) == 0 && !byVersion && !security {
 		for _, rd := range runtimes {
-			if d.item.Kind == model.ItemKindLibrary && match.MentionsVersion(text, rd.item) {
+			if d.item.Kind == model.ItemKindLibrary && match.MentionsVersion(text, rd.item) && match.VersionIn(bound, rd.item) {
 				runtime = rd
 				break
 			}

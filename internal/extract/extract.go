@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -152,8 +154,11 @@ func (r *Reader) Read(ctx context.Context, subj Subject, e fetch.Entry) (Result,
 }
 
 // Check accepts an item only if its kind is known and its quote appears in
-// one of the documents. The quote's URL is set to the document it is in,
-// a deadline that is not a date is cleared, and symbols are tidied.
+// one of the documents. The quote's URL is set to the document it is in.
+// What the reader names must be in the quoted words: symbols the quote does
+// not contain are dropped, versions whose numbers it does not give are
+// cleared, and so is a deadline it does not state. The title and summary
+// are the reader's own words, shown as such.
 func Check(it Item, docs []fetch.Doc) (Item, bool) {
 	if !it.Kind.Valid() || strings.TrimSpace(it.Title) == "" || len(normalize(it.Quote)) < 12 {
 		return Item{}, false
@@ -179,20 +184,52 @@ func Check(it Item, docs []fetch.Doc) (Item, bool) {
 	}
 	it.QuoteURL = found
 	it.Title, it.Summary, it.Quote = strings.TrimSpace(it.Title), strings.TrimSpace(it.Summary), strings.TrimSpace(it.Quote)
-	if _, err := time.Parse("2006-01-02", it.Deadline); err != nil {
+	if !states(it.Quote, it.Deadline) {
 		it.Deadline = ""
+	}
+	if !givesNumbers(it.Quote, it.Versions) {
+		it.Versions = ""
 	}
 	seen := map[string]bool{}
 	var symbols []string
 	for _, s := range it.Symbols {
 		s = strings.Trim(strings.TrimSpace(s), "`")
-		if s != "" && !seen[s] && len(symbols) < 20 {
+		if s != "" && !seen[s] && len(symbols) < 20 && strings.Contains(q, normalize(strings.TrimSuffix(s, "()"))) {
 			seen[s] = true
 			symbols = append(symbols, s)
 		}
 	}
 	it.Symbols = symbols
 	return it, true
+}
+
+var numberRE = regexp.MustCompile(`\d+(?:\.\d+)*`)
+
+// givesNumbers reports whether the quote gives every version number in
+// versions. Versions without a number name nothing to match, and stay.
+func givesNumbers(quote, versions string) bool {
+	for _, n := range numberRE.FindAllString(versions, -1) {
+		if !regexp.MustCompile(`(^|[^0-9.])` + regexp.QuoteMeta(n) + `([^0-9]|$)`).MatchString(quote) {
+			return false
+		}
+	}
+	return true
+}
+
+// states reports whether the quote states the date (YYYY-MM-DD): as it is,
+// or as a day, a month by name and the year.
+func states(quote, date string) bool {
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return false
+	}
+	q := strings.ToLower(quote)
+	if strings.Contains(q, date) {
+		return true
+	}
+	month := strings.ToLower(t.Month().String())
+	day := regexp.MustCompile(`(^|[^0-9])0?` + strconv.Itoa(t.Day()) + `(st|nd|rd|th)?([^0-9]|$)`)
+	return strings.Contains(q, strconv.Itoa(t.Year())) && strings.Contains(q, month[:3]) && day.MatchString(q)
 }
 
 var quoteReplacer = strings.NewReplacer("“", `"`, "”", `"`, "‘", "'", "’", "'", "–", "-", "—", "-", " ", " ")

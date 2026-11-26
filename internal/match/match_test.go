@@ -109,3 +109,24 @@ func TestFindAllCollectsEveryNameAndAroundShowsTheUse(t *testing.T) {
 		t.Error("Around at the edges")
 	}
 }
+
+func TestVersionIn(t *testing.T) {
+	py := model.StackItem{Kind: model.ItemKindRuntime, Name: "python", Label: "Python", Version: "3.8.10"}
+	api := model.StackItem{Kind: model.ItemKindService, Name: "stripe", Label: "Stripe", Version: "2024-06-20"}
+	for _, tt := range []struct {
+		text string
+		it   model.StackItem
+		want bool
+	}{
+		{"Drop support for 3.8.", py, true},
+		{"Requires 3.8.1 or later", py, true},
+		{"Drop support for 3.9.", py, false},
+		{"Released 13.8 and 3.80", py, false},
+		{"API version 2024-06-20 is retired", api, true},
+		{"API version 2024-06-21 is retired", api, false},
+	} {
+		if got := VersionIn(tt.text, tt.it); got != tt.want {
+			t.Errorf("VersionIn(%q, %s) = %v", tt.text, tt.it.Version, got)
+		}
+	}
+}
