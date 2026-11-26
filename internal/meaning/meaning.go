@@ -71,7 +71,12 @@ func (f *Finder) Sync(ctx context.Context, ws model.Workspace, ix *match.Index, 
 	if err != nil {
 		return ci, err
 	}
-	if ok && ci.SHA == sha && ci.Namespace == ns && ci.Error == "" {
+	limit := f.Limit
+	if limit == 0 {
+		limit = DefaultLimit
+	}
+	// Up to date, unless pieces were left out and the limit now has room.
+	if ok && ci.SHA == sha && ci.Namespace == ns && ci.Error == "" && (ci.LeftOut == 0 || ci.Pieces >= limit) {
 		return ci, nil
 	}
 	fail := func(held int, err error) (store.CodeIndex, error) {
@@ -99,10 +104,6 @@ func (f *Finder) Sync(ctx context.Context, ws model.Workspace, ix *match.Index, 
 		have = map[string]bool{}
 	}
 
-	limit := f.Limit
-	if limit == 0 {
-		limit = DefaultLimit
-	}
 	pieces, left := ix.Pieces(limit, deps)
 	want := make(map[string]bool, len(pieces))
 	var add []pinecone.Record

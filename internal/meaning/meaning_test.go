@@ -176,6 +176,23 @@ func TestSyncWritesOnlyWhatTheCommitChanged(t *testing.T) {
 	}
 }
 
+func TestSyncAddsWhatWasLeftOutWhenTheLimitGrows(t *testing.T) {
+	_, ws, v, f := setup(t)
+	ctx := context.Background()
+	ix := index(t, map[string]string{"api/Dockerfile": dockerfile, "api/orders.py": orders})
+	f.Limit = 1
+	if ci, err := f.Sync(ctx, ws, ix, "sha1", nil); err != nil || ci.Pieces != 1 || ci.LeftOut != 1 {
+		t.Fatalf("with room for one: %+v, %v", ci, err)
+	}
+	if _, err := f.Sync(ctx, ws, ix, "sha1", nil); err != nil || v.written != 1 {
+		t.Errorf("synced again with no more room: written %d, %v", v.written, err)
+	}
+	f.Limit = 10
+	if ci, err := f.Sync(ctx, ws, ix, "sha1", nil); err != nil || ci.Pieces != 2 || ci.LeftOut != 0 || v.written != 2 {
+		t.Errorf("with room for all: %+v, written %d, %v", ci, v.written, err)
+	}
+}
+
 func TestSyncRecordsAFailureAndTriesAgain(t *testing.T) {
 	st, ws, v, f := setup(t)
 	ctx := context.Background()
