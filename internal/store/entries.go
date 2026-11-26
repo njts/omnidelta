@@ -304,14 +304,21 @@ func (s *Store) Changes(ctx context.Context, urls []string) ([]Change, error) {
 	}
 	in := strings.TrimSuffix(strings.Repeat("?,", len(urls)), ",")
 	rows, err := s.db.QueryContext(ctx, `
-SELECT c.id, c.entry_id, c.kind, c.title, c.summary, c.quote, c.quote_url, c.deadline, c.versions, c.symbols,
-       c.advisory, e.source_url, e.title, e.url, e.version
+SELECT `+changeColumns+`
 FROM changes c JOIN entries e ON e.id = c.entry_id
 WHERE e.source_url IN (`+in+`)
 ORDER BY e.published_at DESC, c.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list changes: %w", err)
 	}
+	return scanChanges(rows)
+}
+
+// changeColumns are what scanChanges reads, from changes c and entries e.
+const changeColumns = `c.id, c.entry_id, c.kind, c.title, c.summary, c.quote, c.quote_url, c.deadline, c.versions, c.symbols,
+       c.advisory, e.source_url, e.title, e.url, e.version`
+
+func scanChanges(rows *sql.Rows) ([]Change, error) {
 	defer rows.Close()
 	var out []Change
 	for rows.Next() {
@@ -351,7 +358,20 @@ type Judgment struct {
 	Confidence    float64
 	Probabilities map[string]float64
 	DecidedBy     string
+
+	FoundBy  string  // how the change was found in the code: FoundByName, FoundByVersion, FoundByPin or FoundByMeaning
+	Searched bool    // a search by meaning ran for the change
+	MeaningP float64 // after one: the probability that the code it found uses what changed
 }
+
+// How a change was found in the code.
+const (
+	FoundByName    = "name"    // a line uses a name the change gives
+	FoundByVersion = "version" // the change names a runtime, image or service version in use
+	FoundByPin     = "pin"     // a security fix in a library the code pins
+	FoundByMeaning = "meaning" // code close in meaning, which Jev judged to use what changed
+	FoundByRepeat  = "repeat"  // not on its own: it repeats a change that has a card
+)
 
 // Unjudged lists the changes from the given sources that the workspace has
 // no judgment for yet.
@@ -403,11 +423,25 @@ func (s *Store) SaveJudgment(ctx context.Context, j Judgment, card *model.Card) 
 	if j.Verdict != "" {
 		confidence = j.Confidence
 	}
+	var meaningP, meaningAt any
+	if j.Searched {
+		meaningP, meaningAt = j.MeaningP, now()
+	}
+	// A change judged not to touch the code may be found by meaning later;
+	// one that touches it is never judged again.
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO judgments (workspace_id, change_id, matched, verdict, confidence, probabilities, decided_by, judged_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (workspace_id, change_id) DO NOTHING`,
-		j.WorkspaceID, j.ChangeID, j.Matched, string(j.Verdict), confidence, string(probs), j.DecidedBy, now()); err != nil {
+INSERT INTO judgments (workspace_id, change_id, matched, verdict, confidence, probabilities, decided_by, judged_at,
+                       found_by, meaning_p, meaning_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (workspace_id, change_id) DO UPDATE SET
+	matched = excluded.matched, verdict = excluded.verdict, confidence = excluded.confidence,
+	probabilities = excluded.probabilities, decided_by = excluded.decided_by, found_by = excluded.found_by,
+	judged_at = CASE WHEN excluded.matched THEN excluded.judged_at ELSE judgments.judged_at END,
+	meaning_p = COALESCE(excluded.meaning_p, judgments.meaning_p),
+	meaning_at = COALESCE(excluded.meaning_at, judgments.meaning_at)
+WHERE judgments.matched = 0`,
+		j.WorkspaceID, j.ChangeID, j.Matched, string(j.Verdict), confidence, string(probs), j.DecidedBy, now(),
+		j.FoundBy, meaningP, meaningAt); err != nil {
 		return model.Card{}, fmt.Errorf("save judgment: %w", err)
 	}
 	var id int64

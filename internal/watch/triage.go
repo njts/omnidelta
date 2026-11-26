@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -53,6 +54,9 @@ type cardCase struct {
 	severity   model.Severity
 	target     string
 	needsYou   bool // no advisory is reachable and some are unclear
+
+	foundBy string  // how the change was found in the code, as store.Judgment records it
+	touch   float64 // for a change found by meaning: Jev's probability that the code uses what changed
 }
 
 // triage judges the workspace's changes not judged yet. Each is matched
@@ -75,45 +79,31 @@ func (w *Watcher) triage(ctx context.Context, ws model.Workspace, sources []*sou
 		w.Log.Error("triage: list changes", "err", err)
 		return
 	}
-	if len(changes) == 0 {
+	byMeaning := w.Meaning != nil && (w.MeaningOn == nil || w.MeaningOn())
+	var backlog []store.Change
+	if byMeaning {
+		// Changes no line named, from before the code could be searched by
+		// meaning, a few at a time.
+		if backlog, err = w.Store.MeaningBacklog(ctx, ws.ID, urls, meaningKinds, backlogLimit); err != nil {
+			w.Log.Error("triage: list changes to search by meaning", "err", err)
+		}
+	}
+	if len(changes) == 0 && len(backlog) == 0 {
 		return
 	}
 	var ix *match.Index
+	var sha string // the commit the code on disk is at, as its folder names it
 	if w.RepoDir != nil {
 		if dir := w.RepoDir(ws); dir != "" {
 			if _, err := os.Stat(dir); err == nil {
 				ix, _ = match.NewIndex(os.DirFS(dir))
+				sha = filepath.Base(dir)
 			}
 		}
 	}
-
-	notMatched := func(c store.Change) {
-		w.Store.SaveJudgment(ctx, store.Judgment{WorkspaceID: ws.ID, ChangeID: c.ID}, nil)
-		rep.Judged++
+	if ix == nil && len(changes) > 0 {
+		w.Log.Warn("triage: no code on disk to search", "workspace", ws.ID, "commit", ws.CommitSHA)
 	}
-	var found []candidate
-	for _, c := range changes {
-		s := byURL[c.SourceURL]
-		if s == nil {
-			continue
-		}
-		m, d, ok := w.match(ix, c, s)
-		if !ok {
-			notMatched(c)
-			continue
-		}
-		found = append(found, candidate{c: c, src: s, dep: d, m: m})
-	}
-	// What was read from a project's own pages goes first, so that when a
-	// record says the same, the project's words are the ones kept.
-	sort.SliceStable(found, func(i, j int) bool { return !structured(found[i].src) && structured(found[j].src) })
-	families, err := w.eolFamilies(ctx, ws, sources)
-	if err != nil {
-		w.Log.Error("triage: list end-of-life cards", "err", err)
-		return
-	}
-	cases := w.cases(found, families, func(c store.Change) { notMatched(c) })
-
 	th := w.Thresholds
 	if w.ThresholdsOf != nil {
 		th = w.ThresholdsOf()
@@ -124,6 +114,64 @@ func (w *Watcher) triage(ctx context.Context, ws model.Workspace, sources []*sou
 	if th.Reachability == 0 {
 		th.Reachability = decide.DefaultThresholds.Reachability
 	}
+	if th.Meaning == 0 {
+		th.Meaning = decide.DefaultThresholds.Meaning
+	}
+
+	// New changes are recorded once judged, matched or not. A change from
+	// the backlog keeps its record until its search by meaning runs.
+	isNew := map[int64]bool{}
+	for _, c := range changes {
+		isNew[c.ID] = true
+	}
+	notMatched := func(c store.Change) {
+		if isNew[c.ID] {
+			w.Store.SaveJudgment(ctx, store.Judgment{WorkspaceID: ws.ID, ChangeID: c.ID}, nil)
+			rep.Judged++
+		}
+	}
+	runtimes := runtimeDeps(sources)
+	var found []candidate
+	var unnamed []store.Change // changes no line names, to search for by meaning
+	for _, c := range append(changes, backlog...) {
+		s := byURL[c.SourceURL]
+		if s == nil {
+			continue
+		}
+		m, d, ok := w.match(ix, c, s, runtimes)
+		if !ok {
+			if byMeaning && ix != nil && searchable(c) {
+				unnamed = append(unnamed, c)
+				continue
+			}
+			notMatched(c)
+			continue
+		}
+		found = append(found, candidate{c: c, src: s, dep: d, m: m})
+	}
+	if len(unnamed) > 0 {
+		found = append(found, w.findByMeaning(ctx, ws, ix, sha, unnamed, isNew, byURL, dependencyWords(sources), th, rep)...)
+	}
+	// What was read from a project's own pages goes first, so that when a
+	// record says the same, the project's words are the ones kept.
+	sort.SliceStable(found, func(i, j int) bool { return !structured(found[i].src) && structured(found[j].src) })
+	families, err := w.eolFamilies(ctx, ws, sources)
+	if err != nil {
+		w.Log.Error("triage: list end-of-life cards", "err", err)
+		return
+	}
+	cases := w.cases(found, families, func(f candidate) {
+		// A repeat is recorded as one, so it is never searched for again.
+		j := store.Judgment{WorkspaceID: ws.ID, ChangeID: f.c.ID, FoundBy: store.FoundByRepeat}
+		if f.m.foundBy == store.FoundByMeaning {
+			j.Searched, j.MeaningP = true, f.m.touch
+		}
+		w.Store.SaveJudgment(ctx, j, nil)
+		if isNew[f.c.ID] {
+			rep.Judged++
+		}
+	})
+
 	var mu sync.Mutex
 	parallel(ctx, 4, cases, func(cc cardCase) {
 		if len(cc.advisories) > 0 {
@@ -152,7 +200,8 @@ func (w *Watcher) triage(ctx context.Context, ws model.Workspace, sources []*sou
 			Dependency: cc.dep.item.DepKey(), Severity: cc.severity, Findings: cc.findings,
 		}
 		j := store.Judgment{WorkspaceID: ws.ID, Matched: true, Verdict: verdict, Confidence: choice.P,
-			Probabilities: choice.Probabilities, DecidedBy: choice.Model}
+			Probabilities: choice.Probabilities, DecidedBy: choice.Model, FoundBy: cc.foundBy,
+			Searched: cc.foundBy == store.FoundByMeaning, MeaningP: cc.touch}
 		var saved model.Card
 		for i, c := range cc.changes {
 			j.ChangeID = c.ID
@@ -169,6 +218,9 @@ func (w *Watcher) triage(ctx context.Context, ws model.Workspace, sources []*sou
 		mu.Lock()
 		rep.Judged += len(cc.changes)
 		rep.Matched += len(cc.changes)
+		if cc.foundBy == store.FoundByMeaning {
+			rep.ByMeaning += len(cc.changes)
+		}
 		if saved.ID != 0 {
 			rep.Cards++
 		}
@@ -223,7 +275,7 @@ func (w *Watcher) eolFamilies(ctx context.Context, ws model.Workspace, sources [
 //     sources announce it, and none if it has one already;
 //   - other changes make one card each, unless they repeat one already
 //     taken: the same advisories, or the same title.
-func (w *Watcher) cases(found []candidate, eolDone map[string]bool, repeat func(store.Change)) []cardCase {
+func (w *Watcher) cases(found []candidate, eolDone map[string]bool, repeat func(candidate)) []cardCase {
 	var out []cardCase
 	security := map[string][]candidate{}   // dependency key → its security fixes
 	advisories := map[string][]candidate{} // dependency key → its database advisories
@@ -234,13 +286,13 @@ func (w *Watcher) cases(found []candidate, eolDone map[string]bool, repeat func(
 		key := f.dep.item.DepKey()
 		lib := f.dep.item.Kind == model.ItemKindLibrary
 		if f.c.Kind == model.KindSecurity && lib && f.c.Advisory == nil && w.Vulns != nil && vuln.Ecosystem(f.dep.item.Ecosystem) != "" {
-			repeat(f.c)
+			repeat(f)
 			continue
 		}
 		if f.c.Kind == model.KindEndOfLife && (f.dep.item.Kind == model.ItemKindRuntime || f.dep.item.Kind == model.ItemKindImage) {
 			fam := eolFamily(f.dep.item)
 			if eolDone[fam] {
-				repeat(f.c)
+				repeat(f)
 				continue
 			}
 			eolDone[fam] = true
@@ -259,7 +311,7 @@ func (w *Watcher) cases(found []candidate, eolDone map[string]bool, repeat func(
 		}
 		title := key + "|" + strings.ToLower(strings.Join(strings.Fields(f.c.Title), " "))
 		if dup || f.c.Advisory == nil && seenTitle[title] {
-			repeat(f.c)
+			repeat(f)
 			continue
 		}
 		seenTitle[title] = true
@@ -281,7 +333,8 @@ func (w *Watcher) cases(found []candidate, eolDone map[string]bool, repeat func(
 			continue
 		}
 		out = append(out, cardCase{changes: []store.Change{f.c}, dep: f.dep, kase: f.m.Case, evidence: f.m.evidence,
-			title: f.c.Title, summary: f.c.Summary, kind: f.c.Kind, deadline: f.c.Deadline, source: f.c.EntryURL})
+			title: f.c.Title, summary: f.c.Summary, kind: f.c.Kind, deadline: f.c.Deadline, source: f.c.EntryURL,
+			foundBy: f.m.foundBy, touch: f.m.touch})
 	}
 	for _, key := range order {
 		if fs := advisories[key]; len(fs) > 0 {
@@ -380,18 +433,40 @@ func column(v model.Verdict, c decide.Choice, th decide.Thresholds) model.Column
 	return model.ColumnNew
 }
 
+// baseCase is what the decider is told of any change: the change as its
+// source gave it, the dependency, and where the app pins it.
+func baseCase(c store.Change, d *dep) decide.Case {
+	k := decide.Case{
+		Today:  time.Now().UTC().Format("2006-01-02"),
+		Change: decide.CaseChange{Kind: string(c.Kind), Title: c.Title, Summary: c.Summary, Quote: c.Quote, Source: c.QuoteURL, Versions: c.Versions, Symbols: c.Symbols},
+		Dependency: decide.Dependency{Kind: string(d.item.Kind), Ecosystem: d.item.Ecosystem, Name: d.item.Name, Label: d.item.Label,
+			Version: d.version},
+	}
+	if c.Deadline != nil {
+		k.Change.Deadline = c.Deadline.Format("2006-01-02")
+	}
+	for _, e := range d.item.Evidence {
+		k.InUse = append(k.InUse, decide.CodeLine{Location: e.Location(), Code: e.Snippet})
+	}
+	return k
+}
+
 // matched is a change that touches the code, ready to be judged.
 type matched struct {
 	decide.Case
 	evidence []model.Evidence
+	foundBy  string  // as store.Judgment records it
+	touch    float64 // found by meaning: Jev's probability that the code uses what changed
 }
 
 // match decides whether a change touches the code, and gathers the evidence:
 //   - lines that use a symbol the change names;
 //   - for runtimes, images, platforms and services, the lines that pin the
 //     version the change mentions;
-//   - for a security fix in a library, the line that pins the library.
-func (w *Watcher) match(ix *match.Index, c store.Change, s *source) (matched, *dep, bool) {
+//   - for a security fix in a library, the line that pins the library;
+//   - for a library's change that names the version of a runtime or image
+//     the app runs, such as dropping Python 3.8, the lines that pin it.
+func (w *Watcher) match(ix *match.Index, c store.Change, s *source, runtimes []*dep) (matched, *dep, bool) {
 	var hits []match.Hit
 	var pattern string
 	patterns := match.Patterns(c.Symbols)
@@ -424,22 +499,22 @@ func (w *Watcher) match(ix *match.Index, c store.Change, s *source) (matched, *d
 		}
 	}
 	security := c.Kind == model.KindSecurity && d.item.Kind == model.ItemKindLibrary
+	var runtime *dep // a runtime or image of the app whose version the change names
+	// Only a library's notes speak of the app's runtime ("drops Python
+	// 3.8"); a GitHub Action's or an image's name their own.
 	if len(hits) == 0 && !byVersion && !security {
-		return matched{}, nil, false
+		for _, rd := range runtimes {
+			if d.item.Kind == model.ItemKindLibrary && match.MentionsVersion(text, rd.item) {
+				runtime = rd
+				break
+			}
+		}
+		if runtime == nil {
+			return matched{}, nil, false
+		}
 	}
 
-	m := matched{Case: decide.Case{
-		Today:  time.Now().UTC().Format("2006-01-02"),
-		Change: decide.CaseChange{Kind: string(c.Kind), Title: c.Title, Summary: c.Summary, Quote: c.Quote, Source: c.QuoteURL, Versions: c.Versions, Symbols: c.Symbols},
-		Dependency: decide.Dependency{Kind: string(d.item.Kind), Ecosystem: d.item.Ecosystem, Name: d.item.Name, Label: d.item.Label,
-			Version: d.version},
-	}}
-	if c.Deadline != nil {
-		m.Change.Deadline = c.Deadline.Format("2006-01-02")
-	}
-	for _, e := range d.item.Evidence {
-		m.InUse = append(m.InUse, decide.CodeLine{Location: e.Location(), Code: e.Snippet})
-	}
+	m := matched{Case: baseCase(c, d)}
 	for _, h := range hits {
 		code := h.Snippet
 		if c.Advisory != nil {
@@ -460,9 +535,28 @@ func (w *Watcher) match(ix *match.Index, c store.Change, s *source) (matched, *d
 	case len(patterns) > 0:
 		m.Search = fmt.Sprintf("Searched the code for %s: no matches.", strings.Join(patterns, ", "))
 	}
+	switch {
+	case len(hits) > 0:
+		m.foundBy = store.FoundByName
+	case byVersion:
+		m.foundBy = store.FoundByVersion
+	case security:
+		m.foundBy = store.FoundByPin
+	default:
+		m.foundBy = store.FoundByVersion
+		m.Search = fmt.Sprintf("The change names %s %s, which the app runs.", runtime.item.Label, runtime.version)
+	}
 	if len(hits) == 0 {
-		// The version in use is what the change touches.
-		for _, e := range d.item.Evidence {
+		// The version in use is what the change touches: the dependency's,
+		// or the runtime's the change names.
+		pins := d.item.Evidence
+		if runtime != nil {
+			pins = runtime.item.Evidence
+			for _, e := range pins {
+				m.Code = append(m.Code, decide.CodeLine{Location: e.Location(), Code: e.Snippet})
+			}
+		}
+		for _, e := range pins {
 			if len(m.evidence) == maxHits {
 				break
 			}

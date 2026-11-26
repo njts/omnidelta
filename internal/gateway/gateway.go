@@ -109,6 +109,16 @@ func (c *Client) Connection(ctx context.Context, provider string) (Connection, e
 // Do sends a request to the provider's API through the gateway. path is the
 // provider's own API path, such as "/v1/models".
 func (c *Client) Do(ctx context.Context, provider, method, path string, body io.Reader, contentType string) (*http.Response, error) {
+	h := http.Header{}
+	if body != nil && contentType != "" {
+		h.Set("Content-Type", contentType)
+	}
+	return c.DoHeader(ctx, provider, method, path, body, h)
+}
+
+// DoHeader is Do with the request's headers given, for an API that wants
+// its own, such as a version header. The gateway adds the credential.
+func (c *Client) DoHeader(ctx context.Context, provider, method, path string, body io.Reader, h http.Header) (*http.Response, error) {
 	cn, err := c.Connection(ctx, provider)
 	if err != nil {
 		return nil, err
@@ -117,8 +127,10 @@ func (c *Client) Do(ctx context.Context, provider, method, path string, body io.
 	if err != nil {
 		return nil, err
 	}
-	if body != nil && contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	for k, vs := range h {
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

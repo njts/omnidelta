@@ -259,4 +259,32 @@ CREATE TABLE settings (
 	value TEXT NOT NULL
 );
 `,
+
+	// 11: code searched by meaning. Each app's code is kept in pieces in a
+	// Pinecone index: code_index says which commit the index holds, and
+	// code_pieces which pieces, so a new commit sends only what changed. A
+	// judgment says how its change was found in the code, and when a
+	// search by meaning ran for it, with Jev's probability that what it
+	// found uses what changed.
+	`
+ALTER TABLE judgments ADD COLUMN found_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE judgments ADD COLUMN meaning_p REAL;
+ALTER TABLE judgments ADD COLUMN meaning_at TEXT;
+
+CREATE TABLE code_index (
+	workspace_id INTEGER PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE,
+	namespace    TEXT NOT NULL,
+	sha          TEXT NOT NULL DEFAULT '',
+	pieces       INTEGER NOT NULL DEFAULT 0,
+	left_out     INTEGER NOT NULL DEFAULT 0,
+	error        TEXT NOT NULL DEFAULT '',
+	indexed_at   TEXT
+);
+
+CREATE TABLE code_pieces (
+	workspace_id INTEGER NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+	id           TEXT NOT NULL,
+	PRIMARY KEY (workspace_id, id)
+) WITHOUT ROWID;
+`,
 }

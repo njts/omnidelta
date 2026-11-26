@@ -137,6 +137,7 @@ const sections = [
   { id: "agent", label: "Agent" },
   { id: "models", label: "Models" },
   { id: "judgment", label: "Judgment" },
+  { id: "code-search", label: "Finding the code" },
   { id: "auto-update", label: "Auto-update" },
   { id: "connections", label: "Connections" },
   { id: "fly", label: "Fly.io" },

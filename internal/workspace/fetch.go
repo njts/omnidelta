@@ -79,6 +79,41 @@ func (g *GitHub) Fetch(ctx context.Context, owner, repo string) (Snapshot, error
 	return Snapshot{Dir: dir, SHA: sha}, nil
 }
 
+// SnapshotDir is where a repo's code is under root: the snapshot of the
+// commit given, or, once a newer snapshot replaced it (a fix fetches the
+// head it changes, and older snapshots are pruned), the newest one on
+// disk. Empty when there is none.
+func SnapshotDir(root, owner, repo, sha string) string {
+	base := filepath.Join(root, strings.ToLower(owner), strings.ToLower(repo))
+	if sha != "" {
+		if fi, err := os.Stat(filepath.Join(base, sha)); err == nil && fi.IsDir() {
+			return filepath.Join(base, sha)
+		}
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return ""
+	}
+	newest := ""
+	var at time.Time
+	for _, e := range entries {
+		if !e.IsDir() || !shaRE.MatchString(e.Name()) {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if newest == "" || fi.ModTime().After(at) {
+			newest, at = e.Name(), fi.ModTime()
+		}
+	}
+	if newest == "" {
+		return ""
+	}
+	return filepath.Join(base, newest)
+}
+
 // prune removes older snapshots of a repo.
 func prune(base, keep string) {
 	entries, err := os.ReadDir(base)

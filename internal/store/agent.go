@@ -16,14 +16,22 @@ type AgentFacts struct {
 	Sources      int // official or unsure sources those dependencies are watched through
 	LastFetch    time.Time
 
-	Checked  int // sources fetched since
-	Read     int // entries read: releases, changelog sections, pages
-	Changes  int // changes found in them
-	Judged   int // changes judged against an app's code
-	Updates  int // judged to touch the code, as updates
-	Drafted  int // fixes drafted
-	Merged   int
-	Deployed int
+	Checked   int // sources fetched since
+	Read      int // entries read: releases, changelog sections, pages
+	Changes   int // changes found in them
+	Compared  int // changes checked against an app's code
+	ByName    int // found in the code by a name or version they give
+	Searched  int // searched for in the code by meaning, no line naming them
+	ByMeaning int // found so, Jev judging that the code uses what changed
+	Judged    int // judged by Jev, or the model standing in for it
+	Updates   int // judged to touch the code, as updates
+	Drafted   int // fixes drafted
+	Merged    int
+	Deployed  int
+
+	// The code kept for searching by meaning, now.
+	Pieces      int // pieces in the index, across watched apps
+	IndexedApps int // watched apps with code in it
 }
 
 // watchedDeps are the dependency keys of the confirmed items of watched apps.
@@ -47,7 +55,13 @@ func (s *Store) Agent(ctx context.Context, since time.Time) (AgentFacts, error) 
 		{&f.Checked, `SELECT count(*) FROM source_fetches WHERE fetched_at >= ?`, []any{at}},
 		{&f.Read, `SELECT count(*) FROM entries WHERE status = 'read' AND read_at >= ?`, []any{at}},
 		{&f.Changes, `SELECT count(*) FROM changes WHERE created_at >= ?`, []any{at}},
-		{&f.Judged, `SELECT count(*) FROM judgments WHERE judged_at >= ?`, []any{at}},
+		{&f.Compared, `SELECT count(*) FROM judgments WHERE judged_at >= ?`, []any{at}},
+		{&f.ByName, `SELECT count(*) FROM judgments WHERE matched = 1 AND found_by <> 'meaning' AND judged_at >= ?`, []any{at}},
+		{&f.Searched, `SELECT count(*) FROM judgments WHERE meaning_at >= ?`, []any{at}},
+		{&f.ByMeaning, `SELECT count(*) FROM judgments WHERE found_by = 'meaning' AND judged_at >= ?`, []any{at}},
+		{&f.Judged, `SELECT count(*) FROM judgments WHERE decided_by <> '' AND (judged_at >= ? OR meaning_at >= ?)`, []any{at, at}},
+		{&f.Pieces, `SELECT COALESCE(sum(c.pieces), 0) FROM code_index c JOIN workspaces w ON w.id = c.workspace_id WHERE w.watching = 1`, nil},
+		{&f.IndexedApps, `SELECT count(*) FROM code_index c JOIN workspaces w ON w.id = c.workspace_id WHERE w.watching = 1 AND c.pieces > 0`, nil},
 		{&f.Updates, `SELECT count(*) FROM cards WHERE created_at >= ? AND verdict <> 'ignore'`, []any{at}},
 		{&f.Drafted, `SELECT count(*) FROM runs WHERE started_at >= ?`, []any{at}},
 		{&f.Merged, `SELECT count(*) FROM runs WHERE merged_at >= ?`, []any{at}},

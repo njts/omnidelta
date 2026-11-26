@@ -1379,3 +1379,16 @@ a.btn-quiet {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Code no name led to: Pinecone found it by meaning, and Jev judged it. */
+.code-found {
+  margin-left: auto;
+  padding-left: var(--space-1);
+  color: var(--color-grey-1);
+  font-family: var(--font-sans);
+  white-space: nowrap;
+}
+
+.found-note {
+  max-width: var(--measure);
+}

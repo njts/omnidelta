@@ -48,6 +48,7 @@ In the Fly dashboard, open your organization, then Sprites, then Connectors, and
 | :- | :- | :- | :- |
 | GitHub | Required | Read your repos and open draft pull requests on the ones you own | Nothing works |
 | TypeSafeAI | Recommended | Judge sources, verdicts and reachability with Jev, with a probability for each | Claude answers the same questions |
+| Pinecone | Recommended | Search each app's code by meaning for changes that no line names. Omnidelta makes the index `omnidelta-code` itself; the free plan is enough for most apps | Changes are found by the names and versions they give |
 | Tigris | Optional | Keep page snapshots and test logs | They are kept on the Sprite's disk |
 | Exa | Optional | Search the web for official sources the registries do not name | Sources come from registries, repos and known pages only |
 

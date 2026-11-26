@@ -298,8 +298,28 @@ func MentionsVersion(text string, it model.StackItem) bool {
 		name = regexp.QuoteMeta(it.Name)
 	}
 	re, err := regexp.Compile(`(?i)\b` + name + `\D{0,12}?\b` + regexp.QuoteMeta(v) + `(?:$|[^0-9])`)
-	return err == nil && re.MatchString(text)
+	if err != nil {
+		return false
+	}
+	if re.MatchString(text) {
+		return true
+	}
+	// A list after the name: "Python 3.7 and 3.8", "Node.js 16, 18 or 20".
+	list, err := regexp.Compile(`(?i)\b` + name + `(?:\s+versions?)?\s+v?(\d+(?:\.\d+)*(?:\s*(?:,|/|&|\band\b|\bor\b)\s*v?\d+(?:\.\d+)*)+)`)
+	if err != nil {
+		return false
+	}
+	for _, m := range list.FindAllStringSubmatch(text, -1) {
+		for _, got := range listedVersion.FindAllString(m[1], -1) {
+			if got == v {
+				return true
+			}
+		}
+	}
+	return false
 }
+
+var listedVersion = regexp.MustCompile(`\d+(?:\.\d+)*`)
 
 // versionOf is the version to look for: the release line of a runtime or
 // image ("3.8" of "3.8.10" or "3.8-slim"), or a service's API version.

@@ -70,6 +70,22 @@ lodash 4.17.20 has 4 known advisories. Omnidelta checks each against the code:
 - **1 unclear:** Jev is not sure, so you decide
 - **1 not reachable:** the code never calls `_.unset`, `_.omit` or `_.pullAt`
 
+## When no line names the change
+
+Some release notes describe a behaviour, not a function, so no search for a name finds the code they are about. Omnidelta also searches each app's code by meaning, in Pinecone. On the demo app:
+
+| The change | The code it found | Jev |
+| :- | :- | -: |
+| gopkg.in/yaml.v2 has no maintainer | `worker/main.go:22` imports it | 99% |
+| axios v0 moves to paid extended support | `web/package.json:12` pins axios 0.21.1 | 93% |
+| actions/setup-python v7 drops end-of-life Pythons | `.github/workflows/ci.yml:13` uses setup-python v4 | 84% |
+
+1. Each app's code goes into a Pinecone index in pieces of about 24 lines, one namespace per app, embedded by Pinecone's hosted model. A new commit sends only the pieces that changed.
+2. A change that no line names is searched for in its own words: the 3 closest pieces.
+3. Jev decides which piece, if any, uses what changed. Code counts only when Jev is at least 70% sure, and the update says it was found by meaning.
+
+Tests, generated and minified files stay out of the index, and credentials are blanked first. Without Pinecone, changes are found by the names and versions they give.
+
 ## What it won't do
 
 - Merge, unless you turned on Auto-update for that app, and only after the tests pass.
@@ -90,8 +106,9 @@ Then add the GitHub connector. Step by step: [INSTALL.md](INSTALL.md).
 
 ## Built with
 
-- **Fly.io Sprites** for the agent, its workers and its connectors: GitHub, TypeSafe AI, Tigris and Exa
+- **Fly.io Sprites** for the agent, its workers and its connectors: GitHub, TypeSafe AI, Pinecone, Tigris and Exa
 - **Jev** by TypeSafe AI for every judgment, as a probability
+- **Pinecone** to search each app's code by meaning, with integrated embedding
 - **Claude Code** to read release notes, draft fixes and prepare apps for Fly.io
 - **OSV** and **endoflife.date** for known vulnerabilities and end-of-life dates
 - Go, SQLite and React

@@ -327,3 +327,34 @@
     width: 100%;
   }
 }
+
+/* The Pinecone index: what it holds, its mark filled while the search is on. */
+.index-state {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.index-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: var(--weight-bold);
+}
+
+.index-title::before {
+  content: "";
+  width: var(--status-mark);
+  height: var(--status-mark);
+  border: var(--line-hairline) solid var(--color-grey-1);
+}
+
+.index-state.is-on .index-title::before {
+  border-color: var(--color-status-worth);
+  background: var(--color-status-worth);
+}
+
+.index-note {
+  max-width: var(--measure);
+}

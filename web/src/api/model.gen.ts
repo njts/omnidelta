@@ -54,7 +54,18 @@ export interface Evidence {
   quote?: string; // verbatim text from the source
   url?: string; // the source the quote comes from
   highlight?: string; // the part of Snippet to mark, such as the matched symbol
+  /**
+   * Code no name led to: a search by meaning found it, and Jev judged it
+   * to use what changed.
+   */
+  found?: string; // "meaning" for such code
+  score?: number /* float64 */; // how close in meaning the search found it, at most 1
+  touch?: number /* float64 */; // Jev's probability that the code uses what changed
 }
+/**
+ * FoundByMeaning marks evidence a search by meaning found.
+ */
+export const FoundByMeaning = "meaning";
 /**
  * Advisory is a known vulnerability in the version of a library in use, as
  * a vulnerability database describes it.
@@ -237,6 +248,8 @@ export interface AgentSettings {
   jevModel: string; // the Jev model that judges: jev-latest or jev-preview
   surePercent: number /* int */; // a verdict or reachability less sure than this waits for a person, 50 to 95
   sourcePercent: number /* int */; // a source at least this likely official is watched, 50 to 95
+  meaningSearch: boolean; // search the code by meaning for changes no line names, when Pinecone is connected
+  meaningPercent: number /* int */; // code found by meaning is what changed when Jev is this sure, 50 to 95
   autoKinds: Kind[]; // the kinds of update Auto-update applies on its own
   failurePauseHours: number /* int */; // how long an app's Auto-update waits after a failed update, 0 to 24
   testMinutes: number /* int */; // how long one test job may run, 5 to 60

@@ -50,6 +50,11 @@ export function CodeLines({ ws, lines }: { ws: Workspace; lines: Evidence[] }) {
             <a href={blobURL(ws, e.file ?? "", e.line)} target="_blank" rel="noreferrer" title="Open on GitHub">
               <Path text={location(e)} />
             </a>
+            {e.found === "meaning" && (
+              <span className="code-found" title={`Closeness ${e.score?.toFixed(2) ?? "unknown"}, as Pinecone measures it`}>
+                Found by meaning
+              </span>
+            )}
           </figcaption>
           {e.snippet && (
             <div className="code-line">

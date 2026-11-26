@@ -29,8 +29,8 @@ function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen
         <h1 id="brief-title" className="brief-lead">
           {worked ? (
             <>
-              This week Omnidelta read <mark>{num(w.read)}</mark> release notes from <mark>{num(a.sources)}</mark> sources, judged{" "}
-              <mark>{num(w.judged)}</mark> changes against your code, and drafted <mark>{num(w.drafted)}</mark> fixes.
+              This week Omnidelta read <mark>{num(w.read)}</mark> release notes from <mark>{num(a.sources)}</mark> sources, checked{" "}
+              <mark>{num(w.compared)}</mark> changes against your code, and drafted <mark>{num(w.drafted)}</mark> fixes.
             </>
           ) : (
             <>
@@ -128,6 +128,12 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
           <dt>Sources</dt>
           <dd>{a.sources}</dd>
         </div>
+        {a.meaning.connected && (
+          <div>
+            <dt>Code in Pinecone</dt>
+            <dd>{a.meaning.on ? `${num(a.meaning.pieces)} pieces` : "Search off"}</dd>
+          </div>
+        )}
         <div>
           <dt>Last check</dt>
           <dd>{clock(a.lastCheck) || "Not yet"}</dd>
@@ -162,8 +168,8 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
           <div className="console-flaps">
             <Flaps n={w.checked} label="Sources read" />
             <Flaps n={w.changes} label="Changes found" />
+            <Flaps n={w.byName + w.byMeaning} label="Found in your code" />
             <Flaps n={w.judged} label="Judged by Jev" />
-            <Flaps n={w.drafted} label="Fixes drafted" />
             <Flaps n={w.merged} label="Merged" accent={w.merged > 0} />
             <Flaps n={w.deployed} label="Deployed" accent={w.deployed > 0} />
           </div>
@@ -179,8 +185,17 @@ function AgentMap({ a, live }: { a: Agent; live: boolean }) {
   const nodes = [
     { n: a.sources, label: "Sources watched", who: "Changelogs, releases, advisories, end-of-life dates" },
     { n: w.read, label: "Release notes read", who: "Claude reads each one and quotes it" },
-    { n: w.judged, label: "Changes judged", who: "Jev weighs each against your code" },
-    { n: w.updates, label: "Updates found", who: "With the file and line they touch" },
+    {
+      n: w.compared,
+      label: "Changes checked",
+      who: a.meaning.on ? "Against your code, by name and by meaning in Pinecone" : "Against your code, by the names and versions they give",
+    },
+    {
+      n: w.byName + w.byMeaning,
+      label: "Found in your code",
+      who: a.meaning.on ? `${num(w.byName)} by name, ${num(w.byMeaning)} by meaning` : "With the file and line they touch",
+    },
+    { n: w.judged, label: "Judged by Jev", who: "Each with a probability, the unsure ones left to you" },
     { n: w.drafted, label: "Fixes drafted", who: "On worker Sprites, tested before and after" },
     { n: w.merged, label: "Merged", who: "Only once the tests pass" },
     { n: w.deployed, label: "Deployed", who: "To Fly.io" },

@@ -31,9 +31,11 @@ import (
 	"github.com/njts/omnidelta/internal/fly"
 	"github.com/njts/omnidelta/internal/gateway"
 	"github.com/njts/omnidelta/internal/github"
+	"github.com/njts/omnidelta/internal/meaning"
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/objstore"
 	"github.com/njts/omnidelta/internal/options"
+	"github.com/njts/omnidelta/internal/pinecone"
 	"github.com/njts/omnidelta/internal/sched"
 	"github.com/njts/omnidelta/internal/server"
 	"github.com/njts/omnidelta/internal/setup"
@@ -138,6 +140,7 @@ func serve(args []string) error {
 		th.Verdict = float64(o.SurePercent) / 100
 		th.Reachability = float64(o.SurePercent) / 100
 		th.OfficialYes = float64(o.SourcePercent) / 100
+		th.Meaning = float64(o.MeaningPercent) / 100
 		return th
 	}
 
@@ -171,6 +174,7 @@ func serve(args []string) error {
 	}
 	_, hasGitHub := conns["github"]
 	_, hasExa := conns["exa"]
+	_, hasPinecone := conns["pinecone"]
 	var ghClient *github.Client
 	if hasGitHub {
 		ghClient = github.NewClient()
@@ -196,10 +200,7 @@ func serve(args []string) error {
 			if *repos != "" {
 				return filepath.Join(*repos, ws.Repo)
 			}
-			if ws.CommitSHA == "" {
-				return ""
-			}
-			return filepath.Join(*dataDir, "repos", strings.ToLower(ws.Owner), strings.ToLower(ws.Repo), ws.CommitSHA)
+			return workspace.SnapshotDir(filepath.Join(*dataDir, "repos"), ws.Owner, ws.Repo, ws.CommitSHA)
 		},
 		OnCard: func(c model.Card) {
 			hub.Publish(api.Event{Type: api.EventTypeCardCreated, WorkspaceID: c.WorkspaceID, Card: &c})
@@ -211,6 +212,13 @@ func serve(args []string) error {
 		// read directly; neither needs a credential.
 		Vulns:      &vuln.Client{HTTP: &http.Client{}},
 		Lifecycles: &eol.Client{HTTP: &http.Client{}},
+	}
+	if hasPinecone && decider != nil {
+		// Code no name leads to is searched by meaning, each app's code kept
+		// in a Pinecone index; Jev judges what the search finds.
+		watcher.Meaning = &meaning.Finder{Store: st, Vectors: pinecone.NewClient(gw), Log: log}
+		watcher.MeaningOn = func() bool { return live.Get().MeaningSearch }
+		log.Info("code searched by meaning in Pinecone", "index", pinecone.DefaultIndex)
 	}
 	if hasClaude {
 		// Long release notes take a while to read; six minutes covers the largest.
@@ -426,7 +434,7 @@ func serve(args []string) error {
 	}
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
 		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners,
-		Repos: repoList, Ship: ship, Fly: flyClient, Options: live})
+		Repos: repoList, Ship: ship, Fly: flyClient, Options: live, Meaning: watcher.Meaning != nil})
 	if err != nil {
 		return err
 	}

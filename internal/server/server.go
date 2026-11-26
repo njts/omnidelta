@@ -35,6 +35,7 @@ type Config struct {
 	Ship    api.Shipper                                      // applies updates and deploys; nil when fixes are not drafted
 	Fly     *fly.Client
 	Options *options.Live      // the agent's settings; the defaults when nil
+	Meaning bool               // the Pinecone connector reaches the Sprite
 	Setup   *setup.GitHubApp   // creates Omnidelta's GitHub App; nil without the GitHub connector
 	Conns   *setup.Connections // checks what Omnidelta can use; nil when not reported
 	Log     *slog.Logger
@@ -50,7 +51,7 @@ func New(c Config) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
-		Version: c.Version, Busy: c.Busy, Owners: c.Owners, Repos: c.Repos, Ship: c.Ship, Fly: c.Fly, Options: c.Options}))
+		Version: c.Version, Busy: c.Busy, Owners: c.Owners, Repos: c.Repos, Ship: c.Ship, Fly: c.Fly, Options: c.Options, Meaning: c.Meaning}))
 	if c.Conns != nil {
 		mux.HandleFunc("GET /api/settings/connections", c.Conns.Status)
 		mux.HandleFunc("POST /api/settings/connections/check", c.Conns.Check)

@@ -18,6 +18,8 @@ type AgentSettings struct {
 	JevModel          string `json:"jevModel"`          // the Jev model that judges: jev-latest or jev-preview
 	SurePercent       int    `json:"surePercent"`       // a verdict or reachability less sure than this waits for a person, 50 to 95
 	SourcePercent     int    `json:"sourcePercent"`     // a source at least this likely official is watched, 50 to 95
+	MeaningSearch     bool   `json:"meaningSearch"`     // search the code by meaning for changes no line names, when Pinecone is connected
+	MeaningPercent    int    `json:"meaningPercent"`    // code found by meaning is what changed when Jev is this sure, 50 to 95
 	AutoKinds         []Kind `json:"autoKinds"`         // the kinds of update Auto-update applies on its own
 	FailurePauseHours int    `json:"failurePauseHours"` // how long an app's Auto-update waits after a failed update, 0 to 24
 	TestMinutes       int    `json:"testMinutes"`       // how long one test job may run, 5 to 60
@@ -43,6 +45,8 @@ func DefaultAgentSettings() AgentSettings {
 		JevModel:          "jev-latest",
 		SurePercent:       67,
 		SourcePercent:     70,
+		MeaningSearch:     true,
+		MeaningPercent:    70,
 		AutoKinds:         slices.Clone(Kinds),
 		FailurePauseHours: 1,
 		TestMinutes:       15,
@@ -67,6 +71,8 @@ func (s AgentSettings) Valid() error {
 		return errors.New("how sure a verdict must be is 50% to 95%")
 	case s.SourcePercent < 50 || s.SourcePercent > 95:
 		return errors.New("how likely a source must be official is 50% to 95%")
+	case s.MeaningPercent < 50 || s.MeaningPercent > 95:
+		return errors.New("how sure Jev must be of code found by meaning is 50% to 95%")
 	case s.FailurePauseHours < 0 || s.FailurePauseHours > 24:
 		return errors.New("the wait after a failure is 0 to 24 hours")
 	case s.TestMinutes < 5 || s.TestMinutes > 60:

@@ -47,12 +47,20 @@ type Watcher struct {
 	// nil.
 	Vulns      Advisories
 	Lifecycles Lifecycles
+
+	// Code found by meaning, when Pinecone is connected: Meaning keeps
+	// each app's code in the index and searches it, and MeaningOn says
+	// whether the settings have it on. Without it, changes are found in the
+	// code by the names and versions they give.
+	Meaning   MeaningFinder
+	MeaningOn func() bool
 }
 
 // Report counts what one check did.
 type Report struct {
 	Sources, Fetched, Failed, NewEntries, Read, Skipped, Changes, Dropped int
 	Judged, Matched, Cards                                                int
+	Searched, ByMeaning                                                   int // changes searched for by meaning, and found so
 }
 
 // dep is a dependency the workspace watches.

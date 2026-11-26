@@ -80,6 +80,7 @@ type Config struct {
 	Ship    Shipper
 	Fly     *fly.Client
 	Options *options.Live // the agent's settings; the defaults when nil
+	Meaning bool          // the code can be searched by meaning: the Pinecone connector reaches the Sprite
 	Log     *slog.Logger
 	Version string
 }
@@ -99,6 +100,7 @@ type Server struct {
 	ship    Shipper
 	fly     *fly.Client
 	options *options.Live
+	meaning bool
 
 	repoCache repoCache
 	log       *slog.Logger
@@ -108,7 +110,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), meaning: c.Meaning, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -680,13 +682,16 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := Agent{Apps: f.Apps, Dependencies: f.Dependencies, Sources: f.Sources, Busy: []string{},
-		Week: AgentWeek{Checked: f.Checked, Read: f.Read, Changes: f.Changes, Judged: f.Judged, Updates: f.Updates,
-			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed}}
+		Week: AgentWeek{Checked: f.Checked, Read: f.Read, Changes: f.Changes, Compared: f.Compared, ByName: f.ByName,
+			Searched: f.Searched, ByMeaning: f.ByMeaning, Judged: f.Judged, Updates: f.Updates,
+			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed},
+		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}}
 	if !f.LastFetch.IsZero() {
 		out.LastCheck = f.LastFetch.UTC().Format(time.RFC3339)
 	}
 	opts := s.options.Get()
 	out.Paused, out.CheckHours = opts.Paused, opts.CheckHours
+	out.Meaning.On = s.meaning && opts.MeaningSearch
 	// The next check: a period after the last one on schedule, or after the last tick.
 	if v, _ := s.store.Setting(r.Context(), checkedKey); v != "" && !opts.Paused {
 		if at, err := time.Parse(time.RFC3339, v); err == nil {

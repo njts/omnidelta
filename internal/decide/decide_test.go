@@ -110,3 +110,61 @@ func TestFake(t *testing.T) {
 	}
 	_ = io.Discard
 }
+
+func TestJevTouchesAsksWhichPieceTenChangesAtATime(t *testing.T) {
+	var questions []map[string]jevQuestion
+	var states []string
+	j, _ := fakeJev(t, func(req jevRequest) any {
+		questions = append(questions, req.Questions)
+		b, _ := json.Marshal(req.State)
+		states = append(states, string(b))
+		answers := map[string]any{}
+		for k := range req.Questions {
+			answers[k] = map[string]any{"type": "choice", "choice": "a", "confidence": 0.7,
+				"probabilities": map[string]float64{"a": 0.8, "b": 0.05, NoPiece: 0.15}}
+		}
+		return map[string]any{"model": "jev-1.14.0", "answers": answers}
+	})
+	tc := TouchCase{Changes: map[string]CaseTouch{}}
+	for i := range 12 {
+		tc.Changes[fmt.Sprintf("c%02d", i)] = CaseTouch{
+			Dependency: Dependency{Kind: "library", Name: "stripe"},
+			Change:     CaseChange{Kind: "api_change", Title: "stripe 15.0.0 drops Python 3.8", Quote: "Drops support for Python 3.7 and 3.8"},
+			Code: map[string]CodePiece{
+				"a": {Location: "api/Dockerfile:1-4", Code: "FROM python:3.8-slim-bullseye"},
+				"b": {Location: "api/crumb/orders.py:40-52", Code: "charge = stripe.Charge.create("},
+			},
+		}
+	}
+	got, err := j.Touches(context.Background(), tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(questions) != 2 || len(questions[0]) != 10 || len(questions[1]) != 2 {
+		t.Fatalf("asked %d requests: %v", len(questions), questions)
+	}
+	q := questions[0]["c00"]
+	crit, _ := q.Criteria.(map[string]any)
+	if q.Type != "choice" || !strings.Contains(q.Instructions, "changes.c00.code") || len(crit) != 3 || crit[NoPiece] == nil {
+		t.Errorf("question = %+v", q)
+	}
+	if strings.Contains(states[1], "c00") || !strings.Contains(states[1], "c11") {
+		t.Errorf("the second request carries other changes: %s", states[1])
+	}
+	c := got["c05"]
+	if c.Answer != "a" || c.P != 0.8 || c.Model != "jev-1.14.0" || Touched(c) < 0.849 || Touched(c) > 0.851 {
+		t.Errorf("answer = %+v, touched %v", c, Touched(c))
+	}
+}
+
+func TestTouchThresholds(t *testing.T) {
+	th := DefaultThresholds
+	for none, want := range map[float64]bool{0.1: true, 0.3: true, 0.31: false, 0.5: false, 0.95: false} {
+		if got := th.Touch(Choice{Probabilities: map[string]float64{NoPiece: none, "a": 1 - none}}); got != want {
+			t.Errorf("none at %v: touched %v, want %v", none, got, want)
+		}
+	}
+	if th.Touch(Choice{Probabilities: map[string]float64{"a": 1}}) {
+		t.Errorf("an answer without none's probability counts as not touched")
+	}
+}

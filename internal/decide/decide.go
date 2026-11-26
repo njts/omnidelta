@@ -51,6 +51,61 @@ type Decider interface {
 	// code shown reaches the vulnerability. Answers are keyed as the
 	// advisories are.
 	Reachability(ctx context.Context, c ReachCase) (map[string]Choice, error)
+	// Touches judges, for each change no line names, which piece of the
+	// code found for it by meaning uses what the change describes, if any.
+	// Answers are keyed as the changes are; their options are the pieces'
+	// keys and "none".
+	Touches(ctx context.Context, c TouchCase) (map[string]Choice, error)
+}
+
+// TouchCase is changes that no line of code names, each with the pieces of
+// code a search by meaning found for it.
+type TouchCase struct {
+	Changes map[string]CaseTouch `json:"changes"`
+}
+
+// CaseTouch is one change and the code found for it.
+type CaseTouch struct {
+	Dependency Dependency           `json:"dependency"`
+	Change     CaseChange           `json:"change"`
+	Code       map[string]CodePiece `json:"code"` // by piece key: a, b, c
+}
+
+// CodePiece is a few lines of the repo.
+type CodePiece struct {
+	Location string `json:"location"` // file:first-last
+	Code     string `json:"code"`
+}
+
+// NoPiece is the Touches option for no piece using what changed.
+const NoPiece = "none"
+
+const touchInstructions = "Which piece of code in changes.%[1]s.code uses what changes.%[1]s.change describes, so that the " +
+	"change can make it fail, behave differently or need editing? The pieces were found because their words are close in " +
+	"meaning to the change, which proves nothing: answer none unless a piece uses the feature, call, setting, version or " +
+	"behaviour that the change is about."
+
+const touchNone = "No piece uses what the change is about: they only share words with it, or use other parts of the dependency."
+
+func touchQuestion(key string) string { return fmt.Sprintf(touchInstructions, key) }
+
+// touchCriteria are the options for one change: each piece, and none.
+func touchCriteria(key string, t CaseTouch) map[string]string {
+	out := map[string]string{NoPiece: touchNone}
+	for p := range t.Code {
+		out[p] = fmt.Sprintf("The code in changes.%s.code.%s uses what the change is about.", key, p)
+	}
+	return out
+}
+
+// Touched is the probability that some piece uses what changed: all but
+// that of none.
+func Touched(c Choice) float64 {
+	p, ok := c.Probabilities[NoPiece]
+	if !ok {
+		return 0
+	}
+	return 1 - p
 }
 
 // ReachCase is a library's advisories, each with the lines of the repo
@@ -159,11 +214,24 @@ type Thresholds struct {
 	OfficialNo   float64 // at or below: the source is rejected
 	Verdict      float64 // below: the card waits in Needs you
 	Reachability float64 // below: whether the code reaches an advisory is unclear
+	Meaning      float64 // code found by meaning counts at or above
 }
 
 // DefaultThresholds follow Jev's documentation: 0.7 and 0.3 for yes-or-no
 // questions, and about 0.67 for routing a choice to a person.
-var DefaultThresholds = Thresholds{OfficialYes: 0.7, OfficialNo: 0.3, Verdict: 0.67, Reachability: 0.67}
+var DefaultThresholds = Thresholds{OfficialYes: 0.7, OfficialNo: 0.3, Verdict: 0.67, Reachability: 0.67, Meaning: 0.7}
+
+// Touch reads a Touches answer: whether Jev is sure enough that some piece
+// of the code found uses what changed. A search by meaning always finds
+// something, so code it finds counts only at the threshold; below it the
+// change is recorded as not touching the code, with Jev's probability.
+func (t Thresholds) Touch(c Choice) bool {
+	yes := t.Meaning
+	if yes == 0 {
+		yes = DefaultThresholds.Meaning
+	}
+	return Touched(c) >= yes
+}
 
 // Official classifies a probability that a source is official.
 func (t Thresholds) Official(p float64) model.SourceStatus {
@@ -210,7 +278,31 @@ type Fake struct {
 	Cases  []Case
 	Reachs []ReachCase
 
+	// Touch answers Touches; without it, no piece uses what changed, at 0.9.
+	Touch  func(CaseTouch) Choice
+	Touchs []TouchCase
+
 	mu sync.Mutex
+}
+
+func (f *Fake) Touches(_ context.Context, c TouchCase) (map[string]Choice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Calls++
+	f.Touchs = append(f.Touchs, c)
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	out := map[string]Choice{}
+	for k, t := range c.Changes {
+		ch := Choice{Answer: NoPiece, P: 0.9, Probabilities: map[string]float64{NoPiece: 0.9}}
+		if f.Touch != nil {
+			ch = f.Touch(t)
+		}
+		ch.Model = "fake"
+		out[k] = ch
+	}
+	return out, nil
 }
 
 func (f *Fake) Reachability(_ context.Context, c ReachCase) (map[string]Choice, error) {

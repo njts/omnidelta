@@ -311,6 +311,7 @@ export interface Agent {
   paused: boolean; // the agent starts nothing on its own
   checkHours: number /* int */; // hours between checks of every source
   week: AgentWeek;
+  meaning: Meaning;
 }
 /**
  * AgentWeek is the agent's work in the last seven days.
@@ -319,9 +320,22 @@ export interface AgentWeek {
   checked: number /* int */; // sources fetched
   read: number /* int */; // releases, changelog sections and pages read
   changes: number /* int */; // changes found in them
-  judged: number /* int */; // changes judged against an app's code
+  compared: number /* int */; // changes checked against an app's code
+  byName: number /* int */; // found in the code by a name or version they give
+  searched: number /* int */; // searched for by meaning, no line naming them
+  byMeaning: number /* int */; // found so, Jev judging that the code uses what changed
+  judged: number /* int */; // judged by Jev, or the model standing in for it
   updates: number /* int */; // judged to touch the code
   drafted: number /* int */; // fixes drafted and tested
   merged: number /* int */;
   deployed: number /* int */;
+}
+/**
+ * Meaning is the search of the apps' code by meaning, in Pinecone.
+ */
+export interface Meaning {
+  connected: boolean; // the Pinecone connector reaches the Sprite
+  on: boolean; // connected, and the settings have it on
+  pieces: number /* int */; // pieces of code in the index, across watched apps
+  apps: number /* int */; // watched apps with code in it
 }

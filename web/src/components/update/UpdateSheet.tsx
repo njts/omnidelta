@@ -18,6 +18,7 @@ const verdictPhrase: Record<string, string> = {
   ignore: "does not affect your code",
 };
 const maxQuotes = 3;
+const pct = (p: number) => `${Math.round(p * 100)}%`;
 
 /**
  * One update in full, beside the list: what to do first, then the
@@ -48,6 +49,7 @@ export function UpdateSheet({
   const c = st.card;
   const others = [item.lead, ...item.more].filter((x) => x.card.id !== c.id);
   const lines = c.evidence.filter((e) => e.file);
+  const byMeaning = lines.find((e) => e.found === "meaning");
   const quotes = c.evidence.filter((e) => e.quote).slice(0, maxQuotes);
   const verdict = verdictPhrase[c.verdict] ?? (verdicts.get(c.verdict) ?? c.verdict).toLowerCase();
   const sure = c.confidence >= 0.67;
@@ -170,6 +172,12 @@ export function UpdateSheet({
             lines.length > 0 && (
               <section className="sheet-section" aria-labelledby="sheet-code">
                 <h3 id="sheet-code">Where it touches your code</h3>
+                {byMeaning && (
+                  <p className="sheet-note found-note">
+                    No line names this change. Pinecone found this code by meaning, and Jev is {pct(byMeaning.touch ?? 0)} sure it uses
+                    what changed.
+                  </p>
+                )}
                 <CodeLines ws={ws} lines={lines.slice(0, maxLines)} />
                 {lines.length > maxLines && <p className="sheet-note">And {lines.length - maxLines} more lines.</p>}
               </section>

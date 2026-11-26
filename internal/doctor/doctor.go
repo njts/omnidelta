@@ -17,6 +17,7 @@ import (
 
 	"github.com/njts/omnidelta/internal/claude"
 	"github.com/njts/omnidelta/internal/gateway"
+	"github.com/njts/omnidelta/internal/pinecone"
 )
 
 // Status of one check.
@@ -30,7 +31,7 @@ const (
 
 // Result of one check.
 type Result struct {
-	Key      string // github, claude, typesafe, tigris, exa or sprites
+	Key      string // github, claude, typesafe, pinecone, tigris, exa, sprites or fly
 	Name     string
 	Role     string // what Omnidelta uses it for
 	Required bool
@@ -60,6 +61,8 @@ var Checks = []Result{
 	{Key: "claude", Name: "Claude", Required: true, Role: "Reads release notes into changes, and drafts fixes."},
 	{Key: "typesafe", Name: "TypeSafe AI (Jev)", Role: "Judges sources, verdicts and reachability, with a probability for each.",
 		Fallback: "Claude answers the same questions."},
+	{Key: "pinecone", Name: "Pinecone", Role: "Finds the code a change is about by meaning, when no line names what changed. Jev then judges what it finds.",
+		Fallback: "Changes are found in the code by the names and versions they give."},
 	{Key: "tigris", Name: "Tigris", Role: "Keeps page snapshots and test logs.", Fallback: "They are kept on the Sprite's disk."},
 	{Key: "exa", Name: "Exa", Role: "Searches the web for official sources the registries do not name.",
 		Fallback: "Sources come from registries, repos and known pages only."},
@@ -146,6 +149,21 @@ func calls(g *gateway.Client) map[string]func(context.Context) (string, error) {
 				names = append(names, m.Name)
 			}
 			return "Models: " + strings.Join(names, ", ") + ".", nil
+		},
+		"pinecone": func(ctx context.Context) (string, error) {
+			c := pinecone.NewClient(g)
+			st, err := c.Stats(ctx)
+			if err != nil {
+				return "", err
+			}
+			if !st.Exists {
+				return fmt.Sprintf("Connected. The index %s is made at the next check.", c.Name()), nil
+			}
+			apps := "apps"
+			if len(st.Namespaces) == 1 {
+				apps = "app"
+			}
+			return fmt.Sprintf("Index %s holds %d pieces of code from %d %s.", c.Name(), st.Total, len(st.Namespaces), apps), nil
 		},
 		"tigris": func(ctx context.Context) (string, error) {
 			var r struct {

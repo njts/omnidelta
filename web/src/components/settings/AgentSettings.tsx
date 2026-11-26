@@ -306,6 +306,59 @@ export function AgentSettingsSections() {
         </div>
       </section>
 
+      <section id="code-search" className="settings-section" aria-labelledby="settings-code">
+        <div className="settings-aside">
+          <h2 id="settings-code">Finding the code</h2>
+          <p>
+            A change is found in your code by the names and versions it gives. When no line names it, the agent searches your code by
+            meaning in Pinecone, and Jev judges what that search finds.
+          </p>
+        </div>
+        <div className="settings-main">
+          <div className={a?.meaning.on ? "index-state is-on" : "index-state"}>
+            <p className="index-title">Pinecone index</p>
+            <p className="opt-note">
+              {!a
+                ? "Reading the index…"
+                : !a.meaning.connected
+                  ? "Pinecone is not connected, so changes are found by the names and versions they give. Add the Pinecone connector under Sprites, Connectors in the Fly dashboard."
+                  : a.meaning.pieces === 0
+                    ? "Connected. Each app's code goes into the index at the next check."
+                    : `${a.meaning.pieces.toLocaleString()} pieces of code from ${a.meaning.apps} ${a.meaning.apps === 1 ? "app" : "apps"}, kept at the commit each app was last read at.`}
+            </p>
+          </div>
+          <Row
+            title="Search by meaning"
+            note="For API changes, deprecations and end-of-life notices that no line of your code names."
+          >
+            <Switch
+              label="Search by meaning"
+              checked={s.meaningSearch}
+              disabledReason={a && !a.meaning.connected ? "Needs the Pinecone connector" : undefined}
+              onChange={(on) => change({ meaningSearch: on }, on ? "Searches your code by meaning" : "Finds changes by name only")}
+            />
+          </Row>
+          <Row
+            title="Count code found by meaning from"
+            note="How sure Jev must be that the code uses what changed. A search by meaning always finds something: below this, the change is set aside and Jev's answer kept."
+          >
+            <Slider
+              label="Count code found by meaning from"
+              value={s.meaningPercent}
+              min={50}
+              max={95}
+              unit="%"
+              onCommit={(v) => change({ meaningPercent: v }, `Counts code found by meaning at ${v}%`)}
+            />
+          </Row>
+          <p className="opt-note index-note">
+            Pinecone keeps each watched app's own code in pieces of about 24 lines, one namespace per app, embedded with
+            llama-text-embed-v2. Tests, generated and minified files are left out and credentials are blanked. A new commit sends only
+            the pieces that changed.
+          </p>
+        </div>
+      </section>
+
       <section id="auto-update" className="settings-section" aria-labelledby="settings-auto">
         <div className="settings-aside">
           <h2 id="settings-auto">Auto-update</h2>

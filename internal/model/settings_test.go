@@ -11,6 +11,7 @@ func TestAgentSettingsKeepToTheirRanges(t *testing.T) {
 		"a made-up model":     func(s *AgentSettings) { s.FixModel = "gpt-4" },
 		"5 turns":             func(s *AgentSettings) { s.FixTurns = 5 },
 		"sure at 99%":         func(s *AgentSettings) { s.SurePercent = 99 },
+		"meaning at 40%":      func(s *AgentSettings) { s.MeaningPercent = 40 },
 		"a made-up kind":      func(s *AgentSettings) { s.AutoKinds = []Kind{"everything"} },
 		"tests for 2 hours":   func(s *AgentSettings) { s.TestMinutes = 120 },
 	} {

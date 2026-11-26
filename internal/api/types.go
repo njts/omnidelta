@@ -278,16 +278,29 @@ type Agent struct {
 	Paused       bool      `json:"paused"`              // the agent starts nothing on its own
 	CheckHours   int       `json:"checkHours"`          // hours between checks of every source
 	Week         AgentWeek `json:"week"`
+	Meaning      Meaning   `json:"meaning"`
 }
 
 // AgentWeek is the agent's work in the last seven days.
 type AgentWeek struct {
-	Checked  int `json:"checked"` // sources fetched
-	Read     int `json:"read"`    // releases, changelog sections and pages read
-	Changes  int `json:"changes"` // changes found in them
-	Judged   int `json:"judged"`  // changes judged against an app's code
-	Updates  int `json:"updates"` // judged to touch the code
-	Drafted  int `json:"drafted"` // fixes drafted and tested
-	Merged   int `json:"merged"`
-	Deployed int `json:"deployed"`
+	Checked   int `json:"checked"`   // sources fetched
+	Read      int `json:"read"`      // releases, changelog sections and pages read
+	Changes   int `json:"changes"`   // changes found in them
+	Compared  int `json:"compared"`  // changes checked against an app's code
+	ByName    int `json:"byName"`    // found in the code by a name or version they give
+	Searched  int `json:"searched"`  // searched for by meaning, no line naming them
+	ByMeaning int `json:"byMeaning"` // found so, Jev judging that the code uses what changed
+	Judged    int `json:"judged"`    // judged by Jev, or the model standing in for it
+	Updates   int `json:"updates"`   // judged to touch the code
+	Drafted   int `json:"drafted"`   // fixes drafted and tested
+	Merged    int `json:"merged"`
+	Deployed  int `json:"deployed"`
+}
+
+// Meaning is the search of the apps' code by meaning, in Pinecone.
+type Meaning struct {
+	Connected bool `json:"connected"` // the Pinecone connector reaches the Sprite
+	On        bool `json:"on"`        // connected, and the settings have it on
+	Pieces    int  `json:"pieces"`    // pieces of code in the index, across watched apps
+	Apps      int  `json:"apps"`      // watched apps with code in it
 }

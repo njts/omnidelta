@@ -138,6 +138,41 @@ func (j *Jev) Reachability(ctx context.Context, c ReachCase) (map[string]Choice,
 	return out, nil
 }
 
+// touchBatch is how many changes one request asks about.
+const touchBatch = 10
+
+// Touches asks one choice question per change, ten to a request: which of
+// the pieces found for it, or none.
+func (j *Jev) Touches(ctx context.Context, c TouchCase) (map[string]Choice, error) {
+	keys := make([]string, 0, len(c.Changes))
+	for k := range c.Changes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := map[string]Choice{}
+	for start := 0; start < len(keys); start += touchBatch {
+		part := keys[start:min(start+touchBatch, len(keys))]
+		state := TouchCase{Changes: map[string]CaseTouch{}}
+		questions := map[string]jevQuestion{}
+		for _, k := range part {
+			state.Changes[k] = c.Changes[k]
+			questions[k] = jevQuestion{Type: "choice", Instructions: touchQuestion(k), Criteria: touchCriteria(k, c.Changes[k])}
+		}
+		resp, err := j.ask(ctx, jevRequest{State: state, Questions: questions})
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range part {
+			a, ok := resp.Answers[k]
+			if !ok || a.Choice == "" {
+				return nil, fmt.Errorf("jev: no answer on the code found for %q", c.Changes[k].Change.Title)
+			}
+			out[k] = Choice{Answer: a.Choice, P: a.Probabilities[a.Choice], Probabilities: a.Probabilities, Model: resp.Model}
+		}
+	}
+	return out, nil
+}
+
 func (j *Jev) OfficialSources(ctx context.Context, dep Dependency, cands []Candidate) (map[string]Answer, error) {
 	cands = candidateIDs(cands)
 	state := struct {

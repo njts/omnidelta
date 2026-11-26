@@ -136,7 +136,16 @@ type Evidence struct {
 	Quote     string `json:"quote,omitempty"`     // verbatim text from the source
 	URL       string `json:"url,omitempty"`       // the source the quote comes from
 	Highlight string `json:"highlight,omitempty"` // the part of Snippet to mark, such as the matched symbol
+
+	// Code no name led to: a search by meaning found it, and Jev judged it
+	// to use what changed.
+	Found string  `json:"found,omitempty"` // "meaning" for such code
+	Score float64 `json:"score,omitempty"` // how close in meaning the search found it, at most 1
+	Touch float64 `json:"touch,omitempty"` // Jev's probability that the code uses what changed
 }
+
+// FoundByMeaning marks evidence a search by meaning found.
+const FoundByMeaning = "meaning"
 
 // Advisory is a known vulnerability in the version of a library in use, as
 // a vulnerability database describes it.
