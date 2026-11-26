@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -286,5 +288,48 @@ func TestPlanIgnoresPathsOutsideTheRepo(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Plan did not return")
+	}
+}
+
+// A workflow file is read into a tree that is checked before it is decoded:
+// a few kilobytes of repeated keys cost the decoder the square of their
+// number, and a workflow never needs them.
+func TestWorkflowsAreDecodedWithinBounds(t *testing.T) {
+	var dup strings.Builder
+	dup.WriteString("jobs:\n")
+	for range 2000 {
+		dup.WriteString("  t: {}\n")
+	}
+	var wide strings.Builder
+	wide.WriteString("jobs:\n")
+	for i := range maxMappingKeys + 1 {
+		fmt.Fprintf(&wide, "  j%d: {steps: [{run: echo}]}\n", i)
+	}
+	for name, src := range map[string]string{"repeated keys": dup.String(), "too many keys": wide.String()} {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		var wf workflow
+		err := decodeWorkflow([]byte(src), &wf)
+		runtime.ReadMemStats(&after)
+		if err == nil {
+			t.Errorf("%s: decoded", name)
+		}
+		if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 32<<20 {
+			t.Errorf("%s: %d bytes allocated for %d bytes of YAML", name, alloc, len(src))
+		}
+	}
+
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755)
+	os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"), []byte("jobs:\n  test:\n    steps:\n      - run: go test ./...\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, ".github", "workflows", "huge.yml"), []byte("jobs:\n"+strings.Repeat("#", maxWorkflow)+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n"), 0o644)
+	if wfs := workflowsIn(dir); len(wfs) != 1 || wfs[".github/workflows/ci.yml"] == nil {
+		t.Errorf("workflows read: %d", len(wfs))
+	}
+	jobs := PlanFromCI(dir, []string{"main.go"})
+	if len(jobs) != 1 || jobs[0].Name != "test" || jobs[0].Steps[0] != "go test ./..." {
+		t.Errorf("jobs = %+v", jobs)
 	}
 }

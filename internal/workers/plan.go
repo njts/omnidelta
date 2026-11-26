@@ -2,6 +2,7 @@ package workers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -105,7 +106,7 @@ func ciNamedFiles(dir string, wfs map[string][]byte) map[string]bool {
 	out := map[string]bool{}
 	for _, b := range wfs {
 		var wf workflow
-		if yaml.Unmarshal(b, &wf) != nil {
+		if decodeWorkflow(b, &wf) != nil {
 			continue
 		}
 		for _, j := range wf.Jobs {
@@ -155,15 +156,71 @@ func scriptsChanged(file string, patched []byte) bool {
 }
 
 // workflowsIn reads the repo's workflow files, by their path in the repo.
+// One larger than any workflow people write is left out.
 func workflowsIn(dir string) map[string][]byte {
 	files, _ := filepath.Glob(filepath.Join(dir, ".github", "workflows", "*.y*ml"))
 	out := map[string][]byte{}
 	for _, f := range files {
+		if fi, err := os.Stat(f); err != nil || !fi.Mode().IsRegular() || fi.Size() > maxWorkflow {
+			continue
+		}
 		if b, err := os.ReadFile(f); err == nil {
 			out[".github/workflows/"+filepath.Base(f)] = b
 		}
 	}
 	return out
+}
+
+// Bounds on reading one workflow file. A YAML decoder compares every pair
+// of keys in a mapping, so the number of keys is bounded, not only the size.
+const (
+	maxWorkflow      = 256 << 10
+	maxWorkflowNodes = 50_000
+	maxMappingKeys   = 1_000
+)
+
+var errWorkflowShape = errors.New("the workflow file is larger, or has more keys, than a workflow has")
+
+// decodeWorkflow decodes a workflow file whose shape is within bounds: it is
+// read into a tree first, the tree is checked, and only then decoded.
+func decodeWorkflow(b []byte, wf *workflow) error {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return err
+	}
+	nodes := 0
+	var check func(n *yaml.Node) error
+	check = func(n *yaml.Node) error {
+		if nodes++; nodes > maxWorkflowNodes {
+			return errWorkflowShape
+		}
+		if n.Kind == yaml.MappingNode {
+			if len(n.Content)/2 > maxMappingKeys {
+				return errWorkflowShape
+			}
+			seen := make(map[string]bool, len(n.Content)/2)
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k := n.Content[i].Value
+				if seen[k] {
+					return fmt.Errorf("mapping key %q is defined twice", k)
+				}
+				seen[k] = true
+			}
+		}
+		if n.Kind == yaml.AliasNode {
+			return nil // the anchor it names is checked where it stands
+		}
+		for _, c := range n.Content {
+			if err := check(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := check(&doc); err != nil {
+		return err
+	}
+	return doc.Decode(wf)
 }
 
 // isWorkflow reports whether a path in the repo is a workflow file.
@@ -181,7 +238,7 @@ func planJobs(dir string, wfs map[string][]byte, changed []string) []Job {
 	var jobs []Job
 	for _, f := range files {
 		var wf workflow
-		if yaml.Unmarshal(wfs[f], &wf) != nil {
+		if decodeWorkflow(wfs[f], &wf) != nil {
 			continue
 		}
 		names := make([]string, 0, len(wf.Jobs))
