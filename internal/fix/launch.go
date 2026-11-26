@@ -110,7 +110,7 @@ func (s *Service) launch(ctx context.Context, ws model.Workspace) {
 	}
 
 	step("Opening a draft pull request")
-	notes := strings.TrimSpace(patch.Notes)
+	notes := inert(strings.TrimSpace(patch.Notes))
 	title := "Deploy to Fly.io as " + app
 	commit, err := s.commit(ctx, w, snap.SHA, snap.Dir, patch, title+"\n\n"+notes)
 	prURL := ""

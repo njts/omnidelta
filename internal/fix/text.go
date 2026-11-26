@@ -3,6 +3,7 @@ package fix
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/njts/omnidelta/internal/model"
@@ -68,6 +69,34 @@ func indent(s string) string {
 		lines[i] = "    " + l
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Text GitHub acts on: an @mention notifies someone, and "#12", "GH-12" or
+// a link to an issue or pull request adds a cross-reference to it or, after
+// a word such as "Fixes", closes it when the pull request is merged.
+var (
+	mentionRE   = regexp.MustCompile(`(^|[^A-Za-z0-9_])@([A-Za-z0-9])`)
+	issueRefRE  = regexp.MustCompile(`#([0-9])`)
+	ghRefRE     = regexp.MustCompile(`(?i)\b(GH)-([0-9])`)
+	issueLinkRE = regexp.MustCompile(`(github\.com/[^/\s]+/[^/\s]+/(?:issues|pull|pulls)/)([0-9])`)
+)
+
+// inert keeps GitHub from acting on text Omnidelta did not write: upstream
+// quotes, the reader's titles and Claude's notes. A zero-width space after
+// "@" and "#", and inside links to issues and pull requests, leaves the text
+// as it reads and does nothing. It changes nothing a second time.
+func inert(s string) string {
+	s = issueLinkRE.ReplaceAllString(s, "${1}\u200b${2}")
+	s = mentionRE.ReplaceAllString(s, "${1}@\u200b${2}")
+	s = issueRefRE.ReplaceAllString(s, "#\u200b${1}")
+	return ghRefRE.ReplaceAllString(s, "${1}\u200b-${2}")
+}
+
+// prText is the pull request title and notes from Claude's reply, inert:
+// the title and notes are also the commit message.
+func prText(reply, cardTitle string) (string, string) {
+	title, notes := TitleAndNotes(reply, cardTitle)
+	return inert(title), inert(notes)
 }
 
 // TitleAndNotes splits Claude's reply into a pull request title and notes.
@@ -151,16 +180,16 @@ func Body(card model.Card, ws model.Workspace, base, notes string, patch workers
 		b.WriteString("It is a draft for your review.\n\n")
 	}
 	if notes != "" {
-		fmt.Fprintf(&b, "%s\n\n", notes)
+		fmt.Fprintf(&b, "%s\n\n", inert(notes))
 	}
 	b.WriteString("### Why\n\n")
-	fmt.Fprintf(&b, "%s\n\n", card.Title)
+	fmt.Fprintf(&b, "%s\n\n", inert(card.Title))
 	for _, e := range card.Evidence {
 		if e.Quote == "" {
 			continue
 		}
 		for _, l := range strings.Split(strings.TrimSpace(e.Quote), "\n") {
-			fmt.Fprintf(&b, "> %s\n", l)
+			fmt.Fprintf(&b, "> %s\n", inert(l))
 		}
 		if e.URL != "" {
 			fmt.Fprintf(&b, ">\n> Source: %s\n", e.URL)
@@ -170,7 +199,7 @@ func Body(card model.Card, ws model.Workspace, base, notes string, patch workers
 	if len(siblings) > 0 {
 		b.WriteString("The same upgrade brings these changes too, and this pull request handles them:\n\n")
 		for _, sib := range siblings {
-			fmt.Fprintf(&b, "- %s\n", sib.Title)
+			fmt.Fprintf(&b, "- %s\n", inert(sib.Title))
 		}
 		b.WriteString("\n")
 	}

@@ -154,3 +154,33 @@ func TestExplainSaysWhatGitHubRefusedInWords(t *testing.T) {
 		}
 	}
 }
+
+// Upstream quotes, the reader's titles and Claude's notes reach a pull
+// request and its commit: GitHub must not notify, cross-reference or close
+// anything because of them.
+func TestTextGitHubWouldActOnIsInert(t *testing.T) {
+	c := model.Card{Title: "Fixes #12 for @octo-team", SourceURL: "https://github.com/octo-org/lib/releases/tag/v2.0.0",
+		Evidence: []model.Evidence{
+			{Quote: "* Remove `Client.legacy`. Fixes #1 by @octocat in https://github.com/octo-org/lib/pull/345", URL: "https://github.com/octo-org/lib/releases/tag/v2.0.0"},
+			{File: "app.py", Line: 3, Snippet: "color = '#123456'  # see #9"},
+		}}
+	mail := "someone" + "@" + "example.org" // an address, which is no mention
+	body := Body(c, model.Workspace{Owner: "o", Repo: "r"}, "abc", "Closes GH-7 and #8; thanks @someone. Mail "+mail+".", workers.Patch{}, workers.TestResult{}, nil,
+		model.Card{Title: "Also resolves octo-org/lib#99"})
+	title, notes := prText("Fix #5 for @octo\n\nResolves https://github.com/o/r/issues/6", c.Title)
+	for _, text := range []string{body, title, notes} {
+		for _, live := range []string{"#1 ", "Fixes #12", "@octocat", "@octo-team", "pull/345", "GH-7", "#8", "@someone", "lib#99", "#5", "@octo\n", "issues/6"} {
+			if strings.Contains(text, live) {
+				t.Errorf("%q is live in:\n%s", live, text)
+			}
+		}
+	}
+	for _, kept := range []string{"> Source: https://github.com/octo-org/lib/releases/tag/v2.0.0", mail, "color = '#123456'  # see #9", "Fixes #​1 by @​octocat"} {
+		if !strings.Contains(body, kept) {
+			t.Errorf("body lost %q", kept)
+		}
+	}
+	if inert(inert(body)) != inert(body) {
+		t.Error("inert changes its own output")
+	}
+}

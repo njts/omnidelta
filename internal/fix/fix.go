@@ -440,7 +440,7 @@ func safe(s string) string {
 // commit, and the files of the tested change the commit leaves out.
 func (s *Service) openPR(ctx context.Context, w *github.Writer, card model.Card, ws model.Workspace, base, dir string,
 	patch workers.Patch, res workers.TestResult, testErr error, siblings []model.Card) (github.PullRequest, string, []string, error) {
-	title, notes := TitleAndNotes(patch.Notes, card.Title)
+	title, notes := prText(patch.Notes, card.Title)
 	commit, err := s.commit(ctx, w, base, dir, patch, title+"\n\n"+notes)
 	var left []string
 	if skipped := workflowFiles(patch); err != nil && len(skipped) > 0 && github.Forbidden(err) {
