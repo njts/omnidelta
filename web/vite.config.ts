@@ -21,7 +21,13 @@ export default defineConfig({
     assetsDir: "static", // /assets/ belongs to the brand files served by Go
   },
   server: {
+    // The proxy adds a credential to every /api request, so no other site
+    // may frame the app, as the Go server says in production. vite preview
+    // takes these headers and the proxy from here.
+    headers: { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" },
     proxy: { "/api": proxy, "/assets": proxy },
-    fs: { allow: [".."] }, // the mark is imported from ../assets
+    // This folder and the brand files only: the repo root holds git-ignored
+    // token files and the local database.
+    fs: { allow: [".", "../assets"] },
   },
 });
