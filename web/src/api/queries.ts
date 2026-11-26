@@ -39,10 +39,11 @@ export function useCreateWorkspace() {
 }
 
 /** A workspace's stack. While the repo is being read it polls as well, in case an event is missed. */
-export const useStack = (workspaceId: number) =>
+export const useStack = (workspaceId: number, enabled = true) =>
   useQuery({
     queryKey: keys.stack(workspaceId),
     queryFn: () => client.stack(workspaceId),
+    enabled: enabled && workspaceId > 0,
     refetchInterval: (q) => (q.state.data?.workspace.mapState === "mapping" ? 2000 : false),
   });
 

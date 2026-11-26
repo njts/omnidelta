@@ -5,6 +5,7 @@ import { Masthead } from "./components/Masthead";
 import { ActivityPage } from "./pages/ActivityPage";
 import { AppPage } from "./pages/AppPage";
 import { AppsPage } from "./pages/AppsPage";
+import { FlowPage } from "./pages/FlowPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { UpdatesPage } from "./pages/UpdatesPage";
@@ -34,8 +35,10 @@ export function App() {
           <Route path="/" element={<UpdatesPage />} />
           <Route path="/apps" element={<AppsPage />} />
           <Route path="/apps/:owner/:repo" element={<AppPage tab="updates" />} />
+          <Route path="/apps/:owner/:repo/flow" element={<AppPage tab="flow" />} />
           <Route path="/apps/:owner/:repo/dependencies" element={<AppPage tab="dependencies" />} />
           <Route path="/apps/:owner/:repo/report" element={<AppPage tab="report" />} />
+          <Route path="/flow" element={<FlowPage />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/w/:id/*" element={<OldAddress />} />

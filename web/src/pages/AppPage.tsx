@@ -1,8 +1,20 @@
 import { useRef, useState } from "react";
 import type { AppUpdates } from "../api/api.gen";
 import { Link, NavLink, useParams } from "react-router";
-import { useActivity, useApp, useBoardUpdates, useChangeApp, useDeployApp, useFly, useFlyApps, useMeta, useUpdates } from "../api/queries";
+import {
+  useActivity,
+  useApp,
+  useBoardUpdates,
+  useChangeApp,
+  useDeployApp,
+  useFly,
+  useFlyApps,
+  useMeta,
+  useStack,
+  useUpdates,
+} from "../api/queries";
 import { DeployCell } from "../components/DeployCell";
+import { StackFlow } from "../components/flow/StackFlow";
 import { Flaps } from "../components/Flaps";
 import { Monogram } from "../components/Monogram";
 import { BoardSkeleton, UpdateBoard } from "../components/board/UpdateBoard";
@@ -19,7 +31,7 @@ import { ReportPage } from "./ReportPage";
 import { StackPage } from "./StackPage";
 import { boardAct, boardDrop, UpdateGroup } from "./UpdatesPage";
 
-export type AppTab = "updates" | "dependencies" | "report";
+export type AppTab = "updates" | "flow" | "dependencies" | "report";
 
 export function AppPage({ tab }: { tab: AppTab }) {
   const { owner = "", repo = "" } = useParams();
@@ -32,7 +44,9 @@ export function AppPage({ tab }: { tab: AppTab }) {
   const mine = (groups: AppUpdates[] | undefined) => (groups ?? []).filter((g) => g.workspace.id === wsId);
   // The list holds open updates only; an address naming a closed one looks it up among the board's.
   const listHit = board ? undefined : findItem(mine(updates.data?.apps), actions.openId);
-  const boardUpdates = useBoardUpdates(board || (actions.openId > 0 && Boolean(updates.data) && !listHit));
+  const boardUpdates = useBoardUpdates(board || tab === "flow" || (actions.openId > 0 && Boolean(updates.data) && !listHit));
+  const stack = useStack(wsId ?? 0, tab === "flow");
+  const flowGroup = boardUpdates.data?.apps.find((g) => g.workspace.id === wsId);
   const activity = useActivity();
   const fly = useFly();
   const meta = useMeta();
@@ -175,6 +189,7 @@ export function AppPage({ tab }: { tab: AppTab }) {
               <NavLink to={base} end>
                 Updates
               </NavLink>
+              <NavLink to={`${base}/flow`}>Flow</NavLink>
               <NavLink to={`${base}/dependencies`}>Dependencies</NavLink>
               <NavLink to={`${base}/report`}>Report</NavLink>
             </nav>
@@ -239,6 +254,8 @@ export function AppPage({ tab }: { tab: AppTab }) {
               </ol>
             </section>
           )}
+          {tab === "flow" && stack.data && <StackFlow stack={stack.data.items} group={flowGroup} onOpen={actions.open} />}
+          {tab === "flow" && stack.isPending && <Skeleton lines={8} label="Reading the stack" />}
           {tab === "dependencies" && <StackPage workspaceId={ws.id} embedded />}
           {tab === "report" && <ReportPage workspaceId={ws.id} embedded />}
         </>

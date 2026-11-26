@@ -6,7 +6,7 @@
 **Omnidelta keeps the apps you built up to date, the way an app store keeps installed apps up to date.**
 Watch an app and you see every update that touches its code. Turn on Auto-update and Omnidelta fixes, tests, merges and deploys on its own.
 
-<img src="docs/updates.png" alt="The Updates page: pending updates grouped by app, one row each, with a status and an Update button." width="840">
+<img src="docs/board.png" alt="The Updates board: a column per stage, from To do to Done, with the demo app's updates as cards." width="840">
 
 ## Who it is for
 
@@ -38,9 +38,9 @@ stripe 13.0 removed the `stripe.error` module. Omnidelta:
 
 <img src="docs/sheet.png" alt="An update's details: what to do, what the source says, where it touches the code, and the fix." width="560">
 
-## A list, or a board
+## A board, or a list
 
-Updates show as a list by app. Prefer kanban? Press **Board**: one column per stage, from To do to Done.
+Updates open as a board: one column per stage, from To do to Done, and a lane for each app.
 
 | Drop a card in | and Omnidelta |
 | :- | :- |
@@ -48,9 +48,15 @@ Updates show as a list by app. Prefer kanban? Press **Board**: one column per st
 | **Done** | marks it done, for one you fixed by hand |
 | **Skipped** | skips it, with Undo |
 
-Keyboard: Space picks a card up, the arrow keys carry it, Space drops it.
+Keyboard: Space picks a card up, the arrow keys carry it, Space drops it. Prefer one row per update, grouped by app? Press **List**.
 
-<img src="docs/board.png" alt="The board: columns To do, Needs you, Updating, In review, Done and Skipped, with the demo app's updates as cards." width="840">
+<img src="docs/updates.png" alt="The Updates page as a list: an app's updates, one row each, with a status and one button." width="840">
+
+## Flow, live
+
+**Flow** draws how changes reach an app: where they come from, what the app depends on, and where each update stands. An update being drafted or tested runs along its line.
+
+<img src="docs/flow.png" alt="The Flow page: sources at the left, the demo app's dependencies in the middle, and the stages of its updates at the right, joined by lines in the colour of each update's status." width="840">
 
 ## Not on Fly.io yet?
 
