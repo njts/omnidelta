@@ -43,8 +43,16 @@ function CardAction({ b, busy, onAct }: { b: BoardItem; busy: boolean; onAct: (b
   const w = st.card.work;
   if (w?.prUrl && w.prNumber) {
     return (
-      <a className="b-act b-act-link" href={w.prUrl} target="_blank" rel="noreferrer" onPointerDown={stop}>
-        PR #{w.prNumber}
+      <a
+        className="b-act b-act-link"
+        href={w.prUrl}
+        target="_blank"
+        rel="noreferrer"
+        onPointerDown={stop}
+        aria-label={`Pull request ${w.prNumber}`}
+        title={`Pull request #${w.prNumber}`}
+      >
+        #{w.prNumber}
       </a>
     );
   }
