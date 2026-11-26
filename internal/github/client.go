@@ -223,6 +223,11 @@ func (c *Client) ReleaseByTag(ctx context.Context, owner, repo, tag string) (Rel
 // File returns a text file from the repo at ref (the default branch when
 // empty). Files up to 1 MB are served this way.
 func (c *Client) File(ctx context.Context, owner, repo, path, ref string) (string, error) {
+	// The path comes from links in upstream text. One with "." or ".." in
+	// it could climb out of this repo's contents, so it is not sent at all.
+	if !inRepo(path) {
+		return "", fmt.Errorf("%w: %q", ErrBadPath, path)
+	}
 	p := repoPath(owner, repo) + "/contents/" + escapePath(path)
 	if ref != "" {
 		p += "?ref=" + url.QueryEscape(ref)
@@ -268,6 +273,23 @@ func (c *Client) File(ctx context.Context, owner, repo, path, ref string) (strin
 
 // maxBlob is the largest file File reads.
 const maxBlob = 16 << 20
+
+// ErrBadPath means a path names no file in a repo: it is empty, absolute,
+// or has an empty, "." or ".." part.
+var ErrBadPath = errors.New("github: not a path to a file in the repo")
+
+// inRepo reports whether path names a file inside a repo.
+func inRepo(path string) bool {
+	if path == "" {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
 
 // MissingRef reports whether GitHub answered that a ref names no commit, as
 // it does for a branch that was renamed, such as master to main.

@@ -114,6 +114,33 @@ func TestFileReadsLargeFilesAndSaysWhenARefIsGone(t *testing.T) {
 	}
 }
 
+// A path from a link in upstream text cannot climb out of the repo: one
+// with an empty, "." or ".." part is not sent at all.
+func TestFileRefusesPathsOutsideTheRepo(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/list" {
+			fmt.Fprintf(w, `{"connections":[{"id":"c1","provider":"github","gateway_base_url":"http://%s/gw"}]}`, r.Host)
+			return
+		}
+		asked.Add(1)
+		io.WriteString(w, `{"encoding":"base64","content":"c21hbGw="}`)
+	}))
+	defer srv.Close()
+	c := &Client{GW: &gateway.Client{HTTP: srv.Client(), ListURL: srv.URL + "/list"}}
+	for _, p := range []string{"../../../../repos/njts/private/contents/README.md", "docs/../../x.md", "./x.md", "/etc/passwd", "a//b.md", "docs/..", ""} {
+		if _, err := c.File(context.Background(), "up", "lib", p, "main"); !errors.Is(err, ErrBadPath) {
+			t.Errorf("File(%q): err = %v", p, err)
+		}
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("%d requests were sent", n)
+	}
+	if _, err := c.File(context.Background(), "up", "lib", "docs/MIGRATING.md", "main"); err != nil || asked.Load() != 1 {
+		t.Errorf("a path in the repo: err = %v, requests %d", err, asked.Load())
+	}
+}
+
 func TestErrorsAreNotRetriedOrLeaked(t *testing.T) {
 	c, _ := fakeGitHub(t)
 	_, err := c.Repo(context.Background(), "njts", "missing")
