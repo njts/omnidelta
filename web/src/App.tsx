@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { useLiveEvents } from "./api/live";
 import { useWorkspaces } from "./api/queries";
+import { CommandPalette, useCommandPalette } from "./components/CommandPalette";
 import { Masthead } from "./components/Masthead";
 import { ActivityPage } from "./pages/ActivityPage";
 import { AgentPage } from "./pages/AgentPage";
@@ -27,12 +28,13 @@ function OldAddress() {
 
 export function App() {
   const live = useLiveEvents();
+  const palette = useCommandPalette();
   return (
     <>
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <Masthead live={live} />
+      <Masthead live={live} onSearch={() => palette.setOpen(true)} />
       <main id="main" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<AgentPage />} />
@@ -53,6 +55,7 @@ export function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
+      <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
     </>
   );
 }

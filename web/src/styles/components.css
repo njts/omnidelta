@@ -84,12 +84,13 @@ input[aria-invalid="true"] {
 
 /* Dialog */
 
+/* The frame's black dims the page in both themes; ink would light it in the dark one. */
 .overlay {
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: var(--color-ink);
-  opacity: 0.4;
+  background: var(--color-frame);
+  opacity: 0.5;
 }
 
 .dialog {
@@ -688,4 +689,114 @@ input[aria-invalid="true"] {
 
 .settings-return.error {
   border-left-color: var(--color-status-breaking);
+}
+
+/* A key, as the keyboard writes it. */
+kbd {
+  padding: 0 calc(var(--space-1) / 2);
+  border: var(--line-hairline) solid var(--color-grey-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+/* The command palette: one field at the top, results by kind, the chosen
+   one on the yellow ground, as the open update is. */
+.palette {
+  top: 12%;
+  gap: 0;
+  width: min(calc(100% - 2 * var(--space-2)), var(--detail-width));
+  padding: 0;
+}
+
+.palette-input {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+}
+
+.palette-input:focus {
+  outline: none;
+}
+
+.palette-list {
+  max-height: calc(var(--row-height) * 8);
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+}
+
+.palette-group {
+  display: grid;
+}
+
+.palette-group + .palette-group {
+  margin-top: var(--space-1);
+}
+
+.palette-group-label {
+  padding: var(--space-1) var(--space-3) calc(var(--space-1) / 2);
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-bold);
+}
+
+.palette-item {
+  display: grid;
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+}
+
+.palette-item[aria-selected="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.palette-title {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.palette-hint {
+  overflow: hidden;
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.palette-item[aria-selected="true"] .palette-hint {
+  color: var(--color-on-accent);
+}
+
+.palette-empty {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-grey-1);
+}
+
+.palette-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  padding: var(--space-1) var(--space-3);
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.palette-keys kbd + kbd {
+  margin-left: calc(var(--space-1) / -2);
 }

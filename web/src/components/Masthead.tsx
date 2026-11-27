@@ -11,8 +11,11 @@ const liveText: Record<LiveState, string> = {
   offline: "Offline: changes show after a reload",
 };
 
-/** The name, the places, and whether the page is live. Updates counts what asks for you. */
-export function Masthead({ live }: { live: LiveState }) {
+// The shortcut as this computer writes it.
+const searchKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
+
+/** The name, the places, search, and whether the page is live. Updates counts what asks for you. */
+export function Masthead({ live, onSearch }: { live: LiveState; onSearch: () => void }) {
   const updates = useUpdates();
   const waiting = updates.data ? attentionCount(updates.data.apps) : 0;
   return (
@@ -40,6 +43,9 @@ export function Masthead({ live }: { live: LiveState }) {
         <NavLink to="/settings">Settings</NavLink>
         <NavLink to="/docs">Docs</NavLink>
       </nav>
+      <button type="button" className="masthead-search" onClick={onSearch} aria-keyshortcuts="Meta+K Control+K">
+        Search <kbd>{searchKey}</kbd>
+      </button>
       <p className="live" data-state={live} role="status">
         {liveText[live]}
       </p>

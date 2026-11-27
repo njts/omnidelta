@@ -43,6 +43,26 @@ export function DocsPage() {
     document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
   }, [doc, hash]);
 
+  // The section being read: the last heading above the top of the window.
+  const [current, setCurrent] = useState("");
+  useEffect(() => {
+    const els = blocks
+      .flatMap((b) => (b.t === "heading" && b.level === 2 ? [document.getElementById(b.id)] : []))
+      .filter((el): el is HTMLElement => el !== null);
+    if (els.length === 0) return;
+    const onScroll = () => {
+      let at = "";
+      for (const el of els) {
+        if (el.getBoundingClientRect().top > 96) break;
+        at = el.id;
+      }
+      setCurrent(at);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [blocks]);
+
   if (!doc) return <NotFoundPage />;
   const sections = blocks.filter((b) => b.t === "heading" && b.level === 2);
   const at = docPages.indexOf(doc);
@@ -103,7 +123,7 @@ export function DocsPage() {
             {sections.map((s) =>
               s.t === "heading" ? (
                 <li key={s.id}>
-                  <a href={`#${s.id}`} aria-current={hash === `#${s.id}` ? "location" : undefined}>
+                  <a href={`#${s.id}`} aria-current={current === s.id ? "location" : undefined}>
                     {s.text}
                   </a>
                 </li>

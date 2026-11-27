@@ -77,12 +77,43 @@
   text-align: center;
 }
 
+/* Search: the way into the command palette, with its shortcut. */
+.masthead-search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: center;
+  margin-left: auto;
+  padding: calc(var(--space-1) / 2) var(--space-1);
+  border: var(--line-hairline) solid var(--color-frame-line);
+  background: none;
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.masthead-search:hover {
+  border-color: var(--color-on-frame-muted);
+  color: var(--color-on-frame);
+}
+
+.masthead-search kbd {
+  border-color: var(--color-frame-line);
+  background: var(--color-frame-raised);
+  color: var(--color-on-frame);
+}
+
 .live {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   margin-left: auto;
   color: var(--color-on-frame-muted);
+}
+
+.masthead-search + .live {
+  margin-left: var(--space-3);
 }
 
 .live::before {
