@@ -43,6 +43,14 @@ Four credentials have no connector to carry them. Each is kept in a file in `/ho
 | GitHub App key (optional) | So pull requests come from Omnidelta's own bot; each use makes a token for one repo, kept in memory |
 | Fly.io deploy token (optional) | To deploy your apps |
 
+## The public page
+
+Optional. In Settings, under Public page, choose some of your own apps, and a Sprite of their own, `omnidelta-live` by default, serves a read-only page of the agent at work on them.
+
+- That Sprite holds no credentials. Its name must not start with `omnidelta-main`, so it never gets connector access.
+- The agent writes the page's data to it every two minutes while it works. The page shows only the apps you chose, never someone else's repo, and leaves out the words of failures and every connection's details.
+- It starts private to your Fly.io organization, until you make it public in Settings.
+
 ## Waking up
 
 A Sprite at rest runs nothing until a request reaches its URL. The optional waker, a small scheduled Fly Machine, calls Omnidelta once an hour, and Omnidelta decides what is due: reading sources, checking pull requests, applying updates. Opening the app wakes it too. While it works, it keeps its Sprite awake, and lets it sleep again when it is done.
