@@ -102,7 +102,7 @@ export CLAUDE_CODE_OAUTH_TOKEN=...   # from: claude setup-token
 curl -fsSL https://raw.githubusercontent.com/njts/omnidelta/main/install.sh | bash
 ```
 
-Then add the GitHub connector. Step by step: [INSTALL.md](INSTALL.md).
+Then add the GitHub connector. Step by step: [INSTALL.md](INSTALL.md). How each part works: [the docs](docs/README.md).
 
 ## Built with
 

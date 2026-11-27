@@ -325,6 +325,7 @@ export interface Agent {
   sprite?: string; // the Sprite it runs on; empty when not on one
   connectors: string[]; // the services it reaches through Sprites connectors
   workers: boolean; // fixes are drafted and tested on worker Sprites
+  version: string; // the running release, or a commit
   problems: Problem[]; // connections that stop work, from the last check
 }
 /**

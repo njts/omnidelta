@@ -6,9 +6,11 @@ import { ActivityPage } from "./pages/ActivityPage";
 import { AgentPage } from "./pages/AgentPage";
 import { AppPage } from "./pages/AppPage";
 import { AppsPage } from "./pages/AppsPage";
+import { DocsPage } from "./pages/DocsPage";
 import { FlowPage } from "./pages/FlowPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SetupPage } from "./pages/SetupPage";
 import { UpdatesPage } from "./pages/UpdatesPage";
 
 /** Old addresses by workspace number lead to the app's page. */
@@ -43,6 +45,9 @@ export function App() {
           <Route path="/flow" element={<FlowPage />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/setup" element={<SetupPage />} />
+          <Route path="/docs" element={<DocsPage />} />
+          <Route path="/docs/:page" element={<DocsPage />} />
           <Route path="/w/:id/*" element={<OldAddress />} />
           <Route path="/w/:id" element={<OldAddress />} />
           <Route path="*" element={<NotFoundPage />} />

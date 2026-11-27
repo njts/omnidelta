@@ -291,6 +291,7 @@ type Agent struct {
 	Sprite       string    `json:"sprite,omitempty"` // the Sprite it runs on; empty when not on one
 	Connectors   []string  `json:"connectors"`       // the services it reaches through Sprites connectors
 	Workers      bool      `json:"workers"`          // fixes are drafted and tested on worker Sprites
+	Version      string    `json:"version"`          // the running release, or a commit
 	Problems     []Problem `json:"problems"`         // connections that stop work, from the last check
 }
 

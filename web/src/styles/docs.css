@@ -1,0 +1,474 @@
+/* The docs: an index of pages at the left, the page at the measure, and its
+   sections at the right, as Settings keeps its index. The page is the
+   repo's own Markdown, set in the app's type. */
+
+.docs-page {
+  grid-template-columns: var(--docs-index) minmax(0, var(--measure)) var(--docs-toc);
+  align-items: start;
+  gap: var(--space-6);
+  max-width: var(--content-max);
+}
+
+.docs-index,
+.docs-toc {
+  position: sticky;
+  top: var(--space-2);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.docs-group {
+  display: grid;
+}
+
+.docs-group-label {
+  padding-bottom: var(--space-1);
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-bold);
+}
+
+.docs-index a {
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  border-left: var(--line-rule) solid var(--color-grey-2);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+}
+
+.docs-index a:hover {
+  color: var(--color-ink);
+}
+
+.docs-index a[aria-current="page"] {
+  border-left-color: var(--color-ink);
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+}
+
+.docs-body {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.docs-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.docs-toc {
+  gap: 0;
+}
+
+.docs-toc ol {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  list-style: none;
+}
+
+.docs-toc a {
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+}
+
+.docs-toc a:hover,
+.docs-toc a[aria-current="location"] {
+  color: var(--color-ink);
+}
+
+.docs-pager {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-2);
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.docs-pager a {
+  display: grid;
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.docs-pager a:hover {
+  text-decoration: underline;
+}
+
+.docs-next {
+  margin-left: auto;
+  text-align: right;
+}
+
+.docs-pager-label {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-regular);
+}
+
+/* The Markdown itself. */
+
+.md {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.md h1 + p {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+}
+
+.md h2 {
+  margin-top: var(--space-4);
+  padding-top: var(--space-2);
+  border-top: var(--line-rule) solid var(--color-ink);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.md h3,
+.md h4 {
+  margin-top: var(--space-2);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  font-weight: var(--weight-bold);
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  scroll-margin-top: var(--space-2);
+}
+
+.md ul,
+.md ol {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+}
+
+.md ul {
+  list-style: square;
+}
+
+.md ol {
+  list-style: decimal;
+}
+
+.md li::marker {
+  color: var(--color-grey-1);
+}
+
+.md li > ul,
+.md li > ol {
+  margin-top: var(--space-1);
+}
+
+.md a {
+  color: var(--color-ink);
+}
+
+.md hr {
+  border: 0;
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.md-table th {
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: var(--line-rule) solid var(--color-ink);
+  font-weight: var(--weight-bold);
+  text-align: left;
+  vertical-align: bottom;
+}
+
+.md-table td {
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+  vertical-align: top;
+}
+
+/* A command on the frame, with its copy button in the corner. */
+.md-code {
+  position: relative;
+  min-width: 0;
+}
+
+.md-code pre {
+  margin: 0;
+  overflow-x: auto;
+  padding: var(--space-2) var(--space-8) var(--space-2) var(--space-2);
+  background: var(--color-frame);
+  color: var(--color-on-frame);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.md-copy {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  padding: 0 var(--space-1);
+  border: var(--line-hairline) solid var(--color-on-frame-muted);
+  background: var(--color-frame);
+  color: var(--color-on-frame);
+  font-size: var(--text-xs);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.md-copy:hover {
+  border-color: var(--color-on-frame);
+}
+
+.md-copy:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+.md-quote {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: var(--space-2);
+  border-left: var(--line-rule) solid var(--color-ink);
+  color: var(--color-grey-1);
+}
+
+.md-figure {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.md img {
+  max-width: 100%;
+  height: auto;
+  border: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.md-figure figcaption {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+/* Set up: what this install has, step by step, each number on a flap. */
+
+.setup-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: var(--line-rule) solid var(--color-ink);
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.setup-summary p {
+  max-width: var(--measure);
+}
+
+.setup-count {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-bold);
+}
+
+.setup-steps {
+  display: grid;
+  list-style: none;
+}
+
+.setup-step {
+  display: grid;
+  grid-template-columns: max-content minmax(0, var(--measure));
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.setup-num {
+  padding-top: calc(var(--space-1) / 2);
+}
+
+.setup-main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.setup-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-bold);
+}
+
+.setup-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.setup-state::before {
+  content: "";
+  width: var(--status-mark);
+  height: var(--status-mark);
+  border: var(--line-hairline) solid currentColor;
+}
+
+.setup-state.is-done {
+  color: var(--color-status-worth);
+}
+
+.setup-state.is-done::before {
+  background: currentColor;
+}
+
+.setup-state.is-needed {
+  color: var(--color-status-dated);
+}
+
+.setup-state.is-failing {
+  color: var(--color-status-breaking);
+}
+
+.setup-state.is-needed::before,
+.setup-state.is-failing::before {
+  background: currentColor;
+}
+
+.setup-status {
+  font-weight: var(--weight-bold);
+}
+
+.setup-body {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-grey-1);
+}
+
+.setup-body a {
+  color: var(--color-ink);
+}
+
+.setup-conns {
+  display: grid;
+  list-style: none;
+}
+
+.setup-conns li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) 0;
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.setup-conn-name {
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+}
+
+.setup-conn-state {
+  font-weight: var(--weight-bold);
+}
+
+.setup-conn-state.is-ok {
+  color: var(--color-status-worth);
+}
+
+.setup-conn-state.is-failing {
+  color: var(--color-status-breaking);
+}
+
+.setup-conn-role {
+  grid-column: 1 / -1;
+}
+
+.setup-after {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--measure);
+  padding-top: var(--space-3);
+}
+
+.setup-after h2 {
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-bold);
+}
+
+@media (max-width: 64rem) {
+  .docs-page {
+    grid-template-columns: var(--docs-index) minmax(0, 1fr);
+  }
+
+  .docs-toc {
+    display: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .docs-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .docs-index {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+  }
+
+  .docs-group {
+    display: contents;
+  }
+
+  .docs-group-label {
+    display: none;
+  }
+
+  .docs-index a {
+    padding: var(--space-1) 0;
+    border-left: 0;
+    border-bottom: var(--line-rule) solid transparent;
+  }
+
+  .docs-index a[aria-current="page"] {
+    border-bottom-color: var(--color-ink);
+  }
+
+  .setup-step {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}

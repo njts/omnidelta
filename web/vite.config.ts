@@ -26,8 +26,8 @@ export default defineConfig({
     // takes these headers and the proxy from here.
     headers: { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" },
     proxy: { "/api": proxy, "/assets": proxy },
-    // This folder and the brand files only: the repo root holds git-ignored
-    // token files and the local database.
-    fs: { allow: [".", "../assets"] },
+    // This folder, the brand files and the docs only: the repo root holds
+    // git-ignored token files and the local database.
+    fs: { allow: [".", "../assets", "../docs", "../INSTALL.md"] },
   },
 });

@@ -773,7 +773,7 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 			Searched: f.Searched, ByMeaning: f.ByMeaning, Judged: f.Judged, Updates: f.Updates,
 			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed},
 		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}, Decider: s.decider,
-		Sprite: s.sprite, Connectors: append([]string{}, s.connectors...), Workers: s.fixes != nil, Problems: []Problem{}}
+		Sprite: s.sprite, Connectors: append([]string{}, s.connectors...), Workers: s.fixes != nil, Version: s.version, Problems: []Problem{}}
 	if s.conns != nil {
 		out.Problems = problems(s.conns())
 	}

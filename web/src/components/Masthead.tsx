@@ -38,6 +38,7 @@ export function Masthead({ live }: { live: LiveState }) {
         <NavLink to="/flow">Flow</NavLink>
         <NavLink to="/activity">Activity</NavLink>
         <NavLink to="/settings">Settings</NavLink>
+        <NavLink to="/docs">Docs</NavLink>
       </nav>
       <p className="live" data-state={live} role="status">
         {liveText[live]}

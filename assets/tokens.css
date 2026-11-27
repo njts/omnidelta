@@ -114,6 +114,8 @@
   --action-column: 104px;       /* an update row's one button */
   --settings-aside: 256px;      /* a settings section's title and note, beside its controls */
   --settings-index: 176px;      /* the index of Settings' sections */
+  --docs-index: 192px;          /* the docs' pages, beside the page */
+  --docs-toc: 192px;            /* a docs page's sections, at its right */
   --timeline-badge: 24px;       /* a square on the activity line */
   --code-gutter: 48px;          /* line numbers beside cited code */
   --toast-width: 320px;
