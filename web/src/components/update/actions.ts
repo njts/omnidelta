@@ -1,8 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { AppUpdates, Update } from "../../api/api.gen";
 import type { Column } from "../../api/model.gen";
-import { useCardAction, type CardAction } from "../../api/queries";
+import { client } from "../../api/client";
+import { keys, useCardAction, type CardAction } from "../../api/queries";
 import { appItems, columnLabel } from "../../lib/board";
 import type { UpdateItem } from "../../lib/updates";
 import type { ToastMessage } from "../Toast";
@@ -68,7 +70,35 @@ export function useUpdateActions() {
       },
     );
   };
-  return { openId, open, close, run, busyCard: act.isPending ? act.variables?.cardId : undefined, toast };
+  // Several updates at once, one after another: all started, or all skipped.
+  const qc = useQueryClient();
+  const [bulk, setBulk] = useState(false);
+  const runMany = async (list: Update[], action: "update" | "skip") => {
+    if (bulk || list.length === 0) return;
+    setBulk(true);
+    let ok = 0;
+    for (const u of list) {
+      try {
+        await client.moveCard(u.card.id, { column: action === "skip" ? "dismissed" : "do_it" });
+        ok++;
+      } catch {
+        // counted below: the rest still go through
+      }
+    }
+    void qc.invalidateQueries({ queryKey: keys.updates });
+    void qc.invalidateQueries({ queryKey: keys.apps });
+    void qc.invalidateQueries({ queryKey: ["app"] });
+    void qc.invalidateQueries({ queryKey: keys.activity });
+    setBulk(false);
+    const word = action === "skip" ? "skipped" : "started";
+    const n = (k: number) => (k === 1 ? "1 update" : `${k} updates`);
+    say(
+      ok === list.length
+        ? { text: `${n(ok)} ${word}`, tone: "info" }
+        : { text: `${ok} of ${n(list.length)} ${word}; the rest could not be changed`, tone: "error" },
+    );
+  };
+  return { openId, open, close, run, runMany, bulk, busyCard: act.isPending ? act.variables?.cardId : undefined, toast };
 }
 
 /** The upgrade that holds a card, and its app, for the sheet the address opens. */

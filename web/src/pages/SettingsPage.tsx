@@ -1,6 +1,6 @@
-import { useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import type { Connection } from "../api/api.gen";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { AgentSettingsSections } from "../components/settings/AgentSettings";
 import { PublicPageSettings } from "../components/settings/PublicPage";
 import { useCheckConnections, useConnections, useFly, useGitHubApp, useSetFly } from "../api/queries";
@@ -30,9 +30,9 @@ function ConnectionRow({ c }: { c: Connection }) {
         {c.via === "connector" && <span className="card-note">Sprites connector</span>}
         {c.via === "sprite" && <span className="card-note">Kept on this Sprite</span>}
         {c.key === "fly" && c.status !== "ok" && (
-          <a className="conn-action" href="#fly">
+          <Link className="conn-action" to="#fly" replace>
             Add a token
-          </a>
+          </Link>
         )}
         <span className={`conn-status conn-${tone}`}>{statusLabels[c.status]}</span>
       </p>
@@ -139,7 +139,7 @@ function FlySettings() {
   );
 }
 
-// The page's sections, in order, for the index at its left.
+// The page's sections, in order, for the index at its left: it shows one at a time.
 const sections = [
   { id: "agent", label: "Agent" },
   { id: "models", label: "Models" },
@@ -152,33 +152,16 @@ const sections = [
   { id: "public-page", label: "Public page" },
 ];
 
-/** Which section is in view, for the index to mark. */
-function useSectionInView(): string {
-  const [current, setCurrent] = useState(sections[0]!.id);
-  useEffect(() => {
-    const seen = new Map<string, boolean>();
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) seen.set(e.target.id, e.isIntersecting);
-        const first = sections.find((x) => seen.get(x.id));
-        if (first) setCurrent(first.id);
-      },
-      { rootMargin: "-20% 0px -60% 0px" },
-    );
-    for (const x of sections) {
-      const el = document.getElementById(x.id);
-      if (el) io.observe(el);
-    }
-    return () => io.disconnect();
-  });
-  return current;
-}
-
 export function SettingsPage() {
   const app = useGitHubApp();
   const [params] = useSearchParams();
   const back = returns[params.get("github") ?? ""];
-  const current = useSectionInView();
+  // One section at a time: the one the address names, or the first. An
+  // address that names something else, such as the skip link's, keeps it.
+  const { hash } = useLocation();
+  const named = sections.find((x) => `#${x.id}` === hash)?.id;
+  const [current, setCurrent] = useState(named ?? sections[0]!.id);
+  if (named && named !== current) setCurrent(named);
 
   return (
     <div className="page page-narrow settings-page">
@@ -190,12 +173,12 @@ export function SettingsPage() {
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings">
           {sections.map((x) => (
-            <a key={x.id} href={`#${x.id}`} aria-current={current === x.id ? "true" : undefined}>
+            <Link key={x.id} to={`#${x.id}`} replace aria-current={current === x.id ? "true" : undefined}>
               {x.label}
-            </a>
+            </Link>
           ))}
         </nav>
-        <div className="settings-content">
+        <div className="settings-content" data-current={current}>
           <AgentSettingsSections />
 
           <Connections />

@@ -2,7 +2,7 @@ import { BookOpen, Search } from "lucide-react";
 import { Link, NavLink } from "react-router";
 import type { LiveState } from "../api/live";
 import { useUpdates } from "../api/queries";
-import { attentionCount } from "../lib/updates";
+import { triage } from "../lib/triage";
 import { Mark } from "./Mark";
 
 const liveText: Record<LiveState, string> = {
@@ -27,7 +27,8 @@ const searchKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(nav
 /** The name, the places, search, and whether the page is live. Updates counts what asks for you. */
 export function Masthead({ live, onSearch }: { live: LiveState; onSearch: () => void }) {
   const updates = useUpdates();
-  const waiting = updates.data ? attentionCount(updates.data.apps) : 0;
+  // What is worth acting on now; what can wait stays off the masthead.
+  const waiting = updates.data ? triage(updates.data.apps).now : 0;
   return (
     <header className="masthead">
       <Link className="brand" to="/">
@@ -41,7 +42,7 @@ export function Masthead({ live, onSearch }: { live: LiveState; onSearch: () => 
             {to === "/updates" && waiting > 0 && (
               <span className="nav-count">
                 {waiting}
-                <span className="visually-hidden"> ask for you</span>
+                <span className="visually-hidden"> to do now</span>
               </span>
             )}
           </NavLink>
@@ -53,7 +54,7 @@ export function Masthead({ live, onSearch }: { live: LiveState; onSearch: () => 
       </Link>
       <button type="button" className="masthead-search" onClick={onSearch} aria-keyshortcuts="Meta+K Control+K">
         <Search className="icon" aria-hidden="true" strokeWidth={1.75} />
-        Search <kbd>{searchKey}</kbd>
+        <span className="masthead-search-word">Search</span> <kbd>{searchKey}</kbd>
       </button>
       <p className="live" data-state={live} role="status">
         {liveText[live]}

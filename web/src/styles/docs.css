@@ -302,7 +302,7 @@
   display: grid;
   grid-template-columns: max-content minmax(0, var(--measure));
   gap: var(--space-3);
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0;
   border-bottom: var(--line-hairline) solid var(--color-grey-2);
 }
 
@@ -316,55 +316,40 @@
   min-width: 0;
 }
 
-.setup-title {
+/* A step's line: its name, how it stands, and what this install has. */
+.setup-summary-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-1) var(--space-2);
+  min-height: var(--flap-height);
+  cursor: pointer;
+  list-style: none;
+}
+
+.setup-summary-line::-webkit-details-marker {
+  display: none;
+}
+
+.setup-title {
   font-size: var(--text-lg);
   line-height: var(--leading-lg);
   font-weight: var(--weight-bold);
 }
 
-.setup-state {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+.setup-summary-line:hover .setup-title {
+  text-decoration: underline;
+}
+
+.setup-status {
+  flex-basis: 100%;
   color: var(--color-grey-1);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
 
-.setup-state::before {
-  content: "";
-  width: var(--status-mark);
-  height: var(--status-mark);
-  border: var(--line-hairline) solid currentColor;
-}
-
-.setup-state.is-done {
-  color: var(--color-status-worth);
-}
-
-.setup-state.is-done::before {
-  background: currentColor;
-}
-
-.setup-state.is-needed {
-  color: var(--color-status-dated);
-}
-
-.setup-state.is-failing {
-  color: var(--color-status-breaking);
-}
-
-.setup-state.is-needed::before,
-.setup-state.is-failing::before {
-  background: currentColor;
-}
-
-.setup-status {
-  font-weight: var(--weight-bold);
+.setup-main[open] > .setup-body {
+  padding-top: var(--space-1);
 }
 
 .setup-body {
@@ -420,10 +405,9 @@
   padding-top: var(--space-3);
 }
 
-.setup-after h2 {
-  font-size: var(--text-xl);
-  line-height: var(--leading-xl);
+.setup-after summary {
   font-weight: var(--weight-bold);
+  cursor: pointer;
 }
 
 /* The public page: the agent's page alone, under a slim band of its own. */

@@ -38,17 +38,19 @@ stripe 13.0 removed the `stripe.error` module. Omnidelta:
 
 <img src="docs/sheet.png" alt="An update's details: what to do, what the source says, where it touches the code, and the fix." width="560">
 
-## A board, or a list
+## A to-do list, or a board
 
-Updates open as a board: one column per stage, from To do to Done, and a lane for each app.
+Updates open as a short list, sorted by what each one asks of you. The few to act on now are open; the rest are folded away.
 
-| Drop a card in | and Omnidelta |
-| :- | :- |
-| **Updating** | drafts the change, runs the tests and opens a pull request |
-| **Done** | marks it done, for one you fixed by hand |
-| **Skipped** | skips it, with Undo |
+| Section | What is in it | The one button |
+| :- | :- | :- |
+| **Ready to review** | The fix is drafted and tested | Review, which opens the pull request |
+| **Ready to update** | Omnidelta is sure it touches your code | Update, or Update all |
+| **Did not work** | An update that failed | Try again |
+| **Not sure**, **No rush** | What can wait | Update |
+| **Probably nothing** | It thinks these do not affect you | Skip, or Skip all |
 
-Keyboard: Space picks a card up, the arrow keys carry it, Space drops it. Prefer one row per update, grouped by app? Press **List**.
+Prefer columns? Press **Board**: one column per stage, a lane for each app, and cards you drag. Space picks a card up, the arrow keys carry it, Space drops it.
 
 <img src="docs/board.png" alt="The Updates board: a column per stage, from To do to Done, with the demo app's updates as cards." width="840">
 

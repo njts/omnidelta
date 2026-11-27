@@ -2,11 +2,15 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { Connection } from "../api/api.gen";
 import { useAgent, useApps, useCheckConnections, useConnections, useGitHubApp } from "../api/queries";
+import { Chip } from "../components/Chip";
 import { CodeBlock } from "../components/Markdown";
+import type { Tone } from "../lib/updates";
 
 const installURL = "https://raw.githubusercontent.com/njts/omnidelta/main/install.sh";
 
 type StepState = "done" | "needed" | "failing" | "optional" | "checking";
+
+const stepTone: Record<StepState, Tone> = { done: "done", needed: "attention", failing: "failure", optional: "quiet", checking: "quiet" };
 
 const stateLabels: Record<StepState, string> = {
   done: "Done",
@@ -236,27 +240,28 @@ export function SetupPage() {
                   ))}
               </span>
             </span>
-            <div className="setup-main">
-              <h2 className="setup-title">
-                {s.title}
-                <span className={`setup-state is-${s.state}`}>{stateLabels[s.state]}</span>
-              </h2>
-              {s.status && <p className="setup-status">{s.status}</p>}
+            {/* A step that needs you is open; a finished or optional one is a line that opens on a press. */}
+            <details className="setup-main" open={s.state === "needed" || s.state === "failing"}>
+              <summary className="setup-summary-line">
+                <h2 className="setup-title">{s.title}</h2>
+                <Chip tone={stepTone[s.state]}>{stateLabels[s.state]}</Chip>
+                {s.status && <span className="setup-status">{s.status}</span>}
+              </summary>
               <div className="setup-body">{s.body}</div>
-            </div>
+            </details>
           </li>
         ))}
       </ol>
 
-      <section className="setup-after" aria-labelledby="setup-after">
-        <h2 id="setup-after">Update it, or remove it</h2>
+      <details className="setup-after">
+        <summary>Update it, or remove it</summary>
         <p>Run the install again for a new version: the credentials already on the Sprite are kept. To remove Omnidelta:</p>
         <CodeBlock lang="sh" code={`sprite destroy ${sprite}`} />
         <p>
           Then delete the connectors in the Fly dashboard, and the waker's Fly app if you made one. Every step in detail:{" "}
           <Link to="/docs/install">the install guide</Link>.
         </p>
-      </section>
+      </details>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App, Update } from "../api/api.gen";
 import type { Activity, Card, Work } from "../api/model.gen";
-import { activityDetail, activityLink, activityText, appLine, attentionCount, changeText, dayLabel, githubInWords, groupUpdates, itemState, rowState, runSteps, shortTitle, sureText, testsText, updatesSummary } from "./updates";
+import { activityChip, activityDetail, activityLink, activityText, appLine, changeText, dayLabel, githubInWords, groupUpdates, itemState, rowState, runSteps, shortTitle, sureText, testsText, updatesSummary } from "./updates";
 
 const card = (over: Partial<Card> = {}): Card => ({
   id: 1, workspaceId: 1, title: "t", summary: "", kind: "api_change", verdict: "breaking", confidence: 0.8,
@@ -166,20 +166,8 @@ describe("activity in words", () => {
   });
 });
 
-describe("attentionCount", () => {
-  it("counts the orange and red upgrades of the user's own apps", () => {
-    const u = (c: Card): Update => ({ card: c, name: "x" });
-    const updates = [u(card({ id: 1 })), u(card({ id: 2, verdict: "worth_implementing" })), u(card({ id: 3, column: "needs_you" }))];
-    const mine = { workspace: { reportOnly: false, autoUpdate: false }, updates };
-    const theirs = { workspace: { reportOnly: true, autoUpdate: false }, updates: [u(card({ id: 4, column: "needs_you" }))] };
-    expect(attentionCount([mine, theirs])).toBe(2);
-    // An app that updates itself handles the breaking change on its own.
-    expect(attentionCount([{ ...mine, workspace: { reportOnly: false, autoUpdate: true } }])).toBe(1);
-  });
-});
-
 describe("updatesSummary", () => {
-  it("counts the user's own apps: open, asking, running, in review and merged this week", () => {
+  it("counts the user's own apps: open, running and merged this week", () => {
     const now = new Date("2026-11-26T12:00:00Z");
     const u = (c: Card): Update => ({ card: c, name: "x" });
     const mine = {
@@ -194,9 +182,7 @@ describe("updatesSummary", () => {
     const act = (at: string): Activity => ({ at, workspaceId: 1, app: "acme/shop", kind: "merged", subject: "a 1" });
     expect(updatesSummary([mine, theirs], [act("2026-11-25T00:00:00Z"), act("2026-11-01T00:00:00Z")], now)).toEqual({
       open: 3,
-      askForYou: 1,
       updating: 1,
-      prsOpen: 1,
       mergedWeek: 1,
     });
   });
@@ -223,5 +209,20 @@ describe("testsText", () => {
     expect(testsText("No tests cover the changed files.")).toBe("No tests cover the changed files.");
     expect(testsText("The api tests passed before the change and passed after it.")).toBe("The api tests passed before the change and passed after it.");
     expect(testsText("")).toBe("");
+  });
+});
+
+describe("activityChip", () => {
+  const drafted = (detail: string) => ({ at: "", workspaceId: 1, app: "a/b", kind: "drafted" as const, subject: "x", detail });
+  it("says how a pull request's tests went in two words", () => {
+    expect(activityChip(drafted("Pull request #19. The worker tests passed before the change and passed after it."))).toEqual({ tone: "done", label: "Tests passed" });
+    expect(activityChip(drafted("Pull request #18. The worker tests passed before the change and failed after it."))).toEqual({ tone: "failure", label: "Tests failed" });
+    expect(activityChip(drafted("Pull request #9. web passed before the change and timed out after; api passed before the change and passed after."))?.label).toBe("Tests failed");
+    expect(activityChip(drafted("Pull request #17. No tests cover the changed files."))).toEqual({ tone: "quiet", label: "No tests ran" });
+    expect(activityChip(drafted("Pull request #20. The tests could not run: the Sprites API did not answer in time."))?.label).toBe("Tests did not run");
+  });
+  it("has nothing to say about other entries", () => {
+    expect(activityChip({ at: "", workspaceId: 1, app: "a/b", kind: "merged", subject: "x", detail: "Pull request #9." })).toBeUndefined();
+    expect(activityChip(drafted(""))).toBeUndefined();
   });
 });

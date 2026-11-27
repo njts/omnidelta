@@ -1,17 +1,19 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { App } from "../api/api.gen";
-import { useApps, useChangeApp, useDeployApp } from "../api/queries";
+import { useApps, useChangeApp, useDeployApp, useUpdates } from "../api/queries";
 import { AddRepoDialog } from "../components/AddRepoDialog";
 import { DeployCell } from "../components/DeployCell";
+import { Fold } from "../components/Fold";
 import { Monogram } from "../components/Monogram";
 import { ErrorState } from "../components/States";
 import { Switch } from "../components/Switch";
 import { Toast, type ToastMessage } from "../components/Toast";
-import { appLine } from "../lib/updates";
+import { appSummary } from "../lib/triage";
 import { RowsSkeleton } from "./UpdatesPage";
 
-type Show = "all" | "watched";
+// How many unwatched repos show before the rest wait behind a button.
+const few = 6;
 
 /** Watched apps first, the ones with most to do on top; the rest as GitHub lists them. */
 function ordered(apps: App[]): App[] {
@@ -23,10 +25,11 @@ function ordered(apps: App[]): App[] {
 
 export function AppsPage() {
   const apps = useApps();
+  const updates = useUpdates();
   const change = useChangeApp();
   const deploy = useDeployApp();
   const [query, setQuery] = useState("");
-  const [show, setShow] = useState<Show>("all");
+  const [allRest, setAllRest] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
   const say = (text: string, tone: ToastMessage["tone"] = "info") => setToast({ id: ++toastId.current, text, tone });
@@ -35,9 +38,8 @@ export function AppsPage() {
   const rows = useMemo(() => {
     const all = ordered(data?.apps ?? []);
     const q = query.trim().toLowerCase();
-    return all.filter((a) => (show === "all" || a.workspace?.watching) && (!q || a.repo.name.toLowerCase().includes(q)));
-  }, [data, query, show]);
-  const watchedCount = data?.apps.filter((a) => a.workspace?.watching).length ?? 0;
+    return all.filter((a) => a.workspace?.watching || !q || a.repo.name.toLowerCase().includes(q));
+  }, [data, query]);
 
   const flip = (a: App, field: "watching" | "autoUpdate", value: boolean) =>
     change.mutate(
@@ -60,15 +62,17 @@ export function AppsPage() {
   const saving = (a: App, field: "watching" | "autoUpdate") =>
     change.isPending && change.variables?.repo === a.repo.name && field in (change.variables?.change ?? {});
 
+  const lineOf = (a: App) => appSummary(a, updates.data?.apps.find((x) => x.workspace.id === a.workspace?.id));
   const watchedRows = rows.filter((a) => a.workspace?.watching);
   const restRows = rows.filter((a) => !a.workspace?.watching);
+  const restCount = data?.apps.filter((a) => !a.workspace?.watching).length ?? 0;
 
   return (
     <div className="page page-narrow">
       <div className="page-head page-head-row">
         <div className="page-head">
           <h1>Apps</h1>
-          <p className="lead">Watch an app to see its updates. Auto-update applies them when the tests pass.</p>
+          <p className="lead">Watch an app and Omnidelta looks after it. Auto-update lets it apply updates on its own.</p>
         </div>
         <AddRepoDialog label="Add someone else's repo" quiet />
       </div>
@@ -80,32 +84,13 @@ export function AppsPage() {
       )}
       {data?.problem && <p className="notice notice-error">{data.problem}</p>}
 
-      <div className="toolbar">
-        <label className="search">
-          <span className="visually-hidden">Find an app</span>
-          <input type="search" placeholder="Find an app" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        <div className="segmented" role="group" aria-label="Show">
-          <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>
-            All <span className="seg-count">{data ? data.apps.length : ""}</span>
-          </button>
-          <button type="button" aria-pressed={show === "watched"} onClick={() => setShow("watched")}>
-            Watched <span className="seg-count">{data ? watchedCount : ""}</span>
-          </button>
-        </div>
-      </div>
-
       {apps.isPending && <RowsSkeleton rows={6} />}
       {apps.isError && <ErrorState title="Your apps did not load" error={apps.error} onRetry={() => void apps.refetch()} />}
-      {data && rows.length === 0 && (
-        <p className="empty">{query ? `No app is named like “${query}”.` : "No watched apps yet: turn on Watch for one."}</p>
-      )}
       {data && watchedRows.length > 0 && (
         <section className="apps-section" aria-labelledby="apps-watched">
-          <div className="apps-rest-head">
-            <h2 id="apps-watched">Watched</h2>
-            <span className="u-count">{watchedRows.length}</span>
-          </div>
+          <h2 id="apps-watched" className="visually-hidden">
+            Watched
+          </h2>
           <ul className="app-tiles">
             {watchedRows.map((a) => {
               const ws = a.workspace;
@@ -118,7 +103,7 @@ export function AppsPage() {
                         {a.repo.name}
                       </Link>
                       <span className="app-line">
-                        {appLine(a)}
+                        {lineOf(a)}
                         {a.repo.private && <span className="app-tag">Private</span>}
                         {a.repo.fork && <span className="app-tag">Fork</span>}
                       </span>
@@ -162,17 +147,18 @@ export function AppsPage() {
         </section>
       )}
 
-      {data && show === "all" && restRows.length > 0 && (
-        <section className="apps-section" aria-labelledby="apps-rest">
-          <div className="apps-rest-head">
-            <h2 id="apps-rest">Not watched</h2>
-            <span className="u-count">{restRows.length}</span>
-          </div>
-          <ul className="apps-rest">
-            {restRows.map((a) => (
-              <li key={`${a.repo.owner}/${a.repo.name}`}>
-                <span className="apps-rest-name">
-                  <Link className="app-name" to={`/apps/${a.repo.owner}/${a.repo.name}`}>
+      {data && (restCount > 0 || query) && (
+        <Fold title={watchedRows.length > 0 ? "Watch another app" : "Choose an app to watch"} count={restCount} open={watchedRows.length === 0}>
+          <label className="search">
+            <span className="visually-hidden">Find a repo</span>
+            <input type="search" placeholder="Find a repo" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          {restRows.length === 0 && <p className="empty">No repo is named like “{query}”.</p>}
+          <ul className="f-list">
+            {(query || allRest ? restRows : restRows.slice(0, few)).map((a) => (
+              <li key={`${a.repo.owner}/${a.repo.name}`} className="f-row apps-row">
+                <span className="f-what">
+                  <Link className="f-name" to={`/apps/${a.repo.owner}/${a.repo.name}`}>
                     {a.repo.name}
                   </Link>
                   {a.repo.private && <span className="app-tag">Private</span>}
@@ -188,24 +174,35 @@ export function AppsPage() {
               </li>
             ))}
           </ul>
-        </section>
+          {!query && restRows.length > few && (
+            <button type="button" className="btn-link f-more" onClick={() => setAllRest(!allRest)} aria-expanded={allRest}>
+              {allRest ? "Show fewer" : `Show all ${restRows.length}`}
+            </button>
+          )}
+        </Fold>
       )}
 
       {data && data.others.length > 0 && (
-        <section className="others" aria-labelledby="others-title">
-          <h2 id="others-title">Other people's repos</h2>
-          <p className="lead-small">Read and judged in report-only mode: Omnidelta never writes to them.</p>
-          <ul className="others-list">
+        <Fold title="Other people's repos" count={data.others.length} hint="Read only: Omnidelta never writes to them. Each has a report.">
+          <ul className="f-list">
             {data.others.map((a) => (
-              <li key={`${a.repo.owner}/${a.repo.name}`}>
-                <Link to={`/apps/${a.repo.owner}/${a.repo.name}`}>
-                  {a.repo.owner}/{a.repo.name}
+              <li key={`${a.repo.owner}/${a.repo.name}`} className="f-row apps-row">
+                <span className="f-open">
+                  <span className="f-what">
+                    <Monogram name={a.repo.name} theirs />
+                    <Link className="f-name" to={`/apps/${a.repo.owner}/${a.repo.name}`}>
+                      {a.repo.owner}/{a.repo.name}
+                    </Link>
+                  </span>
+                  <span className="f-title">{a.updates === 1 ? "1 update found" : `${a.updates} updates found`}</span>
+                </span>
+                <Link className="btn-quiet btn-small" to={`/apps/${a.repo.owner}/${a.repo.name}/report`}>
+                  Report
                 </Link>
-                <span className="app-line">{appLine(a)}</span>
               </li>
             ))}
           </ul>
-        </section>
+        </Fold>
       )}
       <Toast message={toast} />
     </div>

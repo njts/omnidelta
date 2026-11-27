@@ -1,15 +1,16 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { ExternalLink, GitPullRequest } from "lucide-react";
 import { useEffect } from "react";
-import type { Deploy, Workspace } from "../../api/model.gen";
+import type { Deploy, Evidence, Workspace } from "../../api/model.gen";
 import { location, percent, sourceName } from "../../lib/format";
-import { changeText, itemState, runSteps, shortTitle, sureText, type UpdateItem } from "../../lib/updates";
+import { changeText, itemState, runSteps, shortTitle, type UpdateItem } from "../../lib/updates";
+import { Chip } from "../Chip";
 import { Monogram } from "../Monogram";
 import { Path } from "../Path";
-import { Status } from "../Status";
 import { CodeLines, Findings, InlineCode, Probabilities } from "./Evidence";
 
-const maxLines = 5;
+// How many lines of code show before the rest fold away.
+const maxLines = 2;
 
 // What each verdict says about the change, as a phrase after "this".
 const verdictPhrase: Record<string, string> = {
@@ -55,6 +56,23 @@ export function UpdateSheet({
   const quotes = c.evidence.filter((e) => e.quote).slice(0, maxQuotes);
   const verdict = verdictPhrase[c.verdict] ?? (verdicts.get(c.verdict) ?? c.verdict).toLowerCase();
   const sure = c.confidence >= 0.67;
+  const verdictWord = verdicts.get(c.verdict) ?? c.verdict;
+  // Who made the judgment: Jev, or Claude standing in for it.
+  const judge = c.decidedBy && !c.decidedBy.startsWith("jev") ? "Claude" : "Jev";
+  const quoteOf = (e: Evidence, i: number) => (
+    <blockquote key={i} className="quote">
+      <p>
+        <InlineCode text={e.quote ?? ""} />
+      </p>
+      {e.url && (
+        <cite>
+          <a href={e.url} target="_blank" rel="noreferrer">
+            <Path text={sourceName(e.url)} />
+          </a>
+        </cite>
+      )}
+    </blockquote>
+  );
   const w = c.work;
   const canAct = !ws.reportOnly && !readOnly;
   const steps = runSteps(c, ws.autoUpdate, ws.flyApp ? (deploy?.cardId === c.id ? deploy : undefined) : undefined);
@@ -81,13 +99,23 @@ export function UpdateSheet({
           </header>
 
           <section className="sheet-lead" aria-label="What to do">
-            <Status tone={st.tone}>{st.label}</Status>
-            <p className="sheet-sentence">{shortTitle(c.title, u.name)}</p>
-            <p className="sheet-sure">
-              {sure
-                ? `Jev judged that this ${verdict}: ${sureText(c.confidence).toLowerCase()}.`
-                : `Jev thinks this ${verdict}, but is not sure (${percent(c.confidence)}), so it ${w ? "waited" : "waits"} for you.`}
+            {/* How it stands on a tag, and how sure the judgment is on a meter: read at a glance. */}
+            <p className="sheet-verdict">
+              <Chip tone={st.tone}>{st.label}</Chip>
+              <span className="sheet-meter" title={`${judge}'s probability that this ${verdict}. Below 67%, an update waits for you.`}>
+                <span className="meter" aria-hidden="true">
+                  <span style={{ width: `${Math.round(c.confidence * 100)}%` }} />
+                </span>
+                {judge}: {verdictWord}
+                {sure ? "" : "?"} {percent(c.confidence)}
+              </span>
             </p>
+            <p className="sheet-sentence">{shortTitle(c.title, u.name)}</p>
+            {!sure && (
+              <p className="sheet-sure">
+                {judge} was not sure, so it {w ? "waited" : "waits"} for you.
+              </p>
+            )}
             {canAct && (
               <div className="sheet-actions">
                 {st.action === "update" && (
@@ -108,7 +136,7 @@ export function UpdateSheet({
                 )}
                 {c.column !== "dismissed" && c.column !== "done" && w?.state !== "running" && (
                   <button type="button" className="btn-link" onClick={() => onAct(c.id, "skip")} disabled={busy}>
-                    Skip this update
+                    Skip
                   </button>
                 )}
                 {c.column === "dismissed" && (
@@ -151,21 +179,14 @@ export function UpdateSheet({
 
           {quotes.length > 0 && (
             <section className="sheet-section" aria-labelledby="sheet-source">
-              <h3 id="sheet-source">What the source says</h3>
-              {quotes.map((e, i) => (
-                <blockquote key={i} className="quote">
-                  <p>
-                    <InlineCode text={e.quote ?? ""} />
-                  </p>
-                  {e.url && (
-                    <cite>
-                      <a href={e.url} target="_blank" rel="noreferrer">
-                        <Path text={sourceName(e.url)} />
-                      </a>
-                    </cite>
-                  )}
-                </blockquote>
-              ))}
+              <h3 id="sheet-source">The source says</h3>
+              {quotes.slice(0, 1).map(quoteOf)}
+              {quotes.length > 1 && (
+                <details className="sheet-more">
+                  <summary>{quotes.length === 2 ? "1 more quote" : `${quotes.length - 1} more quotes`}</summary>
+                  {quotes.slice(1).map(quoteOf)}
+                </details>
+              )}
             </section>
           )}
 
@@ -174,23 +195,29 @@ export function UpdateSheet({
           ) : (
             lines.length > 0 && (
               <section className="sheet-section" aria-labelledby="sheet-code">
-                <h3 id="sheet-code">Where it touches your code</h3>
+                <h3 id="sheet-code">In your code</h3>
+                <CodeLines ws={ws} lines={lines.slice(0, maxLines)} />
                 {byMeaning && (
                   <p className="sheet-note found-note">
-                    No line names this change. Pinecone found this code by meaning
-                    {byMeaning.score ? ` (closeness ${byMeaning.score.toFixed(2)})` : ""}, and Jev is {percent(byMeaning.touch ?? 0)} sure it
-                    uses what changed.
+                    Found by meaning in Pinecone{byMeaning.score ? ` (closeness ${byMeaning.score.toFixed(2)})` : ""}; {judge} is{" "}
+                    {percent(byMeaning.touch ?? 0)} sure it uses what changed.
                   </p>
                 )}
-                <CodeLines ws={ws} lines={lines.slice(0, maxLines)} />
-                {lines.length > maxLines && <p className="sheet-note">And {lines.length - maxLines} more lines.</p>}
+                {lines.length > maxLines && (
+                  <details className="sheet-more">
+                    <summary>{lines.length - maxLines === 1 ? "1 more line" : `${lines.length - maxLines} more lines`}</summary>
+                    <CodeLines ws={ws} lines={lines.slice(maxLines)} />
+                  </details>
+                )}
               </section>
             )
           )}
 
           {others.length > 0 && (
-            <section className="sheet-section" aria-labelledby="sheet-also">
-              <h3 id="sheet-also">Also in this upgrade</h3>
+            <details className="sheet-more sheet-fold">
+              <summary>
+                Also in this upgrade <span className="fold-count">{others.length}</span>
+              </summary>
               <ul className="sheet-also">
                 {others.map((o) => {
                   const q = o.card.evidence.find((e) => e.quote);
@@ -209,12 +236,12 @@ export function UpdateSheet({
                 })}
               </ul>
               <p className="sheet-note">Updating handles every change in one pull request.</p>
-            </section>
+            </details>
           )}
 
           {c.probabilities && (
-            <details className="sheet-more" open>
-              <summary>How sure Jev is about each verdict</summary>
+            <details className="sheet-more sheet-fold">
+              <summary>How sure {judge} is about each verdict</summary>
               <Probabilities card={c} verdicts={verdicts} />
               {c.decidedBy && <p className="sheet-note">Judged by {c.decidedBy}. Below 67%, an update waits for you.</p>}
             </details>

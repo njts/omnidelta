@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppUpdates, Update } from "../api/api.gen";
 import type { Card, Work } from "../api/model.gen";
-import { askingItems, departureStatus, departures, runningItems } from "./agent";
+import { departureStatus, departures, runningItems } from "./agent";
 
 const card = (over: Partial<Card>): Card => ({
   id: 1,
@@ -62,22 +62,6 @@ const groups = [
 describe("the agent's page", () => {
   it("finds what is running", () => {
     expect(runningItems(groups).map((b) => b.card.id)).toEqual([1]);
-  });
-
-  it("asks only about what is unsure, held or failed when the app updates itself, never about others' repos", () => {
-    expect(askingItems(groups).map((b) => b.card.id)).toEqual([2]);
-    const manual = [
-      app(
-        1,
-        groups[0]!.updates.map((x) => x.card),
-        { autoUpdate: false },
-      ),
-    ];
-    expect(
-      askingItems(manual)
-        .map((b) => b.card.id)
-        .sort(),
-    ).toEqual([2, 3]);
   });
 
   it("lists departures by when they last moved", () => {

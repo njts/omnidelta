@@ -8,11 +8,12 @@ import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { Toast } from "../components/Toast";
 import { findItem, useUpdateActions } from "../components/update/actions";
 import { UpdateSheet } from "../components/update/UpdateSheet";
-import { askingItems, departureStatus, departures, movedAt, runningItems } from "../lib/agent";
+import { departureStatus, departures, movedAt, runningItems } from "../lib/agent";
 import type { BoardItem } from "../lib/board";
 import { elapsed, until, useNow } from "../lib/clock";
 import { percent, weekday } from "../lib/format";
 import { usePublicView } from "../lib/public";
+import { triage, waitingItems } from "../lib/triage";
 import { activityLink, activityText, changeText, itemState, runSteps, shortTitle } from "../lib/updates";
 
 // Times as a departure board gives them: 24-hour, hours and minutes, with the
@@ -93,7 +94,7 @@ export function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[];
         )}
         {asking.length > 4 && !pub && (
           <Link className="brief-more" to="/updates">
-            All {asking.length} on the board
+            All {asking.length} in Updates
           </Link>
         )}
       </aside>
@@ -392,7 +393,8 @@ export function AgentPage() {
   const now = useNow(1000);
   const groups = board.data?.apps ?? [];
   const running = runningItems(groups);
-  const asking = askingItems(groups);
+  // What waits for you, as the Updates page sorts and counts it.
+  const asking = waitingItems(triage(groups));
   const a = agent.data;
   const selected = findItem(groups, actions.openId);
   const verdicts = new Map((meta.data?.verdicts ?? []).map((v) => [v.key, v.label]));

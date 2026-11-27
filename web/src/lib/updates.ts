@@ -187,6 +187,21 @@ export function testsText(s: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/**
+ * How a pull request's tests went, in two words for a tag: from the
+ * sentence a run wrote. Nothing for any other entry.
+ */
+export function activityChip(a: Activity): { tone: Tone; label: string } | undefined {
+  if (a.kind !== "drafted") return undefined;
+  const d = (a.detail ?? "").replace(prAtStart, "").trim().toLowerCase();
+  if (!d) return undefined;
+  if (d.includes("could not run")) return { tone: "attention", label: "Tests did not run" };
+  if (d.startsWith("no tests")) return { tone: "quiet", label: "No tests ran" };
+  if (/(failed|timed out) after/.test(d)) return { tone: "failure", label: "Tests failed" };
+  if (d.includes("passed after")) return { tone: "done", label: "Tests passed" };
+  return undefined;
+}
+
 export function activityDetail(a: Activity): string {
   const d = (a.detail ?? "").replace(prAtStart, "").trim();
   if (!d) return "";
@@ -198,29 +213,10 @@ export function activityDetail(a: Activity): string {
   return d;
 }
 
-/**
- * How many upgrades of the user's own apps ask for them: orange or red in
- * the list. An app that updates itself asks only about what it was not
- * sure of, a pull request it held, and what failed.
- */
-export function attentionCount(apps: { workspace: { reportOnly: boolean; autoUpdate: boolean }; updates: Update[] }[]): number {
-  let n = 0;
-  for (const g of apps) {
-    if (g.workspace.reportOnly) continue;
-    for (const it of groupUpdates(g.updates)) {
-      const st = itemState(it);
-      if (st.tone === "failure" || (st.tone === "attention" && (!g.workspace.autoUpdate || st.card.column === "needs_you"))) n++;
-    }
-  }
-  return n;
-}
-
 /** What the Updates page counts on its flaps, over the user's own apps. */
 export interface UpdatesSummary {
   open: number; // upgrades not done or skipped
-  askForYou: number; // orange or red: see attentionCount
   updating: number; // being drafted or tested now
-  prsOpen: number; // pull requests waiting to be merged
   mergedWeek: number; // merged in the last seven days
 }
 
@@ -235,9 +231,7 @@ export function updatesSummary(
   const week = now.getTime() - 7 * 24 * 3600 * 1000;
   return {
     open: items.length,
-    askForYou: attentionCount(mine),
     updating: states.filter((w) => w?.state === "running").length,
-    prsOpen: states.filter((w) => w?.prUrl && w.prState !== "merged" && w.prState !== "closed").length,
     mergedWeek: activity.filter((a) => a.kind === "merged" && new Date(a.at).getTime() >= week).length,
   };
 }

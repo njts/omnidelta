@@ -14,19 +14,6 @@ export function runningItems(groups: AppUpdates[]): BoardItem[] {
     .sort((a, b) => (a.card.work?.startedAt ?? "").localeCompare(b.card.work?.startedAt ?? ""));
 }
 
-/**
- * What asks for the user: an update Jev was not sure of, a pull request
- * held for review, or one that failed. An app that does not update itself
- * also asks about every update it has, most urgent first.
- */
-export function askingItems(groups: AppUpdates[]): BoardItem[] {
-  return ownItems(groups).filter((b) => {
-    if (b.card.column === "done" || b.card.column === "dismissed") return false;
-    const st = itemState(b.item);
-    return st.tone === "failure" || (st.tone === "attention" && (!b.app.workspace.autoUpdate || b.card.column === "needs_you"));
-  });
-}
-
 /** When an update last moved: its run's end, its run's start, or the card's last change. */
 const movedAt = (b: BoardItem) => b.card.work?.finishedAt || b.card.work?.startedAt || b.card.updatedAt;
 

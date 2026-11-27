@@ -23,14 +23,16 @@ import { Status } from "../components/Status";
 import { Switch } from "../components/Switch";
 import { Toast, type ToastMessage } from "../components/Toast";
 import { findItem, useUpdateActions } from "../components/update/actions";
+import { FocusList } from "../components/update/FocusList";
 import { UpdateSheet } from "../components/update/UpdateSheet";
 import { ViewSwitch } from "../components/ViewSwitch";
 import { shortDay } from "../lib/format";
-import { activityLink, activityText, appLine, updatesSummary } from "../lib/updates";
+import { appSummary, triage } from "../lib/triage";
+import { activityLink, activityText, updatesSummary } from "../lib/updates";
 import { useUpdatesView } from "../lib/view";
 import { ReportPage } from "./ReportPage";
 import { StackPage } from "./StackPage";
-import { boardAct, boardDrop, UpdateGroup } from "./UpdatesPage";
+import { boardAct, boardDrop } from "./UpdatesPage";
 
 export type AppTab = "updates" | "flow" | "dependencies" | "report";
 
@@ -77,6 +79,8 @@ export function AppPage({ tab }: { tab: AppTab }) {
         )
       : undefined;
 
+  const t = triage(openGroup ? [openGroup] : []);
+
   const flip = (field: "watching" | "autoUpdate" | "flyApp", value: boolean | string) =>
     change.mutate(
       { owner, repo, change: { [field]: value } },
@@ -107,15 +111,15 @@ export function AppPage({ tab }: { tab: AppTab }) {
           <a href={`https://github.com/${owner}/${repo}`}>
             github.com/{owner}/{repo}
           </a>
-          {a && <span className="meta-sep">{appLine(a)}</span>}
+          {a && <span className="meta-sep">{appSummary(a, openGroup)}</span>}
         </p>
       </div>
 
       {summary && summary.open + summary.mergedWeek > 0 && (
         <div className="flap-strip" role="group" aria-label={`${repo} at a glance`}>
-          <Flaps n={summary.askForYou} label="Ask for you" accent={summary.askForYou > 0} />
+          <Flaps n={t.now} label="To do now" accent={t.now > 0} />
+          <Flaps n={t.waiting - t.now} label="Can wait" />
           <Flaps n={summary.updating} label="Updating now" />
-          <Flaps n={summary.prsOpen} label="Pull requests open" />
           <Flaps n={summary.mergedWeek} label="Merged this week" />
         </div>
       )}
@@ -235,13 +239,14 @@ export function AppPage({ tab }: { tab: AppTab }) {
                 </p>
               )}
               {group && (
-                <UpdateGroup
-                  g={group}
-                  titled={false}
-                  busyCard={actions.busyCard}
+                <FocusList
+                  groups={[group]}
                   openId={actions.openId}
-                  onOpen={(u) => actions.open(u.card.id)}
+                  busyCard={actions.busyCard}
+                  bulkBusy={actions.bulk}
+                  onOpen={(b) => actions.open(b.item.lead.card.id)}
                   onAct={actions.run}
+                  onActMany={(list, action) => void actions.runMany(list, action)}
                 />
               )}
             </>

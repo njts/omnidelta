@@ -1,0 +1,383 @@
+/* The to-do list of updates, and the parts it is made of: a chip for a
+   status, a section that folds, and a row with one thing to press. Rows of
+   a section share one surface, split by hairlines. */
+
+/* A tag: a status in a word, on a tint of its colour. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) * 0.75);
+  max-width: 100%;
+  padding: calc(var(--space-1) / 4) var(--space-1);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+}
+
+.tag::before {
+  content: "";
+  flex: none;
+  width: var(--status-mark);
+  height: var(--status-mark);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tag[data-tone="attention"] {
+  color: var(--color-status-dated);
+}
+
+.tag[data-tone="failure"] {
+  color: var(--color-status-breaking);
+}
+
+.tag[data-tone="done"] {
+  color: var(--color-status-worth);
+}
+
+.tag[data-tone="working"] {
+  color: var(--color-ink);
+}
+
+.tag[data-tone="working"]::before {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* A section that folds: the title and its count stay, the rest opens. */
+.fold {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.fold + .fold {
+  margin-top: var(--space-3);
+}
+
+.fold-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--control-height-small);
+}
+
+.fold-title {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-bold);
+}
+
+.fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.fold-chevron {
+  color: var(--color-grey-1);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.fold-toggle[aria-expanded="true"] .fold-chevron {
+  transform: rotate(90deg);
+}
+
+.fold-count {
+  min-width: var(--leading-sm);
+  padding: 0 calc(var(--space-1) / 2);
+  border-radius: var(--radius);
+  background: var(--color-well);
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-regular);
+  text-align: center;
+}
+
+/* What asks for you now: its count on the yellow ground. */
+.fold.is-now .fold-count {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: var(--weight-bold);
+}
+
+.fold-body {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.fold-body[hidden] {
+  display: none;
+}
+
+.fold-hint {
+  max-width: var(--measure);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+/* The rows of a section, on one surface. */
+.focus {
+  display: grid;
+}
+
+.f-list {
+  overflow: hidden;
+  border: var(--line-hairline) solid var(--color-grey-2);
+  border-radius: var(--radius-surface);
+  background: var(--color-card);
+  box-shadow: var(--shadow-raised);
+  list-style: none;
+}
+
+.f-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--row-height);
+  padding: var(--space-1) var(--space-2);
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+.f-row + .f-row {
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+}
+
+.f-row:hover {
+  background: color-mix(in srgb, var(--color-grey-2) 35%, transparent);
+}
+
+.f-row.is-open {
+  background: color-mix(in srgb, var(--color-accent) 30%, var(--color-card));
+}
+
+.f-open {
+  display: grid;
+  gap: calc(var(--space-1) / 4);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  text-align: left;
+}
+
+button.f-open {
+  cursor: pointer;
+}
+
+.f-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+  min-width: 0;
+}
+
+.f-what .kind-icon {
+  color: var(--color-grey-1);
+}
+
+.f-name {
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+button.f-open:hover .f-name {
+  text-decoration: underline;
+}
+
+.f-app {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.f-title {
+  overflow: hidden;
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.f-chip {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+/* Wide enough for the longest button, so the tags line up down the list. */
+.f-action {
+  display: flex;
+  justify-content: flex-end;
+  min-width: calc(var(--action-column) + var(--space-6));
+}
+
+.f-more {
+  justify-self: start;
+  margin-top: calc(var(--space-1) / 2);
+}
+
+.f-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.icon-after {
+  margin: 0 0 0 calc(var(--space-1) / 2);
+}
+
+.btn .icon-after,
+.btn-quiet .icon-after {
+  margin-right: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tag[data-tone="working"]::before {
+    animation: none;
+  }
+
+  .fold-chevron,
+  .f-row {
+    transition: none;
+  }
+}
+
+@media (max-width: 52rem) {
+  .f-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-2);
+  }
+
+  .f-open {
+    grid-column: 1 / -1;
+  }
+
+  /* Two lines of what changed, at most. */
+  .f-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+
+  .f-chip {
+    justify-content: flex-start;
+  }
+
+  .f-action {
+    min-width: 0;
+  }
+}
+
+/* Settings shows one section at a time: the one its index marks. */
+.settings-content[data-current="agent"] .settings-section:not(#agent),
+.settings-content[data-current="models"] .settings-section:not(#models),
+.settings-content[data-current="judgment"] .settings-section:not(#judgment),
+.settings-content[data-current="code-search"] .settings-section:not(#code-search),
+.settings-content[data-current="auto-update"] .settings-section:not(#auto-update),
+.settings-content[data-current="connections"] .settings-section:not(#connections),
+.settings-content[data-current="fly"] .settings-section:not(#fly),
+.settings-content[data-current="pull-requests"] .settings-section:not(#pull-requests),
+.settings-content[data-current="public-page"] .settings-section:not(#public-page) {
+  display: none;
+}
+
+.settings-content[data-current] .settings-section {
+  margin-top: 0;
+}
+
+/* The Apps page's rows: a name and a switch, or a button. */
+.apps-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.fold-body > .search {
+  margin-bottom: var(--space-1);
+}
+
+/* Activity: a day's entries on one surface; each a time, an icon, what
+   happened, how the tests went, and its pull request. */
+.al-row {
+  grid-template-columns: var(--space-6) auto minmax(0, 1fr) auto var(--space-8);
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--control-height);
+}
+
+.al-time {
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-sm);
+}
+
+.al-icon {
+  color: var(--color-grey-1);
+}
+
+.al-row.tl-done .al-icon {
+  color: var(--color-status-worth);
+}
+
+.al-row.tl-failure .al-icon {
+  color: var(--color-status-breaking);
+}
+
+.al-text {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.al-row .f-title {
+  white-space: normal;
+}
+
+.al-link {
+  display: flex;
+  justify-content: flex-end;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.al-link a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+@media (max-width: 52rem) {
+  .al-row {
+    grid-template-columns: var(--space-6) auto minmax(0, 1fr) auto;
+  }
+
+  .al-row .f-open {
+    grid-column: 3 / -1;
+  }
+
+  .al-row .f-chip {
+    grid-column: 3;
+  }
+}

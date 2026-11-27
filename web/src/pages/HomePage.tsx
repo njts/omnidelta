@@ -1,56 +1,56 @@
 import { CircleCheck, CirclePause, LoaderCircle, TriangleExclamationPoint } from "lucide-react";
+import { useMemo } from "react";
 import { Link } from "react-router";
-import { useAgent, useBoardUpdates, useMeta } from "../api/queries";
+import type { Update } from "../api/api.gen";
+import { useAgent, useBoardUpdates, useMeta, type CardAction } from "../api/queries";
+import { Chip } from "../components/Chip";
 import { FlapField } from "../components/FlapField";
 import { Flaps } from "../components/Flaps";
 import { KindIcon } from "../components/KindIcon";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { Toast } from "../components/Toast";
 import { findItem, useUpdateActions } from "../components/update/actions";
+import { TierAction } from "../components/update/FocusList";
 import { UpdateSheet } from "../components/update/UpdateSheet";
-import { askingItems, runningItems } from "../lib/agent";
 import type { BoardItem } from "../lib/board";
 import { until, useNow } from "../lib/clock";
 import { percent } from "../lib/format";
-import { changeText, itemState, shortTitle } from "../lib/updates";
+import { tierChip, tierOf, triage, waitingItems, type Tier } from "../lib/triage";
+import { changeText, shortTitle } from "../lib/updates";
 
 // How many decisions the home shows; the rest wait on Updates.
 const shown = 3;
 
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
-/** One decision: what changed, how sure Omnidelta is, and the one thing to press. */
-function Decision({ b, busy, onOpen, onUpdate }: { b: BoardItem; busy: boolean; onOpen: () => void; onUpdate: () => void }) {
-  const st = itemState(b.item);
+/** One waiting update: what changed, how it stands, and the one thing to press. */
+function Decision({
+  b,
+  tier,
+  busy,
+  onOpen,
+  onAct,
+}: {
+  b: BoardItem;
+  tier: Tier;
+  busy: boolean;
+  onOpen: () => void;
+  onAct: (u: Update, action: CardAction) => void;
+}) {
   const lead = b.item.lead;
-  const pr = st.card.work?.prUrl;
-  const label = st.label === "Not sure" && st.card.confidence ? `Not sure, ${percent(st.card.confidence)}` : st.label;
+  const chip = tierChip(b, tier, percent);
   return (
-    <li className="home-card" data-tone={st.tone}>
+    <li className="home-card">
       <button type="button" className="home-card-main" onClick={onOpen}>
         <span className="home-card-name">
           <KindIcon kind={lead.card.kind} />
           <strong>{lead.name}</strong>
           {changeText(lead) && <span className="home-card-change">{changeText(lead)}</span>}
         </span>
-        <span className="home-card-why">{shortTitle(st.card.title, lead.name)}</span>
+        <span className="home-card-why">{shortTitle(b.card.title, lead.name)}</span>
       </button>
-      <span className="home-badge" data-tone={st.tone}>
-        {label}
-      </span>
-      {st.action === "review" && pr ? (
-        <a className="btn-quiet btn-small" href={pr} target="_blank" rel="noreferrer">
-          Review
-        </a>
-      ) : st.action === "update" || st.action === "retry" ? (
-        <button type="button" className="btn btn-small" onClick={onUpdate} disabled={busy}>
-          {st.action === "retry" ? "Try again" : "Update"}
-        </button>
-      ) : (
-        <button type="button" className="btn-quiet btn-small" onClick={onOpen}>
-          Open
-        </button>
-      )}
+      <Chip tone={chip.tone}>{chip.label}</Chip>
+      <TierAction b={b} tier={tier} busy={busy} onAct={onAct} />
     </li>
   );
 }
@@ -66,13 +66,17 @@ export function HomePage() {
   const actions = useUpdateActions();
   const now = useNow(30_000);
   const groups = (board.data?.apps ?? []).filter((g) => !g.workspace.reportOnly);
-  const asking = askingItems(groups);
-  const running = runningItems(groups);
+  const t = useMemo(() => triage(groups), [groups]);
+  const waiting = waitingItems(t);
+  const running = t.running;
   const a = agent.data;
   const selected = findItem(board.data?.apps ?? [], actions.openId);
   const verdicts = new Map((meta.data?.verdicts ?? []).map((v) => [v.key, v.label]));
   const problem = a?.problems[0];
   const apps = new Set(groups.map((g) => g.workspace.id)).size || a?.apps || 0;
+
+  // On a phone the board is narrow and its words wrap, so the flaps sit higher and smaller.
+  const narrow = typeof window !== "undefined" && window.matchMedia("(max-width: 40rem)").matches;
 
   let tone = "ok";
   let word = "watching";
@@ -117,8 +121,8 @@ export function HomePage() {
             <FlapField
               word={word}
               className="home-board-field"
-              at={0.33}
-              size={0.46}
+              at={narrow ? 0.22 : 0.33}
+              size={narrow ? 0.3 : 0.46}
               settle={tone === "working" ? 0 : 1400}
               turnMs={tone === "working" ? 60 : 70}
               changed={tone === "working" ? 0.06 : 0.02}
@@ -148,20 +152,29 @@ export function HomePage() {
 
           <section className="home-section" aria-labelledby="home-decide">
             <div className="home-head">
-              <h2 id="home-decide">{asking.length === 0 ? "Nothing to decide" : "Waiting for you"}</h2>
-              {asking.length > shown && <Link to="/updates">See all {asking.length}</Link>}
+              <h2 id="home-decide">
+                {waiting.length === 0 ? "Nothing waits for you" : "Waiting for you"}
+                {waiting.length > 0 && (
+                  <span className="home-count">
+                    {t.now > 0 ? `${t.now} to do now` : "nothing to do now"}
+                    {t.waiting > t.now ? `, ${t.waiting - t.now} can wait` : ""}
+                  </span>
+                )}
+              </h2>
+              {waiting.length > shown && <Link to="/updates">See all {waiting.length}</Link>}
             </div>
-            {asking.length === 0 ? (
+            {waiting.length === 0 ? (
               <p className="home-empty">Omnidelta has everything else in hand.</p>
             ) : (
               <ol className="home-cards">
-                {asking.slice(0, shown).map((b) => (
+                {waiting.slice(0, shown).map((b) => (
                   <Decision
                     key={b.card.id}
                     b={b}
-                    busy={b.card.id === actions.busyCard}
-                    onOpen={() => actions.open(b.card.id)}
-                    onUpdate={() => actions.run(b.item.lead, "update")}
+                    tier={tierOf(b) as Tier}
+                    busy={[b.item.lead, ...b.item.more].some((x) => x.card.id === actions.busyCard)}
+                    onOpen={() => actions.open(b.item.lead.card.id)}
+                    onAct={actions.run}
                   />
                 ))}
               </ol>

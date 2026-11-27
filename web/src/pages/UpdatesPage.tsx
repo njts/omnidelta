@@ -1,19 +1,18 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
-import type { AppUpdates, Update } from "../api/api.gen";
+import type { Update } from "../api/api.gen";
 import type { Column } from "../api/model.gen";
 import { useActivity, useBoardUpdates, useMeta, useUpdates, type CardAction } from "../api/queries";
 import { BoardSkeleton, UpdateBoard } from "../components/board/UpdateBoard";
 import { Flaps } from "../components/Flaps";
-import { Monogram } from "../components/Monogram";
 import { EmptyState, ErrorState } from "../components/States";
-import { Status } from "../components/Status";
 import { Toast } from "../components/Toast";
 import { findItem, useUpdateActions } from "../components/update/actions";
-import { UpdateRow } from "../components/update/UpdateRow";
+import { FocusList } from "../components/update/FocusList";
 import { UpdateSheet } from "../components/update/UpdateSheet";
 import { ViewSwitch } from "../components/ViewSwitch";
 import type { BoardItem, Drop } from "../lib/board";
+import { triage } from "../lib/triage";
 import { groupUpdates, updatesSummary } from "../lib/updates";
 import { useUpdatesView } from "../lib/view";
 
@@ -28,66 +27,6 @@ export function RowsSkeleton({ rows = 4 }: { rows?: number }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-const folded = 5;
-
-/** One app's updates, one row per upgrade, under its name; past five, the rest wait behind a button. */
-export function UpdateGroup({
-  g,
-  titled,
-  busyCard,
-  openId,
-  onOpen,
-  onAct,
-}: {
-  g: AppUpdates;
-  titled: boolean;
-  busyCard: number | undefined;
-  openId?: number;
-  onOpen: (u: Update) => void;
-  onAct: (u: Update, action: CardAction) => void;
-}) {
-  const ws = g.workspace;
-  const items = useMemo(() => groupUpdates(g.updates), [g.updates]);
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, folded);
-  const n = items.length;
-  const byId = new Map(g.updates.map((u) => [u.card.id, u]));
-  return (
-    <section className="u-group" aria-label={`${ws.repo}: ${n} updates`}>
-      {titled && (
-        <header className="u-group-head">
-          <Monogram name={ws.repo} theirs={ws.reportOnly} />
-          <h2>
-            <Link to={`/apps/${ws.owner}/${ws.repo}`}>{ws.repo}</Link>
-          </h2>
-          <span className="u-count">{n === 1 ? "1 update" : `${n} updates`}</span>
-          {g.working && <Status tone="working">Updating now</Status>}
-          {ws.reportOnly && <span className="u-auto">Report only</span>}
-          {!ws.reportOnly && ws.autoUpdate && <span className="u-auto">Updates itself</span>}
-        </header>
-      )}
-      <ul className="u-list">
-        {shown.map((it) => (
-          <UpdateRow
-            key={it.key}
-            item={it}
-            ws={ws}
-            busy={[it.lead, ...it.more].some((x) => x.card.id === busyCard)}
-            open={[it.lead, ...it.more].some((x) => x.card.id === openId)}
-            onOpen={() => onOpen(it.lead)}
-            onAct={(cardId, a) => onAct(byId.get(cardId) ?? it.lead, a)}
-          />
-        ))}
-      </ul>
-      {n > folded && (
-        <button type="button" className="btn-link u-fold" onClick={() => setAll(!all)} aria-expanded={all}>
-          {all ? "Show fewer" : `Show all ${n}`}
-        </button>
-      )}
-    </section>
   );
 }
 
@@ -111,7 +50,7 @@ export function UpdatesPage() {
   const [view, setView] = useUpdatesView();
   const [params, setParams] = useSearchParams();
   const list = useUpdates();
-  const { openId, open, close, run, busyCard, toast } = useUpdateActions();
+  const { openId, open, close, run, runMany, bulk, busyCard, toast } = useUpdateActions();
   // The list holds open updates only; an address naming a closed one looks it up among the board's.
   const listHit = view === "list" ? findItem(list.data?.apps ?? [], openId) : undefined;
   const board = useBoardUpdates(view === "board" || (openId > 0 && Boolean(list.data) && !listHit));
@@ -133,6 +72,7 @@ export function UpdatesPage() {
     });
 
   const summary = data && !appFilter ? updatesSummary(data.apps, activity.data ?? []) : undefined;
+  const t = useMemo(() => triage(data?.apps ?? []), [data]);
   const updatesText = (n: number) => (n === 1 ? "1 update" : `${n} updates`);
   let lead = "Everything your watched apps need, the most urgent first.";
   if (data && view === "board" && appFilter) {
@@ -153,9 +93,9 @@ export function UpdatesPage() {
           <h1>Updates</h1>
           {summary && summary.open + summary.mergedWeek > 0 ? (
             <div className="flap-strip" role="group" aria-label="Your apps at a glance">
-              <Flaps n={summary.askForYou} label="Ask for you" accent={summary.askForYou > 0} />
+              <Flaps n={t.now} label="To do now" accent={t.now > 0} />
+              <Flaps n={t.waiting - t.now} label="Can wait" />
               <Flaps n={summary.updating} label="Updating now" />
-              <Flaps n={summary.prsOpen} label="Pull requests open" />
               <Flaps n={summary.mergedWeek} label="Merged this week" />
             </div>
           ) : (
@@ -195,10 +135,17 @@ export function UpdatesPage() {
           <Link to="/activity">See what it did</Link>
         </EmptyState>
       )}
-      {view === "list" &&
-        data?.apps.map((g) => (
-          <UpdateGroup key={g.workspace.id} g={g} titled busyCard={busyCard} openId={openId} onOpen={(u) => open(u.card.id)} onAct={run} />
-        ))}
+      {view === "list" && data && open_ > 0 && (
+        <FocusList
+          groups={data.apps}
+          openId={openId}
+          busyCard={busyCard}
+          bulkBusy={bulk}
+          onOpen={(b) => open(b.item.lead.card.id)}
+          onAct={run}
+          onActMany={(list, action) => void runMany(list, action)}
+        />
+      )}
       {view === "list" && data && open_ > 0 && data.upToDate.length > 0 && (
         <p className="u-uptodate">Up to date: {data.upToDate.map((n) => n.split("/")[1]).join(", ")}.</p>
       )}

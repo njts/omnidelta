@@ -6,11 +6,12 @@ import { Mark } from "../components/Mark";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { findItem } from "../components/update/actions";
 import { UpdateSheet } from "../components/update/UpdateSheet";
-import { askingItems, departures, runningItems } from "../lib/agent";
+import { departures, runningItems } from "../lib/agent";
 import type { BoardItem } from "../lib/board";
 import { useNow } from "../lib/clock";
 import { repoURL } from "../lib/docs";
 import { PublicView } from "../lib/public";
+import { triage, waitingItems } from "../lib/triage";
 import { AgentMap, Briefing, Console, Departures } from "./AgentPage";
 
 // The verdicts as the details name them: the public page has no API to ask.
@@ -35,7 +36,7 @@ export function LivePage({ source }: { source: "/live.json" | "/api/live" }) {
   const [openId, setOpenId] = useState(0);
   const data = live.data;
   const groups = data?.apps ?? [];
-  const asking = askingItems(groups);
+  const asking = waitingItems(triage(groups));
   const running = runningItems(groups);
   const selected = findItem(groups, openId);
   const open = (b: BoardItem) => setOpenId(b.card.id);
