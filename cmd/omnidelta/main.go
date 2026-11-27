@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -32,6 +33,7 @@ import (
 	"github.com/njts/omnidelta/internal/fly"
 	"github.com/njts/omnidelta/internal/gateway"
 	"github.com/njts/omnidelta/internal/github"
+	livepage "github.com/njts/omnidelta/internal/live"
 	"github.com/njts/omnidelta/internal/meaning"
 	"github.com/njts/omnidelta/internal/model"
 	"github.com/njts/omnidelta/internal/objstore"
@@ -72,6 +74,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "doctor":
 		err = runDoctor(os.Args[2:])
+	case "live":
+		err = serveLive(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	default:
@@ -90,6 +94,7 @@ func usage() {
 commands:
   serve     run the board
   doctor    check connectors, the Claude token and the Sprites token (run on the main Sprite)
+  live      serve the public page, on a Sprite of its own (see Settings, Public page)
   version   print the build version`)
 }
 
@@ -275,6 +280,20 @@ func serve(args []string) error {
 	var fixes api.Fixes
 	var fixing *fix.Service
 	tok, tokErr := os.ReadFile(*spritesToken)
+	// The public page goes to a Sprite of its own, with the Sprites token.
+	var publisher *livepage.Publisher
+	var livePage api.LivePublisher // a nil pointer in it would not be a nil interface
+	if tokErr == nil {
+		publisher = &livepage.Publisher{
+			Snapshot: func(ctx context.Context) ([]byte, error) { return selfGet(ctx, *addr, "/api/live") },
+			Settings: func(ctx context.Context) (api.LiveSettings, error) { return api.LiveSettingsOf(ctx, st.Setting) },
+			Sprites:  livepage.API{Client: sprites.New(strings.TrimSpace(string(tok)))},
+			Main:     spriteName(),
+			Every:    2 * time.Minute,
+			Log:      log,
+		}
+		livePage = publisher
+	}
 	if ghClient != nil && hasClaude && tokErr == nil {
 		factory := &workers.Sprites{Client: sprites.New(strings.TrimSpace(string(tok)))}
 		fixing = &fix.Service{Store: st, GitHub: ghClient, Apps: apps, Fetch: fetcher, Objects: objects, Log: log,
@@ -451,7 +470,7 @@ func serve(args []string) error {
 	handler, err := server.New(server.Config{Store: st, Hub: hub, Mapper: runner, Sources: sources, Ticker: ticker, Checker: watching,
 		Fixes: fixes, Setup: appSetup, Conns: checks, Log: log, Version: version, App: ui.Built(), Busy: inProgress, Owners: owners,
 		Repos: repoList, Ship: ship, Fly: flyClient, Options: live, Meaning: watcher.Meaning != nil, Decider: deciderName(decider), Sprite: onSprite(),
-		Connectors: connectorNames(conns)})
+		Connectors: connectorNames(conns), LivePage: livePage})
 	if err != nil {
 		return err
 	}
@@ -474,7 +493,75 @@ func serve(args []string) error {
 		srv.Shutdown(shutdown)
 	}()
 
+	if publisher != nil {
+		// Its data comes from this server, so the first push waits for it to listen.
+		go func() {
+			select {
+			case <-base.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+			publisher.Run(base)
+		}()
+	}
+
 	log.Info("omnidelta listening", "addr", *addr, "version", version)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// selfGet reads one of this server's own answers, on this machine.
+func selfGet(ctx context.Context, addr, path string) ([]byte, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: HTTP %d", path, res.StatusCode)
+	}
+	return b, nil
+}
+
+// serveLive serves the public page from the data the agent writes to dir,
+// on a Sprite of its own that holds no credentials.
+func serveLive(args []string) error {
+	fs := flag.NewFlagSet("live", flag.ExitOnError)
+	addr := fs.String("addr", ":8080", "listen address")
+	dir := fs.String("dir", livepage.Dir, "directory the agent writes the page's data to")
+	fs.Parse(args)
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	handler, err := server.NewLive(*dir, ui.Built(), log)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdown)
+	}()
+	log.Info("omnidelta public page listening", "addr", *addr, "dir", *dir, "version", version)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

@@ -11,6 +11,49 @@ import type * as model from "./model.gen";
 export type Shipper = any;
 
 //////////
+// source: live.go
+
+/**
+ * Live is what the public page shows, as GET /api/live answers it: the apps
+ * chosen for it and nothing of any other. The agent's counts are theirs
+ * alone; no connection's details, failure's words or mapping error is in it.
+ */
+export interface Live {
+  at: string /* RFC 3339 */;
+  agent: Agent;
+  apps: AppUpdates[];
+  log: model.Activity[];
+}
+/**
+ * LiveSettings is what the public page shows and where it is served.
+ */
+export interface LiveSettings {
+  apps: string[]; // owner/repo of the apps it shows: your own watched apps only
+  sprite: string; // the Sprite that serves it, such as omnidelta-live
+}
+/**
+ * LiveState is how the public page is doing, as its publisher last saw it.
+ */
+export interface LiveState {
+  pushedAt?: string; // RFC 3339: when its Sprite last got the page
+  problem?: string; // why the last push failed
+  url?: string; // the Sprite's URL
+  public: boolean; // the URL opens without signing in
+}
+/**
+ * LiveStatus is the answer of GET /api/settings/live.
+ */
+export interface LiveStatus {
+  settings: LiveSettings;
+  state: LiveState;
+  ready: boolean; // the page can be pushed: the Sprites token is there
+}
+/**
+ * LivePublisher pushes the public page to its Sprite.
+ */
+export type LivePublisher = any;
+
+//////////
 // source: types.go
 
 /**

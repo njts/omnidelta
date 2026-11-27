@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ApiError } from "./api/client";
 import { App } from "./App";
+import { LivePage } from "./pages/LivePage";
 import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/board.css";
@@ -28,6 +29,9 @@ const queryClient = new QueryClient({
   },
 });
 
+// On the public page's own Sprite, the server marks the page: it shows that page alone, from /live.json.
+const publicPage = document.documentElement.dataset.mode === "live";
+
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
 
@@ -36,7 +40,7 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Tooltip.Provider delayDuration={300}>
-          <App />
+          {publicPage ? <LivePage source="/live.json" /> : <App />}
         </Tooltip.Provider>
       </BrowserRouter>
     </QueryClientProvider>

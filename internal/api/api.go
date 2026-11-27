@@ -88,6 +88,7 @@ type Config struct {
 	// The latest check of what Omnidelta can use, without checking again;
 	// nil when connections are not reported.
 	Connections func() Connections
+	LivePage    LivePublisher // pushes the public page; nil without the Sprites token
 	Log         *slog.Logger
 	Version     string
 }
@@ -112,6 +113,7 @@ type Server struct {
 	sprite     string
 	connectors []string
 	conns      func() Connections
+	livePage   LivePublisher
 
 	repoCache repoCache
 	log       *slog.Logger
@@ -121,7 +123,7 @@ type Server struct {
 
 // New builds the API handler.
 func New(c Config) *Server {
-	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), meaning: c.Meaning, decider: c.Decider, sprite: c.Sprite, connectors: c.Connectors, conns: c.Connections, log: c.Log, version: c.Version, mux: http.NewServeMux()}
+	s := &Server{store: c.Store, hub: c.Hub, mapper: c.Mapper, sources: c.Sources, ticker: c.Ticker, checker: c.Checker, fixes: c.Fixes, busy: c.Busy, owners: c.Owners, repos: c.Repos, ship: c.Ship, fly: c.Fly, options: cmp.Or(c.Options, &options.Live{}), meaning: c.Meaning, decider: c.Decider, sprite: c.Sprite, connectors: c.Connectors, conns: c.Connections, livePage: c.LivePage, log: c.Log, version: c.Version, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/health", s.health)
 	s.mux.HandleFunc("GET /api/meta", s.meta)
 	s.mux.HandleFunc("GET /api/workspaces", s.listWorkspaces)
@@ -147,6 +149,10 @@ func New(c Config) *Server {
 	s.mux.HandleFunc("POST /api/apps/{owner}/{repo}/deploy", s.deployApp)
 	s.mux.HandleFunc("POST /api/apps/{owner}/{repo}/launch", s.launchApp)
 	s.mux.HandleFunc("GET /api/updates", s.updates)
+	s.mux.HandleFunc("GET /api/live", s.live)
+	s.mux.HandleFunc("GET /api/settings/live", s.liveSettings)
+	s.mux.HandleFunc("PUT /api/settings/live", s.setLiveSettings)
+	s.mux.HandleFunc("POST /api/settings/live/public", s.setLivePublic)
 	s.mux.HandleFunc("GET /api/activity", s.activity)
 	s.mux.HandleFunc("GET /api/agent", s.agent)
 	s.mux.HandleFunc("GET /api/settings/agent", s.getAgentSettings)
@@ -768,28 +774,9 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	out := Agent{Apps: f.Apps, Dependencies: f.Dependencies, Sources: f.Sources, Busy: []string{},
-		Week: AgentWeek{Checked: f.Checked, Read: f.Read, Changes: f.Changes, Compared: f.Compared, ByName: f.ByName,
-			Searched: f.Searched, ByMeaning: f.ByMeaning, Judged: f.Judged, Updates: f.Updates,
-			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed},
-		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}, Decider: s.decider,
-		Sprite: s.sprite, Connectors: append([]string{}, s.connectors...), Workers: s.fixes != nil, Version: s.version, Problems: []Problem{}}
+	out := s.agentOf(r.Context(), f)
 	if s.conns != nil {
 		out.Problems = problems(s.conns())
-	}
-	if !f.LastFetch.IsZero() {
-		out.LastCheck = f.LastFetch.UTC().Format(time.RFC3339)
-	}
-	opts := s.options.Get()
-	out.Paused, out.CheckHours = opts.Paused, opts.CheckHours
-	out.Meaning.On = s.meaning && opts.MeaningSearch
-	// The next check: a period after the last one on schedule, or after the last tick.
-	if v, _ := s.store.Setting(r.Context(), checkedKey); v != "" && !opts.Paused {
-		if at, err := time.Parse(time.RFC3339, v); err == nil {
-			out.NextCheck = at.Add(time.Duration(opts.CheckHours) * time.Hour).UTC().Format(time.RFC3339)
-		}
-	} else if c, ok := s.ticker.(clock); ok && !c.Last().IsZero() && !opts.Paused {
-		out.NextCheck = c.Last().Add(c.Period()).UTC().Format(time.RFC3339)
 	}
 	if s.busy != nil {
 		if b := s.busy(); b != nil {
@@ -797,6 +784,33 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// agentOf is the agent's answer for f: what it watches, its week, how it
+// works and when it checks next. Problems and the work in progress are the
+// caller's to add.
+func (s *Server) agentOf(ctx context.Context, f store.AgentFacts) Agent {
+	out := Agent{Apps: f.Apps, Dependencies: f.Dependencies, Sources: f.Sources, Busy: []string{},
+		Week: AgentWeek{Checked: f.Checked, Read: f.Read, Changes: f.Changes, Compared: f.Compared, ByName: f.ByName,
+			Searched: f.Searched, ByMeaning: f.ByMeaning, Judged: f.Judged, Updates: f.Updates,
+			Drafted: f.Drafted, Merged: f.Merged, Deployed: f.Deployed},
+		Meaning: Meaning{Connected: s.meaning, Pieces: f.Pieces, Apps: f.IndexedApps}, Decider: s.decider,
+		Sprite: s.sprite, Connectors: append([]string{}, s.connectors...), Workers: s.fixes != nil, Version: s.version, Problems: []Problem{}}
+	if !f.LastFetch.IsZero() {
+		out.LastCheck = f.LastFetch.UTC().Format(time.RFC3339)
+	}
+	opts := s.options.Get()
+	out.Paused, out.CheckHours = opts.Paused, opts.CheckHours
+	out.Meaning.On = s.meaning && opts.MeaningSearch
+	// The next check: a period after the last one on schedule, or after the last tick.
+	if v, _ := s.store.Setting(ctx, checkedKey); v != "" && !opts.Paused {
+		if at, err := time.Parse(time.RFC3339, v); err == nil {
+			out.NextCheck = at.Add(time.Duration(opts.CheckHours) * time.Hour).UTC().Format(time.RFC3339)
+		}
+	} else if c, ok := s.ticker.(clock); ok && !c.Last().IsZero() && !opts.Paused {
+		out.NextCheck = c.Last().Add(c.Period()).UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
 func (s *Server) attention(w http.ResponseWriter, r *http.Request) {

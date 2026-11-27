@@ -77,6 +77,11 @@ export const client = {
   flyApps: () => request<api.FlyApp[]>("/api/fly/apps"),
   fly: () => request<api.FlyStatus>("/api/settings/fly"),
   setFly: (body: api.FlySettings) => request<api.FlyStatus>("/api/settings/fly", { method: "PUT", body: JSON.stringify(body) }),
+  // The public page: its data as this install makes it, or as its own Sprite serves it.
+  live: (path: "/api/live" | "/live.json") => request<api.Live>(path),
+  liveSettings: () => request<api.LiveStatus>("/api/settings/live"),
+  setLiveSettings: (body: api.LiveSettings) => request<api.LiveStatus>("/api/settings/live", { method: "PUT", body: JSON.stringify(body) }),
+  setLivePublic: (isPublic: boolean) => request<api.LiveStatus>("/api/settings/live/public", post({ public: isPublic })),
 };
 
 function appPath(owner: string, repo: string): string {

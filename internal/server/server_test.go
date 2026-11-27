@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,5 +97,34 @@ func TestCrossSiteWriteRejected(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-site POST = %d, want 403", rec.Code)
+	}
+}
+
+func TestLiveServesThePageAndItsDataAlone(t *testing.T) {
+	dir := t.TempDir()
+	app := fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><html lang="en"><body><div id="root"></div></body></html>`)}}
+	h, err := NewLive(dir, app, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	if rec := get("/live.json"); rec.Code != http.StatusNotFound {
+		t.Errorf("before a push: %d, want 404", rec.Code)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "live.json"), []byte(`{"apps":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rec := get("/live.json"); rec.Code != http.StatusOK || rec.Body.String() != `{"apps":[]}` || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("live.json: %d %q %q", rec.Code, rec.Body, rec.Header().Get("Cache-Control"))
+	}
+	if rec := get("/"); !strings.Contains(rec.Body.String(), `<html data-mode="live" lang="en">`) || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Errorf("page: %q, CSP %q", rec.Body, rec.Header().Get("Content-Security-Policy"))
+	}
+	if rec := get("/api/agent"); rec.Code != http.StatusNotFound {
+		t.Errorf("/api/agent on the public page: %d, want 404", rec.Code)
 	}
 }

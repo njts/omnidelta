@@ -426,6 +426,122 @@
   font-weight: var(--weight-bold);
 }
 
+/* The public page: the agent's page alone, under a slim band of its own. */
+
+.live-head .live-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-accent);
+  font-weight: var(--weight-bold);
+}
+
+.live-head .live-label::before {
+  content: "";
+  width: var(--status-mark);
+  height: var(--status-mark);
+  background: var(--color-accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.live-own {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--color-on-frame);
+  font-weight: var(--weight-bold);
+}
+
+.live-intro,
+.live-preview {
+  max-width: var(--measure);
+  padding-top: var(--space-2);
+  color: var(--color-grey-1);
+}
+
+.live-foot {
+  padding: var(--space-4);
+  background: var(--color-frame);
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.live-foot p {
+  max-width: var(--measure);
+}
+
+.live-foot a {
+  color: var(--color-on-frame);
+}
+
+/* Settings, Public page. */
+
+.live-form {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.live-apps {
+  display: grid;
+  gap: var(--space-1);
+  border: 0;
+}
+
+.live-apps legend,
+.live-sprite span {
+  padding-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+}
+
+.live-app {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.live-sprite {
+  display: grid;
+}
+
+.live-sprite input {
+  width: var(--input-width);
+  max-width: 100%;
+}
+
+.live-status,
+.live-confirm {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.live-confirm p {
+  max-width: var(--measure);
+}
+
+.live-create summary {
+  cursor: pointer;
+  font-weight: var(--weight-bold);
+}
+
+.live-create {
+  display: grid;
+  gap: var(--space-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-head .live-label::before {
+    animation: none;
+  }
+}
+
 @media (max-width: 64rem) {
   .docs-page {
     grid-template-columns: var(--docs-index) minmax(0, 1fr);

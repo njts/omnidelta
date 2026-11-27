@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"bytes"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -21,8 +22,21 @@ const notBuilt = `<!doctype html><meta charset="utf-8"><title>Omnidelta</title>
 // Handler serves files from fsys (the contents of dist) and answers every
 // other path with index.html, so the app's own routes work on reload.
 // Hashed bundles under static/ are cached for a year; a missing one is a 404.
-func Handler(fsys fs.FS) http.Handler {
+func Handler(fsys fs.FS) http.Handler { return handler(fsys, nil) }
+
+// Live serves the app as the public page: index.html says so on its html
+// element, and the app then shows the page alone, from /live.json.
+func Live(fsys fs.FS) http.Handler {
+	return handler(fsys, func(index []byte) []byte {
+		return bytes.Replace(index, []byte("<html"), []byte(`<html data-mode="live"`), 1)
+	})
+}
+
+func handler(fsys fs.FS, page func([]byte) []byte) http.Handler {
 	index, err := fs.ReadFile(fsys, "index.html")
+	if err == nil && page != nil {
+		index = page(index)
+	}
 	files := http.FileServerFS(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

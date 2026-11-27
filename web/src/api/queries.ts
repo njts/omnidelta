@@ -332,3 +332,32 @@ export function useCardAction() {
     },
   });
 }
+
+/** The public page's data: from this install's API for a preview, or from the page's own Sprite. */
+export const useLive = (path: "/api/live" | "/live.json") =>
+  useQuery({ queryKey: ["live", path] as const, queryFn: () => client.live(path), refetchInterval: 30_000 });
+
+/** Which apps the public page shows, its Sprite, and how its last push went. */
+export const useLiveSettings = () =>
+  useQuery({ queryKey: ["live-settings"] as const, queryFn: client.liveSettings, refetchInterval: 30_000 });
+
+/** Saves the public page's apps and Sprite, and pushes the page. */
+export function useSetLiveSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: client.setLiveSettings,
+    onSuccess: (st) => {
+      qc.setQueryData(["live-settings"], st);
+      void qc.invalidateQueries({ queryKey: ["live"] });
+    },
+  });
+}
+
+/** Opens the public page's Sprite to anyone, or closes it to your organization. */
+export function useSetLivePublic() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: client.setLivePublic,
+    onSuccess: (st) => qc.setQueryData(["live-settings"], st),
+  });
+}

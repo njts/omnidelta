@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/njts/omnidelta/assets"
@@ -39,6 +41,7 @@ type Config struct {
 	Decider    string             // what decides on changes: "jev", "llm" or empty
 	Sprite     string             // the Sprite it runs on; empty when not on one
 	Connectors []string           // the services reached through Sprites connectors
+	LivePage   api.LivePublisher  // pushes the public page; nil without the Sprites token
 	Setup      *setup.GitHubApp   // creates Omnidelta's GitHub App; nil without the GitHub connector
 	Conns      *setup.Connections // checks what Omnidelta can use; nil when not reported
 	Log        *slog.Logger
@@ -64,7 +67,7 @@ func New(c Config) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api.New(api.Config{Store: c.Store, Hub: c.Hub, Mapper: c.Mapper, Sources: c.Sources, Ticker: c.Ticker, Checker: c.Checker, Fixes: c.Fixes, Log: c.Log,
 		Version: c.Version, Busy: c.Busy, Owners: c.Owners, Repos: c.Repos, Ship: c.Ship, Fly: c.Fly, Options: c.Options, Meaning: c.Meaning, Decider: c.Decider,
-		Sprite: c.Sprite, Connectors: c.Connectors, Connections: lastCheck(c.Conns)}))
+		Sprite: c.Sprite, Connectors: c.Connectors, Connections: lastCheck(c.Conns), LivePage: c.LivePage}))
 	if c.Conns != nil {
 		mux.HandleFunc("GET /api/settings/connections", c.Conns.Status)
 		mux.HandleFunc("POST /api/settings/connections/check", c.Conns.Check)
@@ -78,6 +81,32 @@ func New(c Config) (http.Handler, error) {
 	mux.Handle("/", ui.Handler(c.App))
 	// Cross-origin protection rejects cross-site writes using Sec-Fetch-Site and Origin.
 	return logRequests(c.Log, securityHeaders(http.NewCrossOriginProtection().Handler(mux))), nil
+}
+
+// NewLive is the public page's server, on a Sprite of its own: the app as
+// that page, the data the agent last wrote to dir, the brand files and a
+// health check. It has no API, no credentials and nothing else to serve.
+func NewLive(dir string, app fs.FS, log *slog.Logger) (http.Handler, error) {
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /live.json", func(w http.ResponseWriter, r *http.Request) {
+		b, err := os.ReadFile(filepath.Join(dir, "live.json"))
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"error":"Nothing is published yet."}` + "\n"))
+			return
+		}
+		w.Write(b)
+	})
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets.FS)))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.Handle("/api/", http.NotFoundHandler())
+	mux.Handle("/", ui.Live(app))
+	return logRequests(log, securityHeaders(mux)), nil
 }
 
 func securityHeaders(next http.Handler) http.Handler {

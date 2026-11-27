@@ -24,6 +24,8 @@
 #                            also be added later in Settings)
 #   OMNIDELTA_WAKER=1        also create a scheduled Fly Machine that wakes the
 #                            Sprite every hour (needs the fly CLI, signed in)
+#   OMNIDELTA_LIVE=1         also create the public page's own Sprite
+#                            (OMNIDELTA_LIVE_SPRITE, default omnidelta-live)
 set -euo pipefail
 
 SPRITE="${OMNIDELTA_SPRITE:-omnidelta-main}"
@@ -157,6 +159,44 @@ if [ "${OMNIDELTA_WAKER:-0}" = 1 ]; then
   fly machine run curlimages/curl:8.11.1 --app "$WAKER" --name waker --schedule hourly --restart no \
     --vm-size shared-cpu-1x --vm-memory 256 --entrypoint /bin/sh -- \
     -c 'curl -fsS -m 60 -X POST -H "Authorization: Bearer $SPRITES_TOKEN" "$SPRITE_URL/api/tick" -o /dev/null -w "tick %{http_code}\n"' >/dev/null
+fi
+
+# 8. Optionally, the public page's own Sprite. It serves a read-only page
+# the agent writes to it and holds no credentials. Its name must not start
+# with the agent's, which connectors are granted to; its URL stays private
+# until you make it public in Settings, Public page.
+if [ "${OMNIDELTA_LIVE:-0}" = 1 ]; then
+  LIVE="${OMNIDELTA_LIVE_SPRITE:-omnidelta-live}"
+  case "$LIVE" in
+  "$SPRITE"*) fail "the public page's Sprite must not start with $SPRITE: the connectors would reach it" ;;
+  esac
+  if ! sprite list 2>/dev/null | grep -qx "$LIVE"; then
+    say "Creating the Sprite $LIVE for the public page."
+    sprite create --skip-console "$LIVE" >/dev/null
+  fi
+  on_live() { sprite exec --no-stdin -s "$LIVE" -- bash -c "$1"; }
+  on_live "mkdir -p /home/sprite/bin /home/sprite/live"
+  if [ -n "${OMNIDELTA_BINARY:-}" ]; then
+    sprite file push -p "$OMNIDELTA_BINARY" "$LIVE:/home/sprite/bin/omnidelta.new" >/dev/null
+  else
+    if [ "$VERSION" = latest ]; then
+      BIN="https://github.com/$REPO/releases/latest/download/omnidelta-linux-amd64"
+    else
+      BIN="https://github.com/$REPO/releases/download/$VERSION/omnidelta-linux-amd64"
+    fi
+    on_live "curl -fsSL --retry 3 -o /home/sprite/bin/omnidelta.new '$BIN'"
+  fi
+  on_live "
+set -e
+chmod 755 /home/sprite/bin/omnidelta.new
+mv /home/sprite/bin/omnidelta.new /home/sprite/bin/omnidelta
+if sprite-env services get omnidelta-live >/dev/null 2>&1; then
+  sprite-env services delete omnidelta-live >/dev/null
+fi
+sprite-env services create omnidelta-live --cmd /home/sprite/bin/omnidelta \
+  --args live,-addr,:8080,-dir,/home/sprite/live --dir /home/sprite --http-port 8080 --no-stream >/dev/null
+"
+  say "The public page's Sprite $LIVE is ready. Choose its apps in Settings, Public page."
 fi
 
 say ""

@@ -31,6 +31,7 @@ export function UpdateSheet({
   verdicts,
   busy,
   beside = true,
+  readOnly = false,
   onClose,
   onAct,
 }: {
@@ -40,6 +41,7 @@ export function UpdateSheet({
   verdicts: Map<string, string>;
   busy: boolean;
   beside?: boolean; // the page makes room for it, rather than the sheet covering the page's right side
+  readOnly?: boolean; // the public page: no action, whatever the update's state
   onClose: () => void;
   onAct: (cardId: number, action: "update" | "skip" | "retry" | "restore") => void;
 }) {
@@ -53,7 +55,7 @@ export function UpdateSheet({
   const verdict = verdictPhrase[c.verdict] ?? (verdicts.get(c.verdict) ?? c.verdict).toLowerCase();
   const sure = c.confidence >= 0.67;
   const w = c.work;
-  const canAct = !ws.reportOnly;
+  const canAct = !ws.reportOnly && !readOnly;
   const steps = runSteps(c, ws.autoUpdate, ws.flyApp ? (deploy?.cardId === c.id ? deploy : undefined) : undefined);
   // Beside the list, not over it: the page makes room while it is open.
   // The board needs its width, so there the sheet covers its right side.
@@ -114,7 +116,7 @@ export function UpdateSheet({
                 )}
               </div>
             )}
-            {!canAct && <p className="sheet-note">Report only: Omnidelta never writes to a repo you do not own.</p>}
+            {ws.reportOnly && <p className="sheet-note">Report only: Omnidelta never writes to a repo you do not own.</p>}
           </section>
 
           {w && (

@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router";
 import type { Connection } from "../api/api.gen";
 import { useEffect, useState, type FormEvent } from "react";
 import { AgentSettingsSections } from "../components/settings/AgentSettings";
+import { PublicPageSettings } from "../components/settings/PublicPage";
 import { useCheckConnections, useConnections, useFly, useGitHubApp, useSetFly } from "../api/queries";
 import { ErrorState, Skeleton } from "../components/States";
 
@@ -148,6 +149,7 @@ const sections = [
   { id: "connections", label: "Connections" },
   { id: "fly", label: "Fly.io" },
   { id: "pull-requests", label: "Pull requests" },
+  { id: "public-page", label: "Public page" },
 ];
 
 /** Which section is in view, for the index to mark. */
@@ -267,6 +269,8 @@ export function SettingsPage() {
               )}
             </div>
           </section>
+
+          <PublicPageSettings />
         </div>
       </div>
     </div>

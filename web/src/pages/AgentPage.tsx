@@ -12,6 +12,7 @@ import { askingItems, departureStatus, departures, movedAt, runningItems } from 
 import type { BoardItem } from "../lib/board";
 import { elapsed, until, useNow } from "../lib/clock";
 import { percent, weekday } from "../lib/format";
+import { usePublicView } from "../lib/public";
 import { activityLink, activityText, changeText, itemState, runSteps, shortTitle } from "../lib/updates";
 
 // Times as a departure board gives them: 24-hour, hours and minutes, with the
@@ -31,9 +32,13 @@ const appsIn = (items: BoardItem[]) => new Set(items.map((b) => b.app.workspace.
 const sentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 // "GitHub, Jev and Pinecone".
 const andList = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+// Who the agent works for: you, or on the public page, its owner.
+const useWho = () => (usePublicView() ? { you: "the owner", your: "the" } : { you: "you", your: "your" });
 
 /** The agent's week in a sentence or two, the numbers marked, and what waits for you beside it. */
-function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen: (b: BoardItem) => void }) {
+export function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen: (b: BoardItem) => void }) {
+  const pub = usePublicView();
+  const { you, your } = useWho();
   const w = a.week;
   const worked = w.read + w.judged + w.drafted > 0;
   const manyApps = appsIn(asking) > 1;
@@ -44,11 +49,11 @@ function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen
           {worked ? (
             <>
               This week Omnidelta read <mark>{num(w.read)}</mark> release notes from <mark>{num(a.sources)}</mark> sources, checked{" "}
-              <mark>{num(w.compared)}</mark> changes against your code, and drafted <mark>{num(w.drafted)}</mark> fixes.
+              <mark>{num(w.compared)}</mark> changes against {your} code, and drafted <mark>{num(w.drafted)}</mark> fixes.
             </>
           ) : (
             <>
-              Omnidelta is watching <mark>{num(a.dependencies)}</mark> dependencies of your <mark>{num(a.apps)}</mark>{" "}
+              Omnidelta is watching <mark>{num(a.dependencies)}</mark> dependencies of {pub ? "" : "your "}<mark>{num(a.apps)}</mark>{" "}
               {a.apps === 1 ? "app" : "apps"} through <mark>{num(a.sources)}</mark> sources.
             </>
           )}
@@ -56,12 +61,12 @@ function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen
         <p className="brief-sub">
           {w.merged === 0 ? "Nothing merged yet" : `${plural(w.merged, "update", "updates")} merged once their tests passed`}
           {w.deployed > 0 && `, ${w.deployed} deployed to Fly.io`}.{" "}
-          {asking.length === 0 ? "Nothing waits for you." : `${plural(asking.length, "update waits", "updates wait")} for you.`}
+          {asking.length === 0 ? `Nothing waits for ${you}.` : `${plural(asking.length, "update waits", "updates wait")} for ${you}.`}
         </p>
       </div>
       <aside className="brief-asks" aria-labelledby="asks-title">
         <h2 id="asks-title">
-          Waiting for you <mark className="ask-count">{asking.length}</mark>
+          Waiting for {you} <mark className="ask-count">{asking.length}</mark>
         </h2>
         {asking.length === 0 ? (
           <p className="brief-none">Nothing. The agent has it.</p>
@@ -86,7 +91,7 @@ function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[]; onOpen
             })}
           </ol>
         )}
-        {asking.length > 4 && (
+        {asking.length > 4 && !pub && (
           <Link className="brief-more" to="/updates">
             All {asking.length} on the board
           </Link>
@@ -126,7 +131,8 @@ function NowRun({ b, now }: { b: BoardItem; now: Date }) {
 }
 
 /** The console: what the agent watches and when it checks, and what it does now. */
-function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Date }) {
+export function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Date }) {
+  const pub = usePublicView();
   const live = running.length > 0 || a.busy.length > 0;
   const state = a.paused ? "Paused" : live ? "Working" : "Watching";
   return (
@@ -175,15 +181,20 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
           <strong>
             {p.name} {p.status === "missing" ? "is not connected" : "is failing"}.
           </strong>{" "}
-          {p.detail && sentence(p.detail)} {p.effect} <Link to="/settings#connections">Check again in Settings</Link>
+          {p.detail && sentence(p.detail)} {p.effect} {!pub && <Link to="/settings#connections">Check again in Settings</Link>}
         </p>
       ))}
       <div className="console-now">
         <h2>Now</h2>
         {running.length === 0 && a.paused && (
           <p className="console-idle">
-            The agent is paused: it reads nothing and applies nothing on its own. Updates you start still run.{" "}
-            <Link to="/settings#agent">Resume it in Settings</Link>
+            The agent is paused: it reads nothing and applies nothing on its own.
+            {!pub && (
+              <>
+                {" "}
+                Updates you start still run. <Link to="/settings#agent">Resume it in Settings</Link>
+              </>
+            )}
           </p>
         )}
         {running.length === 0 && !a.paused && (
@@ -210,7 +221,9 @@ function Console({ a, running, now }: { a: Agent; running: BoardItem[]; now: Dat
  * it shipped; from the changes on, each stage holds fewer than the one before.
  * Pulses run along it while the agent works.
  */
-function AgentMap({ a, live }: { a: Agent; live: boolean }) {
+export function AgentMap({ a, live }: { a: Agent; live: boolean }) {
+  const pub = usePublicView();
+  const { you, your } = useWho();
   const w = a.week;
   const judge = judgeName(a.decider);
   const nodes = [
@@ -219,16 +232,18 @@ function AgentMap({ a, live }: { a: Agent; live: boolean }) {
     {
       n: w.compared,
       label: "Changes checked",
-      who: a.meaning.on ? "Against your code, by name and by meaning in Pinecone" : "Against your code, by the names and versions they give",
+      who: a.meaning.on
+        ? `Against ${your} code, by name and by meaning in Pinecone`
+        : `Against ${your} code, by the names and versions they give`,
     },
     {
       n: w.judged,
       label: judge ? `Judged by ${judge}` : "Judged",
-      who: judge === "Claude" ? "Claude stands in for Jev: each with a probability" : "Each with a probability, the unsure ones left to you",
+      who: judge === "Claude" ? "Claude stands in for Jev: each with a probability" : `Each with a probability, the unsure ones left to ${you}`,
     },
     {
       n: w.byName + w.byMeaning,
-      label: "Found in your code",
+      label: `Found in ${your} code`,
       who: a.meaning.on ? `${num(w.byName)} by name, ${num(w.byMeaning)} by meaning` : "With the file and line they touch",
     },
     { n: w.drafted, label: "Fixes drafted", who: "On worker Sprites, tested before and after" },
@@ -239,7 +254,7 @@ function AgentMap({ a, live }: { a: Agent; live: boolean }) {
     <section className="map" aria-labelledby="map-title">
       <div className="map-head">
         <h2 id="map-title">The agent's week, end to end</h2>
-        <Link to="/flow">See each app's flow</Link>
+        {!pub && <Link to="/flow">See each app's flow</Link>}
       </div>
       <ol className={live ? "map-line is-live" : "map-line"}>
         {nodes.map((x) => (
@@ -254,7 +269,8 @@ function AgentMap({ a, live }: { a: Agent; live: boolean }) {
 }
 
 /** The departure board of updates, each with what changed, and the agent's log beside it. */
-function Departures({ rows, log, now, onOpen }: { rows: BoardItem[]; log: Activity[]; now: Date; onOpen: (b: BoardItem) => void }) {
+export function Departures({ rows, log, now, onOpen }: { rows: BoardItem[]; log: Activity[]; now: Date; onOpen: (b: BoardItem) => void }) {
+  const pub = usePublicView();
   const manyApps = appsIn(rows) > 1;
   const prs = rows.some((b) => b.card.work?.prNumber);
   return (
@@ -262,7 +278,7 @@ function Departures({ rows, log, now, onOpen }: { rows: BoardItem[]; log: Activi
       <div className="dep-board">
         <div className="dep-head">
           <h2>Updates</h2>
-          <Link to="/updates">Open the board</Link>
+          {!pub && <Link to="/updates">Open the board</Link>}
         </div>
         {rows.length === 0 ? (
           <p className="dep-empty">No update yet. Each one the agent finds appears here with its status.</p>
@@ -329,7 +345,7 @@ function Departures({ rows, log, now, onOpen }: { rows: BoardItem[]; log: Activi
       <div className="dep-log">
         <div className="dep-head">
           <h2>Log</h2>
-          <Link to="/activity">All of it</Link>
+          {!pub && <Link to="/activity">All of it</Link>}
         </div>
         {log.length === 0 ? (
           <p className="dep-empty">Nothing yet. Entries appear as the agent reads, drafts, merges and deploys.</p>

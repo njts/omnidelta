@@ -307,59 +307,17 @@ func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		out.Watching++
-		cards, err := s.store.OpenUpdates(ctx, ws.ID)
+		au, upToDate, err := s.appUpdates(ctx, ws, withClosed, deploys)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		var closed []model.Card
-		if withClosed {
-			if closed, err = s.store.ClosedUpdates(ctx, ws.ID, closedShown); err != nil {
-				s.fail(w, r, err)
-				return
-			}
+		if upToDate {
+			out.UpToDate = append(out.UpToDate, ws.FullName())
 		}
-		working, _ := s.store.WorkspaceBusy(ctx, ws.ID)
-		if len(cards) == 0 {
-			if ws.ConfirmedAt != nil && !working {
-				out.UpToDate = append(out.UpToDate, ws.FullName())
-			}
-			if len(closed) == 0 {
-				continue
-			}
+		if len(au.Updates) > 0 || len(au.Closed) > 0 {
+			out.Apps = append(out.Apps, au)
 		}
-		items, err := s.store.StackItems(ctx, ws.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		names := map[string]model.StackItem{}
-		for _, it := range items {
-			k := it.DepKey()
-			if old, ok := names[k]; !ok || it.Direct && !old.Direct {
-				names[k] = it
-			}
-		}
-		update := func(c model.Card) Update {
-			u := Update{Card: c, Name: c.Dependency}
-			if it, ok := names[c.Dependency]; ok {
-				u.Name, u.Current = it.Label, it.Version
-			} else if _, after, ok := strings.Cut(c.Dependency, ":"); ok {
-				u.Name = after
-			}
-			return u
-		}
-		au := AppUpdates{Workspace: ws, Updates: make([]Update, 0, len(cards)), Working: working}
-		if d, ok := deploys[ws.ID]; ok {
-			au.Deploy = &d
-		}
-		for _, c := range cards {
-			au.Updates = append(au.Updates, update(c))
-		}
-		for _, c := range closed {
-			au.Closed = append(au.Closed, update(c))
-		}
-		out.Apps = append(out.Apps, au)
 	}
 	sort.SliceStable(out.Apps, func(i, j int) bool {
 		// The user's own apps first; repos of others, watched in
@@ -374,6 +332,58 @@ func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 		return len(out.Apps[i].Updates) > len(out.Apps[j].Updates)
 	})
 	writeJSON(w, http.StatusOK, out)
+}
+
+// appUpdates is one app's open updates, and with withClosed the ones closed
+// lately, each named as its stack names the dependency. upToDate says the
+// app is mapped, idle and has no open update.
+func (s *Server) appUpdates(ctx context.Context, ws model.Workspace, withClosed bool, deploys map[int64]model.Deploy) (AppUpdates, bool, error) {
+	cards, err := s.store.OpenUpdates(ctx, ws.ID)
+	if err != nil {
+		return AppUpdates{}, false, err
+	}
+	var closed []model.Card
+	if withClosed {
+		if closed, err = s.store.ClosedUpdates(ctx, ws.ID, closedShown); err != nil {
+			return AppUpdates{}, false, err
+		}
+	}
+	working, _ := s.store.WorkspaceBusy(ctx, ws.ID)
+	au := AppUpdates{Workspace: ws, Updates: make([]Update, 0, len(cards)), Working: working}
+	upToDate := len(cards) == 0 && ws.ConfirmedAt != nil && !working
+	if len(cards) == 0 && len(closed) == 0 {
+		return au, upToDate, nil
+	}
+	items, err := s.store.StackItems(ctx, ws.ID)
+	if err != nil {
+		return AppUpdates{}, false, err
+	}
+	names := map[string]model.StackItem{}
+	for _, it := range items {
+		k := it.DepKey()
+		if old, ok := names[k]; !ok || it.Direct && !old.Direct {
+			names[k] = it
+		}
+	}
+	update := func(c model.Card) Update {
+		u := Update{Card: c, Name: c.Dependency}
+		if it, ok := names[c.Dependency]; ok {
+			u.Name, u.Current = it.Label, it.Version
+		} else if _, after, ok := strings.Cut(c.Dependency, ":"); ok {
+			u.Name = after
+		}
+		return u
+	}
+	if d, ok := deploys[ws.ID]; ok {
+		au.Deploy = &d
+	}
+	for _, c := range cards {
+		au.Updates = append(au.Updates, update(c))
+	}
+	for _, c := range closed {
+		au.Closed = append(au.Closed, update(c))
+	}
+	return au, upToDate, nil
 }
 
 // urgency ranks an app by its most urgent update: breaking, then dated,

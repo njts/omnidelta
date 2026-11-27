@@ -170,6 +170,56 @@ func TestAgentCountsWhatItWatchesAndItsWeek(t *testing.T) {
 	}
 }
 
+func TestAgentForCountsTheNamedAppsAlone(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	app := func(repo, dep string) model.Workspace {
+		t.Helper()
+		ws, err := s.CreateWorkspace(ctx, "acme", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SaveMappedStack(ctx, ws.ID, "abc", []model.StackItem{
+			{Kind: model.ItemKindLibrary, Ecosystem: "PyPI", Name: dep, Label: dep, Version: "1.0.0", Direct: true},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.ConfirmStack(ctx, ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: dep + " 2", Kind: model.KindAPIChange,
+			Verdict: model.VerdictBreaking, Confidence: 0.9, Column: model.ColumnNew, Dependency: "PyPI:" + dep, Target: "2.0.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.StartRun(ctx, c.ID, "Drafting"); err != nil {
+			t.Fatal(err)
+		}
+		return ws
+	}
+	shop := app("shop", "stripe")
+	app("blog", "flask")
+
+	since := time.Now().Add(-time.Hour)
+	all, err := s.Agent(ctx, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := s.AgentFor(ctx, since, []int64{shop.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.Apps != 2 || all.Dependencies != 2 || all.Updates != 2 || all.Drafted != 2 {
+		t.Errorf("every app: %+v, want 2 apps, 2 dependencies, 2 updates, 2 drafted", all)
+	}
+	if one.Apps != 1 || one.Dependencies != 1 || one.Updates != 1 || one.Drafted != 1 {
+		t.Errorf("the shop alone: %+v, want 1 app, 1 dependency, 1 update, 1 drafted", one)
+	}
+	if none, err := s.AgentFor(ctx, since, nil); err != nil || none != (AgentFacts{}) {
+		t.Errorf("no apps named: %+v, %v, want nothing counted", none, err)
+	}
+}
+
 func TestAgentSettingsKeepWhatWasSetOverTheDefaults(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
