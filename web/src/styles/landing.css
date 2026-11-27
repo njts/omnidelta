@@ -84,9 +84,9 @@
 }
 
 .landing-pitch {
-  max-width: 22ch;
-  font-size: var(--text-3xl);
-  line-height: var(--leading-3xl);
+  max-width: 30ch;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
 }
@@ -374,8 +374,8 @@
   }
 
   .landing-pitch {
-    font-size: var(--text-2xl);
-    line-height: var(--leading-2xl);
+    font-size: var(--text-xl);
+    line-height: var(--leading-xl);
   }
 
   .landing-sub {

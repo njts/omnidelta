@@ -31,7 +31,17 @@ const pick = () => FLAPS[Math.floor(Math.random() * FLAPS.length)] ?? "0";
  * characters aside and they spring back. It holds still for people who ask
  * for less motion, and stops while it is out of sight.
  */
-export function FlapField({ word, className }: { word: string; className?: string }) {
+export function FlapField({
+  word,
+  className,
+  at = 0.46,
+  size: scale = 0.42,
+}: {
+  word: string;
+  className?: string;
+  at?: number; // the word's middle, as a share of the height
+  size?: number; // the word's type size, as a share of the height
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -93,11 +103,11 @@ export function FlapField({ word, className }: { word: string; className?: strin
       sc.fillStyle = "white";
       sc.textAlign = "center";
       sc.textBaseline = "middle";
-      let size = rows * 0.42;
+      let size = rows * scale;
       sc.font = `600 ${size}px ${sans}`;
       size *= Math.min(1, (cols * 0.86) / Math.max(1, sc.measureText(word).width));
       sc.font = `600 ${size}px ${sans}`;
-      sc.fillText(word, cols / 2, rows * 0.46);
+      sc.fillText(word, cols / 2, rows * at);
       const { data } = sc.getImageData(0, 0, cols, rows);
       lit = [];
       for (let row = 0; row < rows; row++) {
@@ -224,7 +234,7 @@ export function FlapField({ word, className }: { word: string; className?: strin
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);
     };
-  }, [word]);
+  }, [word, at, scale]);
 
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }

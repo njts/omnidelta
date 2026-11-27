@@ -68,7 +68,7 @@ export function LandingPage({ source, embedded = false }: { source: "/live.json"
     <PublicView.Provider value>
       <div className={embedded ? "landing is-embedded" : "landing"}>
         <section className="landing-hero" aria-label="Omnidelta">
-          <FlapField word="omnidelta" className="landing-field" />
+          <FlapField word="omnidelta" className="landing-field" at={0.32} size={0.34} />
           <header className="landing-bar">
             <Link className="landing-brand" to="/">
               <Mark />
