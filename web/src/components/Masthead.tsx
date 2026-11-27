@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { BookOpen, Search } from "lucide-react";
 import { Link, NavLink } from "react-router";
 import type { LiveState } from "../api/live";
 import { useUpdates } from "../api/queries";
@@ -11,6 +11,15 @@ const liveText: Record<LiveState, string> = {
   paused: "Paused",
   offline: "Offline: changes show after a reload",
 };
+
+// The few places used every day; Flow, the week and the rest are a search or a link away.
+const places: { to: string; label: string }[] = [
+  { to: "/", label: "Home" },
+  { to: "/updates", label: "Updates" },
+  { to: "/apps", label: "Apps" },
+  { to: "/activity", label: "Activity" },
+  { to: "/settings", label: "Settings" },
+];
 
 // The shortcut as this computer writes it.
 const searchKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
@@ -26,24 +35,22 @@ export function Masthead({ live, onSearch }: { live: LiveState; onSearch: () => 
         <span>Omnidelta</span>
       </Link>
       <nav aria-label="Main">
-        <NavLink to="/" end>
-          Agent
-        </NavLink>
-        <NavLink to="/updates">
-          Updates
-          {waiting > 0 && (
-            <span className="nav-count">
-              {waiting}
-              <span className="visually-hidden"> ask for you</span>
-            </span>
-          )}
-        </NavLink>
-        <NavLink to="/apps">Apps</NavLink>
-        <NavLink to="/flow">Flow</NavLink>
-        <NavLink to="/activity">Activity</NavLink>
-        <NavLink to="/settings">Settings</NavLink>
-        <NavLink to="/docs">Docs</NavLink>
+        {places.map(({ to, label }) => (
+          <NavLink key={to} to={to} end={to === "/"}>
+            {label}
+            {to === "/updates" && waiting > 0 && (
+              <span className="nav-count">
+                {waiting}
+                <span className="visually-hidden"> ask for you</span>
+              </span>
+            )}
+          </NavLink>
+        ))}
       </nav>
+      <Link className="masthead-docs" to="/docs">
+        <BookOpen className="icon" aria-hidden="true" strokeWidth={1.75} />
+        Docs
+      </Link>
       <button type="button" className="masthead-search" onClick={onSearch} aria-keyshortcuts="Meta+K Control+K">
         <Search className="icon" aria-hidden="true" strokeWidth={1.75} />
         Search <kbd>{searchKey}</kbd>

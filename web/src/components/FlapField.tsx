@@ -7,7 +7,7 @@ const PUSH_RADIUS = 5;
 const PUSH_FORCE = 30;
 const SPRING = 0.025;
 const DAMPING = 0.5;
-// How often the lit flaps turn, and how many land on the yellow of a change.
+// How often the lit flaps turn, and how many land on the yellow of a change, by default.
 const TURN_MS = 70;
 const CHANGED = 0.025;
 
@@ -36,11 +36,17 @@ export function FlapField({
   className,
   at = 0.46,
   size: scale = 0.42,
+  bare = false,
+  turnMs = TURN_MS,
+  changed: changedShare = CHANGED,
 }: {
   word: string;
   className?: string;
   at?: number; // the word's middle, as a share of the height
   size?: number; // the word's type size, as a share of the height
+  bare?: boolean; // no cells of its own: the band's pattern shows through
+  turnMs?: number; // how often the flaps turn
+  changed?: number; // the share of flaps that land on the yellow
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -87,9 +93,11 @@ export function FlapField({
       if (!g) return;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
-      g.fillStyle = gridColor;
-      for (let row = 0; row < rows; row++) {
-        for (let col = 0; col < cols; col++) g.fillRect(col * step, row * step, cell, cell);
+      if (!bare) {
+        g.fillStyle = gridColor;
+        for (let row = 0; row < rows; row++) {
+          for (let col = 0; col < cols; col++) g.fillRect(col * step, row * step, cell, cell);
+        }
       }
 
       // The word, drawn one pixel per cell and read back: a lit cell is a bright pixel.
@@ -113,7 +121,7 @@ export function FlapField({
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < cols; col++) {
           if ((data[(row * cols + col) * 4] ?? 0) / 255 > 0.5) {
-            lit.push({ col, row, char: pick(), changed: Math.random() < CHANGED, ox: 0, oy: 0, vx: 0, vy: 0 });
+            lit.push({ col, row, char: pick(), changed: Math.random() < changedShare, ox: 0, oy: 0, vx: 0, vy: 0 });
           }
         }
       }
@@ -137,7 +145,7 @@ export function FlapField({
     const turn = () => {
       for (const c of lit) {
         c.char = pick();
-        c.changed = Math.random() < CHANGED;
+        c.changed = Math.random() < changedShare;
       }
     };
 
@@ -171,7 +179,7 @@ export function FlapField({
     const frame = (t: number) => {
       raf = requestAnimationFrame(frame);
       let changed = false;
-      if (t - last > TURN_MS) {
+      if (t - last > turnMs) {
         turn();
         last = t;
         changed = true;
@@ -234,7 +242,7 @@ export function FlapField({
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);
     };
-  }, [word, at, scale]);
+  }, [word, at, scale, bare, turnMs, changedShare]);
 
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }

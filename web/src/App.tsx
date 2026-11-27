@@ -11,6 +11,7 @@ import { DocsPage } from "./pages/DocsPage";
 import { LandingPage } from "./pages/LandingPage";
 import { LivePage } from "./pages/LivePage";
 import { FlowPage } from "./pages/FlowPage";
+import { HomePage } from "./pages/HomePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -39,7 +40,8 @@ export function App() {
       <Masthead live={live} onSearch={() => palette.setOpen(true)} />
       <main id="main" tabIndex={-1}>
         <Routes>
-          <Route path="/" element={<AgentPage />} />
+          <Route path="/" element={<HomePage />} />
+          <Route path="/week" element={<AgentPage />} />
           <Route path="/updates" element={<UpdatesPage />} />
           <Route path="/apps" element={<AppsPage />} />
           <Route path="/apps/:owner/:repo" element={<AppPage tab="updates" />} />

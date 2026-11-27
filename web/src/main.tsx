@@ -20,6 +20,7 @@ import "./styles/agent.css";
 import "./styles/settings.css";
 import "./styles/docs.css";
 import "./styles/landing.css";
+import "./styles/home.css";
 import "./styles/polish.css";
 
 const queryClient = new QueryClient({

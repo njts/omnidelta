@@ -180,3 +180,49 @@ kbd,
   align-items: center;
   gap: calc(var(--space-1) / 2);
 }
+
+/* The departure board's cells, behind the public site's black bands. */
+.live-head,
+.landing-foot {
+  background-color: var(--color-frame);
+  background-image: conic-gradient(from 90deg at var(--cell-gap) var(--cell-gap), var(--color-frame-raised) 90deg, var(--color-frame) 0);
+  background-size: var(--cell-step) var(--cell-step);
+}
+
+/* Cards are lifted off the page; one under the pointer lifts further. */
+.b-card,
+.wait {
+  box-shadow: var(--shadow-raised);
+}
+
+.b-card:hover {
+  box-shadow: var(--shadow-float);
+}
+
+/* The board's wells and the sheet's code have corners too. */
+.b-cell,
+.app-controls {
+  border-radius: var(--radius-surface);
+}
+
+/* Docs, quiet at the masthead's right, before search. */
+.masthead-docs {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  align-self: center;
+  margin-left: auto;
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+}
+
+.masthead-docs:hover {
+  color: var(--color-on-frame);
+}
+
+.masthead-docs + .masthead-search {
+  margin-left: var(--space-3);
+}
+

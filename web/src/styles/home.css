@@ -1,0 +1,241 @@
+/* Home: how things stand in one line, the few decisions that are yours,
+   and what was done for you. One column, a lot of room, no machinery. */
+
+.home {
+  width: 100%;
+  max-width: var(--home-width);
+  margin: 0 auto;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
+}
+
+.home-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.home-mark {
+  display: grid;
+  place-items: center;
+  width: var(--home-mark);
+  height: var(--home-mark);
+  border-radius: var(--radius-surface);
+  background: color-mix(in srgb, var(--color-status-worth) 14%, var(--color-paper));
+  color: var(--color-status-worth);
+}
+
+.home-mark svg {
+  width: 55%;
+  height: 55%;
+}
+
+.home-status[data-tone="attention"] .home-mark {
+  background: color-mix(in srgb, var(--color-status-dated) 14%, var(--color-paper));
+  color: var(--color-status-dated);
+}
+
+.home-status[data-tone="working"] .home-mark {
+  background: color-mix(in srgb, var(--color-ink) 8%, var(--color-paper));
+  color: var(--color-ink);
+}
+
+.home-status[data-tone="working"] .home-mark svg {
+  animation: spin 1.4s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.home-status[data-tone="quiet"] .home-mark {
+  background: var(--color-well);
+  color: var(--color-grey-1);
+}
+
+.home-title {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.home-sub {
+  color: var(--color-grey-1);
+}
+
+.home-sub a,
+.home-head a {
+  color: var(--color-ink);
+}
+
+.home-section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.home-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.home-head h2 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-bold);
+}
+
+.home-head a {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.home-empty {
+  color: var(--color-grey-1);
+}
+
+/* A decision: what changed and how sure, then the one thing to press. */
+
+.home-cards {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.home-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--line-hairline) solid var(--color-grey-2);
+  border-radius: var(--radius-surface);
+  background: var(--color-card);
+  box-shadow: var(--shadow-raised);
+}
+
+.home-card-main {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-card-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-1);
+}
+
+.home-card-name .kind-icon {
+  align-self: center;
+  color: var(--color-grey-1);
+}
+
+.home-card-change {
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.home-card-why {
+  overflow: hidden;
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* How sure, in a word and a dot: the colour says how pressing, quietly. */
+.home-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  white-space: nowrap;
+}
+
+.home-badge::before {
+  content: "";
+  width: var(--status-mark);
+  height: var(--status-mark);
+  border-radius: 50%;
+  background: var(--color-grey-2);
+}
+
+.home-badge[data-tone="attention"]::before {
+  background: var(--color-status-dated);
+}
+
+.home-badge[data-tone="failure"]::before {
+  background: var(--color-status-breaking);
+}
+
+.home-badge[data-tone="done"]::before {
+  background: var(--color-status-worth);
+}
+
+/* What was done for you: four figures, quietly. */
+
+.home-done {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.home-done li {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  padding: var(--space-2);
+  border-radius: var(--radius-surface);
+  background: var(--color-well);
+}
+
+.home-done strong {
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-regular);
+}
+
+.home-done span {
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-status[data-tone="working"] .home-mark svg {
+    animation: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .home-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .home-badge {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .home-done {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
