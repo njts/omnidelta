@@ -46,8 +46,8 @@ The mark is drawn as filled paths only: no strokes and no font glyphs.
 
 Contrast is measured against paper, except for text on the accent.
 
-- **Yellow is a ground under ink, like a highlighter.** It marks matched code, the drop target, the update that is open, and the count of what asks for you. It is never text on light paper.
-- **On the frame, yellow is the departure board's letters:** the current page and the figure that asks for you. Nothing else on the frame is yellow.
+- **Yellow is a ground under ink, like a highlighter.** It marks matched code, the drop target, the update that is open, the chosen row, and the count of what asks for you. It is never text on light paper.
+- **On the frame, yellow is the departure board's letters:** the current page, the figure that asks for you, the way in on the front page, and a flap as it lands on a change.
 - **Status colours** mark verdicts only, never decoration. A verdict is always named in words as well.
 - **Text contrast:** all text meets WCAG AA (4.5:1).
 
@@ -73,9 +73,12 @@ Both families use the SIL Open Font License 1.1 (`assets/fonts/LICENSE.txt`) and
 ## Layout
 
 - **Spacing:** an 8 px spacing scale of 8, 16, 24, 32, 48 and 64. Line heights sit on a 4 px baseline.
-- **Lines and corners:** hairline borders of 1 px instead of shadows. Square corners. Focus rings are 2 px with a 2 px offset.
+- **Lines and corners:** hairline borders. Controls have 4 px corners and surfaces 6 px; split flaps, the frame's bands and the status bar along a card stay square, as the board they come from is. Focus rings are 2 px with a 2 px offset.
+- **Depth:** one soft shadow, for what floats above the page: dialogs, the update sheet, menus, toasts, and the views of the app on the front page. Cards resting on the page have a hairline.
+- **Motion:** 120 to 200 ms, easing out, for state that changes and layers that arrive. Nothing moves on load except the front page's flaps, and they hold still for people who ask for less motion.
+- **Icons:** line icons at the size of the text, beside the words they stand for, never instead of them.
 - **Text:** left-aligned.
-- **Not used:** gradients, glows, shadows, glass effects, emoji or sparkles as icons, stock illustrations, centred hero sections, pill shapes, purple-to-blue palettes.
+- **Not used:** gradients, glows, glass effects, emoji or sparkles as icons, stock illustrations, pill shapes, purple-to-blue palettes, centred marketing sections inside the app, and shadows under resting cards.
 
 ## Voice
 

@@ -94,10 +94,10 @@ export function LivePage({ source }: { source: "/live.json" | "/api/live" }) {
   return (
     <PublicView.Provider value>
       <header className="masthead live-head">
-        <a className="brand" href={repoURL}>
+        <Link className="brand" to="/">
           <Mark />
           <span>Omnidelta</span>
-        </a>
+        </Link>
         <p className="live-label">Live</p>
         <a className="live-own" href={`${repoURL}#install`}>
           Set up your own

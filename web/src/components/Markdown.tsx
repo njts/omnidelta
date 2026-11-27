@@ -1,3 +1,4 @@
+import { Check, Copy } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Align, Block, Inline, ListBlock } from "../lib/markdown";
@@ -25,6 +26,7 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
         <code data-lang={lang || undefined}>{code}</code>
       </pre>
       <button type="button" className="md-copy" onClick={() => void copy()}>
+        {copied === "done" ? <Check className="icon" aria-hidden="true" /> : <Copy className="icon" aria-hidden="true" />}
         {copied === "done" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy"}
       </button>
     </div>

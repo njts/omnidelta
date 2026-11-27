@@ -1,10 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router";
+import { BrowserRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ApiError } from "./api/client";
 import { App } from "./App";
+import { LandingPage } from "./pages/LandingPage";
 import { LivePage } from "./pages/LivePage";
 import "./styles/base.css";
 import "./styles/layout.css";
@@ -18,6 +19,8 @@ import "./styles/flow.css";
 import "./styles/agent.css";
 import "./styles/settings.css";
 import "./styles/docs.css";
+import "./styles/landing.css";
+import "./styles/polish.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,7 +43,14 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Tooltip.Provider delayDuration={300}>
-          {publicPage ? <LivePage source="/live.json" /> : <App />}
+          {publicPage ? (
+            <Routes>
+              <Route path="/live" element={<LivePage source="/live.json" />} />
+              <Route path="*" element={<LandingPage source="/live.json" />} />
+            </Routes>
+          ) : (
+            <App />
+          )}
         </Tooltip.Provider>
       </BrowserRouter>
     </QueryClientProvider>

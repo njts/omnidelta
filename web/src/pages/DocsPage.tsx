@@ -1,3 +1,4 @@
+import { Copy, ExternalLink } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, useLocation, useParams } from "react-router";
 import { Markdown, type Resolve } from "../components/Markdown";
@@ -19,6 +20,7 @@ function CopyMarkdown({ md }: { md: string }) {
   };
   return (
     <button type="button" className="btn-quiet btn-small" onClick={() => void copy()}>
+      <Copy className="icon" aria-hidden="true" strokeWidth={1.75} />
       {state === "done" ? "Copied" : state === "failed" ? "Copy failed" : "Copy as Markdown"}
     </button>
   );
@@ -90,7 +92,7 @@ export function DocsPage() {
         <div className="docs-tools">
           <CopyMarkdown md={doc.md} />
           <a className="btn-link" href={`${repoURL}/blob/main/${doc.file}`} target="_blank" rel="noreferrer">
-            On GitHub
+            On GitHub <ExternalLink className="icon" aria-hidden="true" strokeWidth={1.75} />
           </a>
         </div>
         <div className="md">

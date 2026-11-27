@@ -80,7 +80,26 @@
   --line-hairline: 1px;
   --line-focus: 2px;
   --line-rule: 2px;             /* the rule under a column or table header */
-  --radius: 0;
+  --radius: 4px;               /* controls: buttons, fields, tags, code */
+  --radius-surface: 6px;       /* cards, tiles, dialogs and other surfaces; flaps and bands stay square */
+
+  /* Depth: one shadow, for what floats above the page (dialogs, the sheet,
+     menus, toasts). Resting cards have none. */
+  --shadow-float: 0 1px 2px rgba(20, 20, 19, 0.06), 0 12px 32px rgba(20, 20, 19, 0.16);
+  --shadow-raised: 0 1px 2px rgba(20, 20, 19, 0.08); /* a surface lifted a hair off the page */
+
+  /* Motion: short, for state that changes. Nothing moves on load. */
+  --motion-fast: 120ms;
+  --motion: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Icons: line icons the size of the text they sit in, on its baseline. */
+  --icon-size: 1em;
+  --icon-drop: -0.125em;
+
+  /* The front page's opening band, where the name turns in flaps. */
+  --hero-height: 88svh;
+  --hero-min: 560px;
 
   --mark-height: 20px;
   --measure: 68ch;
@@ -128,6 +147,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.6);
+    --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.5);
     --color-paper: #121210;
     --color-ink: #F0EFE9;
     --color-grey-1: #A3A198;

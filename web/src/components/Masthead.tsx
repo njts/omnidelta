@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { Link, NavLink } from "react-router";
 import type { LiveState } from "../api/live";
 import { useUpdates } from "../api/queries";
@@ -44,6 +45,7 @@ export function Masthead({ live, onSearch }: { live: LiveState; onSearch: () => 
         <NavLink to="/docs">Docs</NavLink>
       </nav>
       <button type="button" className="masthead-search" onClick={onSearch} aria-keyshortcuts="Meta+K Control+K">
+        <Search className="icon" aria-hidden="true" strokeWidth={1.75} />
         Search <kbd>{searchKey}</kbd>
       </button>
       <p className="live" data-state={live} role="status">

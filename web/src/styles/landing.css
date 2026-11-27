@@ -1,0 +1,399 @@
+/* The front page: the name in turning flaps on the frame's black, then one
+   real update walked through, each step beside the part of the app that
+   shows it, lifted off the page. Text stays left-aligned. */
+
+.landing {
+  display: grid;
+  background: var(--color-paper);
+}
+
+/* Inside the app, as a preview: it takes the whole width of the page. */
+.landing.is-embedded {
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) calc(-1 * var(--space-8));
+}
+
+.landing-hero {
+  position: relative;
+  height: max(var(--hero-min), var(--hero-height));
+  overflow: hidden;
+  background: var(--color-frame);
+  color: var(--color-on-frame);
+}
+
+.landing-field {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.landing-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+}
+
+.landing-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-on-frame);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.landing-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-left: auto;
+}
+
+.landing-nav a {
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+
+.landing-nav a:hover {
+  color: var(--color-on-frame);
+}
+
+/* The pitch sits over the flaps; the pointer still reaches them around it. */
+.landing-strip {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-6);
+  left: var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--detail-width);
+  pointer-events: none;
+}
+
+.landing-strip a {
+  pointer-events: auto;
+}
+
+.landing-pitch {
+  max-width: 22ch;
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.landing-sub {
+  max-width: var(--measure);
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+}
+
+.landing-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.landing-btn {
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+}
+
+/* On the frame, the way in is on the yellow; ink would vanish into it. */
+.landing-btn.btn {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.landing-btn.btn:hover,
+.landing-btn-quiet:hover {
+  border-color: var(--color-on-frame);
+  background: var(--color-on-frame);
+  color: var(--color-frame);
+}
+
+.landing-btn-quiet {
+  border-color: var(--color-on-frame-muted);
+  color: var(--color-on-frame);
+}
+
+.landing-btn .icon {
+  margin: 0 0 0 var(--space-1);
+}
+
+/* Sections, at the page's measure. */
+
+.landing-section {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-4) 0;
+}
+
+.landing-kicker {
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+}
+
+.landing-lead {
+  max-width: 30ch;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
+  letter-spacing: var(--tracking-tight);
+  text-wrap: pretty;
+}
+
+.landing-lead mark {
+  padding: 0 calc(var(--space-1) / 2);
+  font-family: var(--font-mono);
+}
+
+.landing-title {
+  max-width: 22ch;
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+  text-wrap: balance;
+}
+
+/* One update, step by step: words at the left, the app at the right. */
+
+.landing-steps {
+  display: grid;
+  gap: var(--space-6);
+  padding-top: var(--space-2);
+  list-style: none;
+  counter-reset: step;
+}
+
+.landing-step {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: var(--line-hairline) solid var(--color-grey-2);
+  counter-increment: step;
+}
+
+.landing-step-text {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.landing-step-text::before {
+  content: counter(step, decimal-leading-zero);
+  color: var(--color-grey-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.landing-step-text h3 {
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.landing-step-text p {
+  max-width: 40ch;
+  color: var(--color-grey-1);
+}
+
+.landing-shot {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--line-hairline) solid var(--color-grey-2);
+  border-radius: var(--radius-surface);
+  background: var(--color-card);
+  box-shadow: var(--shadow-float);
+}
+
+.landing-shot-head {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-bold);
+}
+
+.landing-shot-note {
+  color: var(--color-grey-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.landing-shot-pr {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.landing-shot-pr p {
+  display: grid;
+}
+
+.landing-shot-pr span {
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.landing-pr-icon {
+  width: var(--monogram);
+  height: var(--monogram);
+  color: var(--color-status-worth);
+}
+
+.landing-shot-pr a {
+  color: var(--color-ink);
+}
+
+/* What it won't do, and what it is built on. */
+
+.landing-split {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.landing-list {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  list-style: square;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+}
+
+.landing-list li::marker {
+  color: var(--color-grey-1);
+}
+
+.landing-built {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile-min), 1fr));
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.landing-built li {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  padding: var(--space-2);
+  border: var(--line-hairline) solid var(--color-grey-2);
+  border-radius: var(--radius-surface);
+  background: var(--color-card);
+  box-shadow: var(--shadow-raised);
+}
+
+.landing-built span {
+  color: var(--color-grey-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.landing-own .md-code {
+  max-width: var(--detail-width);
+}
+
+.landing-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.landing-links a {
+  color: var(--color-ink);
+}
+
+.landing-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-8);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-frame);
+  color: var(--color-on-frame-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.landing-foot a {
+  color: var(--color-on-frame);
+}
+
+@media (max-width: 64rem) {
+  .landing-step,
+  .landing-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+}
+
+@media (max-width: 40rem) {
+  .landing.is-embedded {
+    margin-inline: calc(-1 * var(--space-2));
+  }
+
+  .landing-bar {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-2);
+  }
+
+  .landing-nav {
+    margin-left: 0;
+  }
+
+  .landing-strip {
+    right: var(--space-2);
+    bottom: var(--space-4);
+    left: var(--space-2);
+  }
+
+  .landing-pitch {
+    font-size: var(--text-2xl);
+    line-height: var(--leading-2xl);
+  }
+
+  .landing-sub {
+    font-size: var(--text-base);
+    line-height: var(--leading-base);
+  }
+
+  .landing-section {
+    padding: var(--space-6) var(--space-2) 0;
+  }
+
+  .landing-title {
+    font-size: var(--text-2xl);
+    line-height: var(--leading-2xl);
+  }
+
+  .landing-lead {
+    font-size: var(--text-xl);
+    line-height: var(--leading-xl);
+  }
+}

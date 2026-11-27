@@ -8,6 +8,7 @@ import { AgentPage } from "./pages/AgentPage";
 import { AppPage } from "./pages/AppPage";
 import { AppsPage } from "./pages/AppsPage";
 import { DocsPage } from "./pages/DocsPage";
+import { LandingPage } from "./pages/LandingPage";
 import { LivePage } from "./pages/LivePage";
 import { FlowPage } from "./pages/FlowPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -50,6 +51,7 @@ export function App() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/setup" element={<SetupPage />} />
           <Route path="/live" element={<LivePage source="/api/live" />} />
+          <Route path="/landing" element={<LandingPage source="/api/live" embedded />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/docs/:page" element={<DocsPage />} />
           <Route path="/w/:id/*" element={<OldAddress />} />

@@ -19,6 +19,7 @@ import { boardColumns, boardItems, columnLabel, dropsFor, type BoardColumn, type
 import { percent } from "../../lib/format";
 import { changeText, itemState, shortTitle } from "../../lib/updates";
 import { Monogram } from "../Monogram";
+import { KindIcon } from "../KindIcon";
 import { Status } from "../Status";
 import { InlineCode } from "../update/Evidence";
 import { columnCoordinates } from "./keyboard";
@@ -73,6 +74,7 @@ function CardBody({ b }: { b: BoardItem }) {
   return (
     <>
       <span className="b-what">
+        <KindIcon kind={u.card.kind} />
         <span className="b-name">{u.name}</span>
         {change && <span className="u-change">{change}</span>}
       </span>

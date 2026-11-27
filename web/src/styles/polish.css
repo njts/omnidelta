@@ -1,0 +1,182 @@
+/* The finish, loaded last: rounded surfaces, depth for what floats above
+   the page, and short motion for what changes. Split flaps, the frame's
+   bands and the status bars along a card's edge stay square, as the board
+   they come from is. */
+
+/* Surfaces */
+
+.b-card,
+.ask,
+.now-run,
+.app-tile,
+.app-controls,
+.code-block,
+.flow-node,
+.dialog,
+.toast,
+.menu,
+.tooltip,
+.wait,
+.setup-conns li:first-child {
+  border-radius: var(--radius-surface);
+}
+
+/* Inner dividers and code stay inside the corners. */
+.app-controls,
+.code-block {
+  overflow: hidden;
+}
+
+.md-code pre,
+.inline-code,
+kbd,
+.live-sprite input,
+.palette-input {
+  border-radius: var(--radius);
+}
+
+.md img {
+  border-radius: var(--radius-surface);
+}
+
+/* A surface lifted a hair off the page: the cards you act on. */
+.app-tile,
+.ask {
+  box-shadow: var(--shadow-raised);
+}
+
+/* Depth: only what floats above the page. */
+
+.dialog,
+.menu,
+.tooltip,
+.toast,
+.sheet,
+.b-card.is-dragging,
+.b-card-overlay {
+  box-shadow: var(--shadow-float);
+}
+
+/* Motion: colours ease on hover and focus; layers arrive rather than appear. */
+
+.btn,
+.btn-quiet,
+.b-card,
+.ask,
+.app-tile,
+.wait,
+.palette-item,
+.masthead nav a,
+.masthead-search,
+.docs-index a,
+.docs-toc a,
+.md-copy {
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--space-4));
+  }
+}
+
+/* A dialog is centred with translateX(-50%), so its arrival keeps it. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.98);
+  }
+}
+
+.overlay,
+.sheet-overlay {
+  animation: fade-in var(--motion) var(--ease-out);
+}
+
+.dialog {
+  animation: pop-in var(--motion) var(--ease-out);
+}
+
+.sheet {
+  animation: slide-in var(--motion) var(--ease-out);
+}
+
+.toast {
+  animation: rise-in var(--motion) var(--ease-out);
+}
+
+.menu,
+.tooltip {
+  animation: fade-in var(--motion-fast) var(--ease-out);
+}
+
+/* Icons sit on the text's line, the size of its capitals. */
+.icon {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  vertical-align: var(--icon-drop);
+}
+
+.btn .icon,
+.btn-quiet .icon,
+.masthead-search .icon {
+  margin-right: calc(var(--space-1) / 2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .sheet-overlay,
+  .dialog,
+  .sheet,
+  .toast,
+  .menu,
+  .tooltip {
+    animation: none;
+  }
+
+  .btn,
+  .btn-quiet,
+  .b-card,
+  .ask,
+  .app-tile,
+  .wait,
+  .palette-item,
+  .masthead nav a,
+  .masthead-search,
+  .docs-index a,
+  .docs-toc a,
+  .md-copy {
+    transition: none;
+  }
+}
+
+/* The kind of change, before the dependency's name on a card. */
+.b-what .kind-icon {
+  margin-right: calc(var(--space-1) / 2);
+  color: var(--color-grey-1);
+}
+
+.md-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+}

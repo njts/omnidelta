@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { ExternalLink, GitPullRequest } from "lucide-react";
 import { useEffect } from "react";
 import type { Deploy, Workspace } from "../../api/model.gen";
 import { location, percent, sourceName } from "../../lib/format";
@@ -101,6 +102,7 @@ export function UpdateSheet({
                 )}
                 {st.action === "review" && w?.prUrl && (
                   <a className="btn" href={w.prUrl} target="_blank" rel="noreferrer">
+                    <GitPullRequest className="icon" aria-hidden="true" strokeWidth={1.75} />
                     Review the pull request
                   </a>
                 )}
@@ -221,7 +223,7 @@ export function UpdateSheet({
           {c.sourceUrl && (
             <p className="sheet-foot">
               <a href={c.sourceUrl} target="_blank" rel="noreferrer">
-                Open the source
+                Open the source <ExternalLink className="icon" aria-hidden="true" strokeWidth={1.75} />
               </a>
             </p>
           )}
