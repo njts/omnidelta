@@ -39,6 +39,8 @@ export function FlapField({
   bare = false,
   turnMs = TURN_MS,
   changed: changedShare = CHANGED,
+  settle = 0,
+  idle = 0.002,
 }: {
   word: string;
   className?: string;
@@ -47,6 +49,8 @@ export function FlapField({
   bare?: boolean; // no cells of its own: the band's pattern shows through
   turnMs?: number; // how often the flaps turn
   changed?: number; // the share of flaps that land on the yellow
+  settle?: number; // after this many ms every flap stops but a few: 0 keeps them all turning
+  idle?: number; // once settled, the share of flaps that still turn each time
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -142,8 +146,13 @@ export function FlapField({
       }
     };
 
-    const turn = () => {
+    // All the flaps turn at first; once settled, only a few, now and then.
+    let since = 0;
+    const turn = (t: number) => {
+      if (!since) since = t;
+      const settled = settle > 0 && t - since > settle;
       for (const c of lit) {
+        if (settled && Math.random() >= idle) continue;
         c.char = pick();
         c.changed = Math.random() < changedShare;
       }
@@ -180,7 +189,7 @@ export function FlapField({
       raf = requestAnimationFrame(frame);
       let changed = false;
       if (t - last > turnMs) {
-        turn();
+        turn(t);
         last = t;
         changed = true;
       }
@@ -242,7 +251,7 @@ export function FlapField({
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);
     };
-  }, [word, at, scale, bare, turnMs, changedShare]);
+  }, [word, at, scale, bare, turnMs, changedShare, settle, idle]);
 
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }

@@ -1,6 +1,8 @@
 import { CircleCheck, CirclePause, LoaderCircle, TriangleExclamationPoint } from "lucide-react";
 import { Link } from "react-router";
 import { useAgent, useBoardUpdates, useMeta } from "../api/queries";
+import { FlapField } from "../components/FlapField";
+import { Flaps } from "../components/Flaps";
 import { KindIcon } from "../components/KindIcon";
 import { EmptyState, ErrorState, Skeleton } from "../components/States";
 import { Toast } from "../components/Toast";
@@ -16,7 +18,6 @@ import { changeText, itemState, shortTitle } from "../lib/updates";
 const shown = 3;
 
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-const num = (n: number) => n.toLocaleString();
 
 /** One decision: what changed, how sure Omnidelta is, and the one thing to press. */
 function Decision({ b, busy, onOpen, onUpdate }: { b: BoardItem; busy: boolean; onOpen: () => void; onUpdate: () => void }) {
@@ -74,21 +75,25 @@ export function HomePage() {
   const apps = new Set(groups.map((g) => g.workspace.id)).size || a?.apps || 0;
 
   let tone = "ok";
+  let word = "watching";
   let Icon = CircleCheck;
   let title = `Your ${apps === 1 ? "app is" : `${apps} apps are`} looked after`;
   let sub = a?.lastCheck ? `Last check ${hhmm(a.lastCheck)}.${a.nextCheck ? ` Next ${until(a.nextCheck, now)}.` : ""}` : "The first check is under way.";
   if (problem) {
     tone = "attention";
+    word = "needs you";
     Icon = TriangleExclamationPoint;
     title = `${problem.name} needs you`;
     sub = problem.effect || problem.detail;
   } else if (a?.paused) {
     tone = "quiet";
+    word = "paused";
     Icon = CirclePause;
     title = "Omnidelta is paused";
     sub = "It reads nothing and changes nothing on its own.";
   } else if (running.length > 0) {
     tone = "working";
+    word = "working";
     Icon = LoaderCircle;
     title = `Updating ${running[0]?.item.lead.name ?? ""}${running.length > 1 ? ` and ${running.length - 1} more` : ""}`;
     sub = running[0]?.card.work?.step || "Drafting and testing the change on a worker Sprite.";
@@ -107,11 +112,21 @@ export function HomePage() {
       )}
       {a && a.apps > 0 && (
         <>
+          {/* The agent's state on a small board: the flaps turn, settle, and keep turning only while it works. */}
           <section className="home-status" data-tone={tone} aria-live="polite">
+            <FlapField
+              word={word}
+              className="home-board-field"
+              at={0.33}
+              size={0.46}
+              settle={tone === "working" ? 0 : 1400}
+              turnMs={tone === "working" ? 60 : 70}
+              changed={tone === "working" ? 0.06 : 0.02}
+            />
             <span className="home-mark" aria-hidden="true">
               <Icon strokeWidth={1.75} />
             </span>
-            <div>
+            <div className="home-status-text">
               <h1 className="home-title">{title}</h1>
               <p className="home-sub">
                 {sub}
@@ -158,24 +173,12 @@ export function HomePage() {
               <h2 id="home-done">Done for you this week</h2>
               <Link to="/week">The whole week</Link>
             </div>
-            <ul className="home-done">
-              <li>
-                <strong>{num(a.week.read)}</strong>
-                <span>release notes read</span>
-              </li>
-              <li>
-                <strong>{num(a.week.drafted)}</strong>
-                <span>fixes drafted</span>
-              </li>
-              <li>
-                <strong>{num(a.week.merged)}</strong>
-                <span>merged</span>
-              </li>
-              <li>
-                <strong>{num(a.week.deployed)}</strong>
-                <span>deployed</span>
-              </li>
-            </ul>
+            <div className="home-done">
+              <Flaps n={a.week.read} label="Release notes read" />
+              <Flaps n={a.week.drafted} label="Fixes drafted" />
+              <Flaps n={a.week.merged} label="Merged" />
+              <Flaps n={a.week.deployed} label="Deployed" />
+            </div>
           </section>
         </>
       )}
