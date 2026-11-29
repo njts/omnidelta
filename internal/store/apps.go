@@ -413,25 +413,57 @@ func (s *Store) AppCounts(ctx context.Context) (map[int64]AppCount, error) {
 	return out, nil
 }
 
-// shownUpdates groups cards, the most urgent first, into upgrades of a
-// dependency to a version, and returns the card each upgrade's row shows:
-// the one being worked on, or else the most urgent.
+// busy reports whether a run is working on the card or has a pull request for it.
+func busy(c model.Card) bool {
+	return c.Work != nil && (c.Work.State == "running" || c.Work.PRURL != "")
+}
+
+// rowKeys names the row each card is shown in, as the Updates page groups
+// them (groupUpdates in web/src/lib/updates.ts): the changes of an upgrade
+// to a version share a row. Where no version is known, a change with a
+// run of its own has its own row, and the others of its upgrade join the
+// first such run that is under way or has a pull request; without one,
+// they share a row of their own.
+func rowKeys(cards []model.Card) []string {
+	runs := map[string]string{}
+	for _, c := range cards {
+		up := fmt.Sprintf("%d|%s", c.WorkspaceID, c.Upgrade())
+		if c.Dependency != "" && c.Target == "" && busy(c) && runs[up] == "" {
+			runs[up] = fmt.Sprintf("%d|card|%d", c.WorkspaceID, c.ID)
+		}
+	}
+	keys := make([]string, len(cards))
+	for i, c := range cards {
+		up := fmt.Sprintf("%d|%s", c.WorkspaceID, c.Upgrade())
+		switch {
+		case c.Dependency == "" || (c.Target == "" && c.Work != nil):
+			keys[i] = fmt.Sprintf("%d|card|%d", c.WorkspaceID, c.ID)
+		case c.Target == "" && runs[up] != "":
+			keys[i] = runs[up]
+		default:
+			keys[i] = up
+		}
+	}
+	return keys
+}
+
+// shownUpdates groups cards, the most urgent first, into upgrades (see
+// rowKeys), and returns the card each upgrade's row shows: the one being
+// worked on, or else the most urgent.
 func shownUpdates(cards []model.Card) []model.Card {
 	type upgrade struct{ lead, busy int }
 	byKey := map[string]*upgrade{}
 	var order []*upgrade
+	keys := rowKeys(cards)
 	for i, c := range cards {
-		key := fmt.Sprintf("%d|card|%d", c.WorkspaceID, c.ID)
-		if c.Target != "" && c.Dependency != "" {
-			key = fmt.Sprintf("%d|%s|%s", c.WorkspaceID, c.Dependency, c.Target)
-		}
+		key := keys[i]
 		u := byKey[key]
 		if u == nil {
 			u = &upgrade{lead: i, busy: -1}
 			byKey[key] = u
 			order = append(order, u)
 		}
-		if w := c.Work; u.busy < 0 && w != nil && (w.State == "running" || w.PRURL != "") {
+		if u.busy < 0 && busy(c) {
 			u.busy = i
 		}
 	}
@@ -495,12 +527,17 @@ func (s *Store) ClosedUpdates(ctx context.Context, workspaceID int64, limit int)
 // openColumns are the columns of updates still to be done.
 var openColumns = []model.Column{model.ColumnNew, model.ColumnNeedsYou, model.ColumnDoIt, model.ColumnInReview}
 
+// sameUpgrade limits a query on cards to the other changes of an upgrade
+// (see model.Card.Upgrade); its arguments are the card's dependency, target
+// and verdict.
+const sameUpgrade = `dep_key = ? AND target = ? AND (target <> '' OR verdict = ?)`
+
 // MoveUpgrade moves a card and, with it, the other changes of its upgrade:
-// the cards of the same dependency and version that have no run of their
-// own and are open while the card is open, or sit in the card's closed
-// column while it is closed. A person sees one upgrade, so skipping it
-// or bringing it back moves all of it. It returns the card and the ids of
-// the others that moved.
+// the cards of the same upgrade that have no run of their own and are open
+// while the card is open, or sit in the card's closed column while it is
+// closed. A person sees one upgrade, so skipping it or bringing it back
+// moves all of it. It returns the card and the ids of the others that
+// moved.
 func (s *Store) MoveUpgrade(ctx context.Context, id int64, to model.Column) (model.Card, []int64, error) {
 	card, err := s.Card(ctx, id)
 	if err != nil {
@@ -508,7 +545,7 @@ func (s *Store) MoveUpgrade(ctx context.Context, id int64, to model.Column) (mod
 	}
 	from := card.Column
 	moved, err := s.MoveCard(ctx, id, to)
-	if err != nil || from == to || card.Dependency == "" || card.Target == "" {
+	if err != nil || from == to || card.Upgrade() == "" {
 		return moved, nil, err
 	}
 	kind := []model.Column{from}
@@ -516,13 +553,13 @@ func (s *Store) MoveUpgrade(ctx context.Context, id int64, to model.Column) (mod
 		kind = openColumns
 	}
 	marks := strings.TrimSuffix(strings.Repeat("?, ", len(kind)), ", ")
-	args := []any{card.WorkspaceID, id, card.Dependency, card.Target, string(to)}
+	args := []any{card.WorkspaceID, id, card.Dependency, card.Target, string(card.Verdict), string(to)}
 	for _, k := range kind {
 		args = append(args, string(k))
 	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id FROM cards
-WHERE workspace_id = ? AND id <> ? AND dep_key = ? AND target = ? AND column_name <> ?
+WHERE workspace_id = ? AND id <> ? AND `+sameUpgrade+` AND column_name <> ?
   AND column_name IN (`+marks+`)
   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.card_id = cards.id)`, args...)
 	if err != nil {
@@ -548,14 +585,15 @@ WHERE workspace_id = ? AND id <> ? AND dep_key = ? AND target = ? AND column_nam
 	return moved, others, nil
 }
 
-// MoveSiblingsDone moves to Done the other cards of the same dependency and
-// version that went into review with card, once its pull request merged.
+// MoveSiblingsDone moves to Done the other cards of the same upgrade that
+// went into review with card, once its pull request merged.
 func (s *Store) MoveSiblingsDone(ctx context.Context, card model.Card) {
-	if card.Dependency == "" || card.Target == "" {
+	if card.Upgrade() == "" {
 		return
 	}
 	s.db.ExecContext(ctx, `
 UPDATE cards SET column_name = 'done', updated_at = ?
-WHERE workspace_id = ? AND id <> ? AND dep_key = ? AND target = ? AND column_name = 'in_review'
-  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.card_id = cards.id)`, now(), card.WorkspaceID, card.ID, card.Dependency, card.Target)
+WHERE workspace_id = ? AND id <> ? AND `+sameUpgrade+` AND column_name = 'in_review'
+  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.card_id = cards.id)`,
+		now(), card.WorkspaceID, card.ID, card.Dependency, card.Target, string(card.Verdict))
 }

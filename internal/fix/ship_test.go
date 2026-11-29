@@ -587,3 +587,43 @@ func TestAutoUpdateTakesTheMostUrgentCardAndWaitsAfterAFailure(t *testing.T) {
 		t.Errorf("after the breaking card was tried: %q, %v", next.Title, err)
 	}
 }
+
+// A run carries the other open changes of its upgrade: of the same version
+// or, with none known, of the same verdict, and none with a run of their own.
+func TestSiblingsAreTheOtherOpenChangesOfTheUpgrade(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ws, _ := st.CreateWorkspace(ctx, "njts", "demo")
+	add := func(dep, target string, v model.Verdict, col model.Column) model.Card {
+		t.Helper()
+		c, err := st.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: dep, Kind: model.KindDeprecation, Verdict: v,
+			Confidence: 0.8, Column: col, Dependency: dep, Target: target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	lead := add("github-actions:runner", "", model.VerdictActByDate, model.ColumnNew)
+	same := add("github-actions:runner", "", model.VerdictActByDate, model.ColumnNeedsYou)
+	add("github-actions:runner", "", model.VerdictIgnore, model.ColumnNeedsYou)    // another verdict
+	add("github-actions:runner", "24.04", model.VerdictActByDate, model.ColumnNew) // a version: another upgrade
+	add("PyPI:stripe", "", model.VerdictActByDate, model.ColumnNew)                // another dependency
+	worked := add("github-actions:runner", "", model.VerdictActByDate, model.ColumnNew)
+	if _, err := st.StartRun(ctx, worked.ID, "Drafting"); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Service{Store: st}
+	got := s.siblings(ctx, lead)
+	if len(got) != 1 || got[0].ID != same.ID {
+		ids := make([]int64, len(got))
+		for i, c := range got {
+			ids[i] = c.ID
+		}
+		t.Errorf("siblings %v, want only %d", ids, same.ID)
+	}
+}

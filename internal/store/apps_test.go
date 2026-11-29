@@ -91,6 +91,64 @@ func TestMovingAnUpgradeTakesItsOtherChangesAlong(t *testing.T) {
 	}
 }
 
+// Several sources can report one change with no version: such changes are
+// one update while they have the same verdict, shown with the run that has
+// a pull request for them, and skipped together.
+func TestChangesWithNoVersionAreOneUpdatePerVerdict(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ws, err := s.CreateWorkspace(ctx, "njts", "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(dep string, v model.Verdict, col model.Column) model.Card {
+		t.Helper()
+		c, err := s.InsertCard(ctx, model.Card{WorkspaceID: ws.ID, Title: dep, Kind: model.KindDeprecation,
+			Verdict: v, Confidence: 0.8, Column: col, Dependency: dep})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	run := func(c model.Card) {
+		t.Helper()
+		if _, err := s.StartRun(ctx, c.ID, "Drafting"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The runner's label change, from three sources; one of them is being drafted.
+	drafting := add("github-actions:runner", model.VerdictActByDate, model.ColumnDoIt)
+	run(drafting)
+	add("github-actions:runner", model.VerdictActByDate, model.ColumnNew)
+	add("github-actions:runner", model.VerdictActByDate, model.ColumnNew)
+	// Two stripe changes it would ignore, and one it calls breaking.
+	ignored := add("PyPI:stripe", model.VerdictIgnore, model.ColumnNeedsYou)
+	sibling := add("PyPI:stripe", model.VerdictIgnore, model.ColumnNeedsYou)
+	breaking := add("PyPI:stripe", model.VerdictBreaking, model.ColumnNeedsYou)
+	// Two openai changes, each with a run of its own: two rows.
+	run(add("PyPI:openai", model.VerdictBreaking, model.ColumnDoIt))
+	run(add("PyPI:openai", model.VerdictBreaking, model.ColumnDoIt))
+
+	counts, err := s.AppCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := counts[ws.ID].Updates; got != 5 {
+		t.Errorf("%d updates, want 5: the runner, stripe ignored, stripe breaking and two openai runs", got)
+	}
+
+	_, others, err := s.MoveUpgrade(ctx, ignored.ID, model.ColumnDismissed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(others) != 1 || others[0] != sibling.ID {
+		t.Errorf("skipping moved %v along, want only %d", others, sibling.ID)
+	}
+	if c, _ := s.Card(ctx, breaking.ID); c.Column != model.ColumnNeedsYou {
+		t.Errorf("the change with another verdict moved to %s", c.Column)
+	}
+}
+
 func TestClosedUpdatesLeaveOutWhatTheDeciderSetAside(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()

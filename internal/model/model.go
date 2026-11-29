@@ -335,6 +335,21 @@ type Activity struct {
 // Open reports whether the card is still on the active part of the board.
 func (c Card) Open() bool { return c.Column != ColumnDone && c.Column != ColumnDismissed }
 
+// Upgrade names the upgrade the card is part of, which a person sees as one
+// update and a run handles in one pull request: the changes of a dependency
+// that arrive in the same version or, where no version is known, that got
+// the same verdict, as when several sources report one change. It is ""
+// for a change of no known dependency, which stands alone.
+func (c Card) Upgrade() string {
+	switch {
+	case c.Dependency == "":
+		return ""
+	case c.Target != "":
+		return c.Dependency + "|" + c.Target
+	}
+	return c.Dependency + "||" + string(c.Verdict)
+}
+
 // AutoApplies reports whether Auto-update may apply the card on its own: a
 // confident verdict that asks for action, which puts the card in New, of a
 // kind in kinds. store.NextAutoUpdate picks its cards by the same rule.

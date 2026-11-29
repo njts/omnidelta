@@ -84,6 +84,21 @@ describe("groupUpdates", () => {
     const [it] = groupUpdates([u(1, "npm:x", "2.0"), u(2, "npm:x", "2.0", { work: { id: 1, state: "running", step: "Testing", startedAt: "" } })]);
     expect(itemState(it!)).toMatchObject({ label: "Updating", step: "Testing" });
   });
+  it("makes one row of the changes with no version that got the same verdict, as the server counts them", () => {
+    const rows = (list: Update[]) => groupUpdates(list).map((i) => [i.lead.card.id, ...i.more.map((m) => m.card.id)]);
+    const runner = (id: number, over: Partial<Card> = {}) => u(id, "github-actions:runner", undefined, { verdict: "act_by_date", ...over });
+    // Three sources report the runner's label change; another verdict is another row.
+    expect(rows([runner(1), runner(2), runner(3, { verdict: "ignore" }), runner(4)])).toEqual([[1, 2, 4], [3]]);
+    // A pull request for the change gathers the rest, wherever it is in the list.
+    const pr = work({ prUrl: "https://github.com/o/r/pull/15", prNumber: 15 });
+    const [it] = groupUpdates([runner(1), runner(2, { work: pr })]);
+    expect(it?.more.map((m) => m.card.id)).toEqual([2]);
+    expect(itemState(it!).card.id).toBe(2);
+    // Two runs of their own stay two rows, so neither pull request is hidden.
+    expect(rows([runner(1, { work: pr }), runner(2, { work: pr }), runner(3)])).toEqual([[1, 3], [2]]);
+    // A run that failed keeps its row; the others wait in theirs.
+    expect(rows([runner(1, { work: work({ state: "failed" }) }), runner(2)])).toEqual([[1], [2]]);
+  });
 });
 
 describe("runSteps", () => {

@@ -385,10 +385,11 @@ func withoutFiles(p workers.Patch, names []string) workers.Patch {
 	return out
 }
 
-// siblings are the other open changes of the same dependency that arrive
-// in the same version: one upgrade, handled in one pull request.
+// siblings are the other open changes of the same upgrade (see
+// model.Card.Upgrade): one upgrade, handled in one pull request.
 func (s *Service) siblings(ctx context.Context, card model.Card) []model.Card {
-	if card.Dependency == "" || card.Target == "" {
+	up := card.Upgrade()
+	if up == "" {
 		return nil
 	}
 	open, err := s.Store.OpenUpdates(ctx, card.WorkspaceID)
@@ -397,7 +398,7 @@ func (s *Service) siblings(ctx context.Context, card model.Card) []model.Card {
 	}
 	var out []model.Card
 	for _, c := range open {
-		if c.ID != card.ID && c.Dependency == card.Dependency && c.Target == card.Target && c.Work == nil &&
+		if c.ID != card.ID && c.Upgrade() == up && c.Work == nil &&
 			(c.Column == model.ColumnNew || c.Column == model.ColumnNeedsYou) {
 			out = append(out, c)
 		}

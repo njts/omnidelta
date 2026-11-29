@@ -247,19 +247,45 @@ export function dayLabel(iso: string, now: Date = new Date()): string {
   return shortDay(d, now);
 }
 
-/** One upgrade of a dependency: every open change that arrives in the same version, the most urgent first. */
+/** One upgrade of a dependency: its open changes (see upgradeOf), the most urgent first. */
 export interface UpdateItem {
   key: string;
   lead: Update;
   more: Update[];
 }
 
-/** Groups updates by dependency and version: one row per upgrade, in the order given. */
+/**
+ * The upgrade a change is part of, as the server names it (Card.Upgrade):
+ * the changes of a dependency that arrive in the same version or, where no
+ * version is known, that got the same verdict, as when several sources
+ * report one change. Empty for a change of no known dependency.
+ */
+export function upgradeOf(c: Card): string {
+  if (!c.dependency) return "";
+  return c.target ? `${c.dependency}|${c.target}` : `${c.dependency}||${c.verdict}`;
+}
+
+// Whether a run is working on the change or has a pull request for it.
+const busy = (c: Card) => !!c.work && (c.work.state === "running" || !!c.work.prUrl);
+
+/**
+ * Groups updates into upgrades, one row each, in the order given: the rows
+ * the server counts (rowKeys in internal/store/apps.go). Where no version
+ * is known, a change with a run of its own has its own row, and the others
+ * of its upgrade join the first such run that is under way or has a pull
+ * request; without one, they share a row of their own.
+ */
 export function groupUpdates(list: Update[]): UpdateItem[] {
+  const runs = new Map<string, string>();
+  for (const u of list) {
+    const up = upgradeOf(u.card);
+    if (up && !u.card.target && busy(u.card) && !runs.has(up)) runs.set(up, `card|${u.card.id}`);
+  }
   const byKey = new Map<string, UpdateItem>();
   for (const u of list) {
-    const target = u.card.target ?? "";
-    const key = target ? `${u.card.dependency ?? u.name}|${target}` : `card|${u.card.id}`;
+    const c = u.card;
+    const up = upgradeOf(c);
+    const key = !up || (!c.target && c.work) ? `card|${c.id}` : (!c.target && runs.get(up)) || up;
     const it = byKey.get(key);
     if (it) it.more.push(u);
     else byKey.set(key, { key, lead: u, more: [] });
