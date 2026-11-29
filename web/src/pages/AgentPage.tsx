@@ -54,7 +54,7 @@ export function Briefing({ a, asking, onOpen }: { a: Agent; asking: BoardItem[];
             </>
           ) : (
             <>
-              Omnidelta is watching <mark>{num(a.dependencies)}</mark> dependencies of {pub ? "" : "your "}<mark>{num(a.apps)}</mark>{" "}
+              Omnidelta is watching <mark>{num(a.dependencies)}</mark> dependencies of <mark>{num(a.apps)}</mark>{" "}
               {a.apps === 1 ? "app" : "apps"} through <mark>{num(a.sources)}</mark> sources.
             </>
           )}

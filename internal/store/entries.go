@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -446,6 +447,15 @@ WHERE judgments.matched = 0`,
 	}
 	var id int64
 	if card != nil {
+		again, err := repeats(ctx, tx, *card)
+		if err != nil {
+			return model.Card{}, err
+		}
+		if again {
+			card = nil
+		}
+	}
+	if card != nil {
 		c := *card
 		if c.Column == "" {
 			c.Column = model.ColumnNew
@@ -489,6 +499,58 @@ ON CONFLICT (workspace_id, change_id) WHERE change_id IS NOT NULL DO NOTHING`,
 		return model.Card{}, nil
 	}
 	return s.Card(ctx, id)
+}
+
+// repeats reports whether a card of the same dependency in the workspace,
+// in any column, already quotes the words card quotes. Several releases can
+// carry one notice, as each image of a set repeats an announcement; it is
+// one change, and one that was skipped or done stays so.
+func repeats(ctx context.Context, tx *sql.Tx, card model.Card) (bool, error) {
+	quote := sameWords(firstQuote(card.Evidence))
+	if card.Dependency == "" || quote == "" {
+		return false, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT evidence FROM cards WHERE workspace_id = ? AND dep_key = ?`, card.WorkspaceID, card.Dependency)
+	if err != nil {
+		return false, fmt.Errorf("compare quotes: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return false, fmt.Errorf("compare quotes: %w", err)
+		}
+		var ev []model.Evidence
+		if json.Unmarshal([]byte(raw), &ev) == nil && sameWords(firstQuote(ev)) == quote {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// firstQuote is the first source quote among the evidence, or "".
+func firstQuote(ev []model.Evidence) string {
+	for _, e := range ev {
+		if e.Quote != "" {
+			return e.Quote
+		}
+	}
+	return ""
+}
+
+var linkTarget = regexp.MustCompile(`\]\([^)]*\)`)
+
+// sameWords is a quote without its markup, link targets, case and spacing,
+// so copies of one notice set in a table, a link or plain text compare equal.
+func sameWords(q string) string {
+	q = linkTarget.ReplaceAllString(q, "]")
+	q = strings.Map(func(r rune) rune {
+		if strings.ContainsRune("[]|*`#>", r) {
+			return ' '
+		}
+		return r
+	}, q)
+	return strings.ToLower(strings.Join(strings.Fields(q), " "))
 }
 
 // CardDependencies lists the dependencies that have a card of the given
