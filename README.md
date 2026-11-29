@@ -6,7 +6,7 @@
 **Omnidelta keeps the apps you built up to date, the way an app store keeps installed apps up to date.**
 Watch an app and you see every update that touches its code. Turn on Auto-update and Omnidelta fixes, tests, merges and deploys on its own.
 
-<img src="docs/agent.png" alt="The Agent page: what Omnidelta read, judged and drafted this week, what waits for you, and its console: what it watches, when it checks next, and its week on split flaps." width="840">
+<img src="docs/screens/home.png" alt="Home: the agent's state on a small black board of turning characters, the pull requests that wait for review with their tests passed, and the week's work on split flaps." width="840">
 
 ## Who it is for
 
@@ -23,24 +23,24 @@ You built 10, 20, 30 apps. After launch, nobody looks after them:
 | **Watch** | Finds the updates that touch the app's code, each with the lines it touches, the source's own words, and how sure it is. You press Update and get a tested draft pull request. |
 | **Auto-update** | Applies them, one at a time: drafts the change, runs your tests, merges when they pass, and deploys the app to Fly.io. Anything it is not sure about waits for you, with the reason. |
 
-<img src="docs/apps.png" alt="The Apps page: the user's GitHub repos, each with a Watch switch, an Auto-update switch and where it runs on Fly.io." width="840">
+<img src="docs/screens/app.png" alt="An app's tile: Watch on, Auto-update off, and where it runs on Fly.io." width="360">
 
 ## One update, start to finish
 
-stripe 13.0 removed the `stripe.error` module. Omnidelta:
+openai 1.0.0 returns pydantic models instead of dictionaries, so code that indexes a response breaks. No line of the demo app names the change. Omnidelta:
 
-1. read Stripe's release notes and quoted the line that says so
-2. found the 4 lines that use it, such as `api/crumb/orders.py:56`
-3. judged it breaking, with Jev, and said how sure: 52%, so it waited for a person
-4. drafted the change with Claude Code on a worker, once the person pressed Update
-5. ran the tests on a second worker: they pass after the change
-6. opened a draft pull request, and moves the update to Done when it is merged
+1. read openai-python's v1.0.0 migration guide and quoted the line that says so
+2. searched the app's code by meaning, in Pinecone, and found `api/crumb/products.py:42`, which reads `completion["choices"]`
+3. judged it breaking, with Jev: 71% sure
+4. drafted the change with Claude Code on a worker Sprite, once you pressed Update
+5. ran the api tests on a second worker: they passed before the change and after it
+6. opened pull request #21, and moves the update to Done when it is merged
 
-<img src="docs/sheet.png" alt="An update's details: what to do, what the source says, where it touches the code, and the fix." width="560">
+<img src="docs/screens/update.png" alt="The openai update's details: pull request open, Jev's verdict breaking at 71%, the steps of the fix, the source's own words, and the line of code it found." width="440">
 
 ## A to-do list, or a board
 
-Updates open as a short list, sorted by what each one asks of you. The few to act on now are open; the rest are folded away.
+Updates open as a short list, sorted by what each one asks of you. The few to act on now are open; the rest are folded away. A change several sources report is one row with one button.
 
 | Section | What is in it | The one button |
 | :- | :- | :- |
@@ -50,15 +50,15 @@ Updates open as a short list, sorted by what each one asks of you. The few to ac
 | **Not sure**, **No rush** | What can wait | Update |
 | **Probably nothing** | It thinks these do not affect you | Skip, or Skip all |
 
-Prefer columns? Press **Board**: one column per stage, a lane for each app, and cards you drag. Space picks a card up, the arrow keys carry it, Space drops it.
+<img src="docs/screens/updates.png" alt="The Updates list: pull requests ready to review with their tests, one update to start, two that did not work, and three folded sections that can wait." width="840">
 
-<img src="docs/board.png" alt="The Updates board: a column per stage, from To do to Done, with the demo app's updates as cards." width="840">
+Prefer columns? Press **Board**: one column per stage, a lane for each app, and cards you drag. Space picks a card up, the arrow keys carry it, Space drops it.
 
 ## Flow, live
 
 **Flow** draws how changes reach an app: where they come from, what the app depends on, and where each update stands. An update being drafted or tested runs along its line.
 
-<img src="docs/flow.png" alt="The Flow page: sources at the left, the demo app's dependencies in the middle, and the stages of its updates at the right, joined by lines in the colour of each update's status." width="840">
+<img src="docs/screens/flow.png" alt="The Flow page: sources at the left, the demo app's dependencies in the middle, and the stages of its updates at the right, joined by lines in the colour of each update's status." width="840">
 
 ## Not on Fly.io yet?
 

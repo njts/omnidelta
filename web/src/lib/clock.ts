@@ -26,5 +26,6 @@ export function until(at: string, now: Date): string {
   if (Number.isNaN(m)) return "";
   if (m <= 0) return "due now";
   if (m === 1) return "in under a minute";
-  return `in ${m} min`;
+  if (m < 90) return `in ${m} min`;
+  return `in ${Math.round(m / 60)} h`;
 }

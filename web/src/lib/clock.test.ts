@@ -12,5 +12,6 @@ describe("clock words", () => {
     expect(until("2026-11-26T05:23:00Z", now)).toBe("in 23 min");
     expect(until("2026-11-26T05:00:30Z", now)).toBe("in under a minute");
     expect(until("2026-11-26T04:59:00Z", now)).toBe("due now");
+    expect(until("2026-11-26T17:00:00Z", now)).toBe("in 12 h");
   });
 });
