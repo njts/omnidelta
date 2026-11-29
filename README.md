@@ -23,7 +23,7 @@ You built 10, 20, 30 apps. After launch, nobody looks after them:
 | **Watch** | Finds the updates that touch the app's code, each with the lines it touches, the source's own words, and how sure it is. You press Update and get a tested draft pull request. |
 | **Auto-update** | Applies them, one at a time: drafts the change, runs your tests, merges when they pass, and deploys the app to Fly.io. Anything it is not sure about waits for you, with the reason. |
 
-<img src="docs/screens/app.png" alt="An app's tile: Watch on, Auto-update off, and where it runs on Fly.io." width="360">
+<img src="docs/screens/app.png" alt="An app's tile: Watch on, Auto-update off, and a Deploy to Fly.io button." width="360">
 
 ## One update, start to finish
 
