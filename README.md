@@ -6,7 +6,11 @@
 **Omnidelta is a personal agent that maintains your personal apps.**
 You build apps with AI agents for your own use. You use them every day, but you have no time or patience to maintain them. Omnidelta keeps them up to date, the way an app store keeps the apps on your phone up to date: watch an app and you see every update that touches its code; turn on Auto-update and it fixes, tests, merges and deploys on its own.
 
-<img src="docs/screens/home.png" alt="Home: the agent's state on a small black board of turning characters, the pull requests that wait for review with their tests passed, and the week's work on split flaps." width="840">
+**[See it running](https://omnidelta-live-fbsi.sprites.app/)** · **[Watch the 90-second video](https://omnidelta-live-fbsi.sprites.app/media/demo.mp4)** · [How it works](docs/README.md) · [Install](#install)
+
+<a href="https://omnidelta-live-fbsi.sprites.app/media/demo.mp4"><img src="docs/screens/video.png" alt="A frame of the video: the name Omnidelta on split flaps, over the line: a personal agent that maintains my personal apps. Select it to play the video." width="840"></a>
+
+Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving) 2026: a personal agent that lives on a Fly.io Sprite and does its work through Sprites connectors.
 
 ## Who it is for
 
@@ -16,16 +20,7 @@ You built a recipe app, a stand-up bot, an uptime checker: small apps for yourse
 - runtimes and base images reach end of life,
 - known vulnerabilities pile up in versions you still run.
 
-Plenty of personal agents write code. Omnidelta is the one that maintains what you already have. It looks after three such apps of its own: [recipe-box](https://github.com/njts/recipe-box) (Node), [standup-bot](https://github.com/njts/standup-bot) (Python) and [linkwatch](https://github.com/njts/linkwatch) (Go).
-
-## Two switches per app
-
-| | What Omnidelta does |
-| :- | :- |
-| **Watch** | Finds the updates that touch the app's code, each with the lines it touches, the source's own words, and how sure it is. You press Update and get a tested draft pull request. |
-| **Auto-update** | Applies them, one at a time: drafts the change, runs your tests, merges when they pass, and deploys the app to Fly.io. Anything it is not sure about waits for you, with the reason. |
-
-<img src="docs/screens/app.png" alt="An app's tile: Watch on, Auto-update off, and a Deploy to Fly.io button." width="360">
+Plenty of personal agents write code. Omnidelta is the one that maintains what you already have.
 
 ## One update, start to finish
 
@@ -39,6 +34,40 @@ openai 1.0.0 returns pydantic models instead of dictionaries, so code that index
 6. opened pull request #21, and moves the update to Done when it is merged
 
 <img src="docs/screens/update.png" alt="The openai update's details: pull request open, Jev's verdict breaking at 71%, the steps of the fix, the source's own words, and the line of code it found." width="440">
+
+## Built on Fly.io Sprites
+
+Everything runs on Sprites, and each partner does one job.
+
+| | What it does here |
+| :- | :- |
+| **Fly.io Sprite** | The agent's home: one Go binary as a service, with its SQLite database on the Sprite's own disk. It sleeps when idle and wakes on a request. |
+| **Scheduled Fly Machine** | Wakes the Sprite every hour. |
+| **Sprites connectors** | Carry the keys for GitHub, TypeSafe AI, Pinecone, Tigris and Exa, so none of them sits on the Sprite. |
+| **Worker Sprites** | One drafts each fix with Claude Code, with its network limited to Anthropic. One runs your tests, with no secrets. One deploys with a pinned flyctl. Each is deleted after its run, so your repo's code never runs on the agent's Sprite. |
+| **A second, public Sprite** | Serves the [read-only page](https://omnidelta-live-fbsi.sprites.app/) with no credentials on it. |
+| **Jev** by TypeSafe AI | Makes every judgment, as a probability: is this source official, is the change breaking, is an advisory reachable, which code does a change touch. |
+| **Pinecone** | Holds each app's code in pieces, embedded by Pinecone, one namespace per app, and finds the code a change is about by meaning. |
+| **Tigris** | Keeps the snapshots of every source and the logs of every test run. |
+| **Exa** | Finds a dependency's official sources when its registry names none. |
+| **Claude Code** | Reads release notes into quoted changes, drafts fixes, and prepares apps for Fly.io, always headless and with no shell on your code. |
+| **Fly.io** | Where your apps are deployed after a merge. |
+
+<img src="docs/architecture.svg" alt="The agent on its Sprite, the services it reaches through Sprites connectors, the public sources it reads, and the worker Sprites that draft, test and deploy." width="840">
+
+## See it running
+
+- **[The read-only copy](https://omnidelta-live-fbsi.sprites.app/app)** of a real Omnidelta: Home, Updates with each update's details, Activity, the week and the docs. Its agent publishes these screens every hour; nothing there can be changed.
+- **The apps it looks after:** [recipe-box](https://github.com/njts/recipe-box) (Node), [standup-bot](https://github.com/njts/standup-bot) (Python), [linkwatch](https://github.com/njts/linkwatch) (Go) and [omnidelta-demo](https://github.com/njts/omnidelta-demo). Their pull requests labelled by Omnidelta are its work.
+
+## Two switches per app
+
+| | What Omnidelta does |
+| :- | :- |
+| **Watch** | Finds the updates that touch the app's code, each with the lines it touches, the source's own words, and how sure it is. You press Update and get a tested draft pull request. |
+| **Auto-update** | Applies them, one at a time: drafts the change, runs your tests, merges when they pass, and deploys the app to Fly.io. Anything it is not sure about waits for you, with the reason. |
+
+<img src="docs/screens/app.png" alt="An app's tile: Watch on, Auto-update off, and a Deploy to Fly.io button." width="360">
 
 ## A to-do list, or a board
 
@@ -107,15 +136,6 @@ curl -fsSL https://raw.githubusercontent.com/njts/omnidelta/main/install.sh | ba
 ```
 
 Then add the GitHub connector. Step by step: [INSTALL.md](INSTALL.md). How each part works: [the docs](docs/README.md).
-
-## Built with
-
-- **Fly.io Sprites** for the agent, its workers and its connectors: GitHub, TypeSafe AI, Pinecone, Tigris and Exa
-- **Jev** by TypeSafe AI for every judgment, as a probability
-- **Pinecone** to search each app's code by meaning, with integrated embedding
-- **Claude Code** to read release notes, draft fixes and prepare apps for Fly.io
-- **OSV** and **endoflife.date** for known vulnerabilities and end-of-life dates
-- Go, SQLite and React
 
 ## Develop
 
