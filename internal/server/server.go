@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/njts/omnidelta/assets"
@@ -135,6 +136,22 @@ func NewLive(dir string, app fs.FS, log *slog.Logger) (http.Handler, error) {
 			return
 		}
 		writeLiveJSON(w, http.StatusNotFound, map[string]string{"error": "This read-only copy does not show that."})
+	})
+	// Media the owner puts beside the page's data, such as a video of the
+	// app, is served as it is, by plain file name only.
+	mux.HandleFunc("GET /media/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".mp4", ".webm", ".png", ".jpg", ".jpeg":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		if name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(dir, "media", name))
 	})
 	mux.Handle("/", ui.Live(app))
 	return logRequests(log, securityHeaders(mux)), nil

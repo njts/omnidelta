@@ -147,6 +147,21 @@ func TestLiveServesThePageAndItsDataAlone(t *testing.T) {
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("a change on the public page: %d, want 405", rec.Code)
 	}
+	// Media beside the data is served by plain name; nothing else in the folder is.
+	if err := os.MkdirAll(filepath.Join(dir, "media"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "media", "demo.mp4"), []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rec := get("/media/demo.mp4"); rec.Code != http.StatusOK || rec.Body.String() != "video" {
+		t.Errorf("/media/demo.mp4: %d %q", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"/media/missing.mp4", "/media/notes.txt", "/media/.hidden.mp4"} {
+		if rec := get(path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, rec.Code)
+		}
+	}
 	if rec := get("/app/updates"); !strings.Contains(rec.Body.String(), `data-mode="live"`) {
 		t.Errorf("/app/updates: %d, want the page", rec.Code)
 	}

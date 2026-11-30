@@ -1,5 +1,5 @@
 import { ArrowRight, ExternalLink, GitPullRequest } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Live, Update } from "../api/api.gen";
 import type { Workspace } from "../api/model.gen";
@@ -71,9 +71,20 @@ function LiveLink({ embedded, className, children }: { embedded: boolean; classN
   );
 }
 
+// Where the public page's Sprite serves a video of the app, when it has one.
+const videoPath = "/media/demo.mp4";
+
 export function LandingPage({ source, embedded = false }: { source: "/live.json" | "/api/live"; embedded?: boolean }) {
   const live = useLive(source);
   const data = live.data;
+  // On the page's own Sprite, a video of the app is shown when its owner put one beside the data.
+  const [video, setVideo] = useState(false);
+  useEffect(() => {
+    if (embedded) return;
+    fetch(videoPath, { method: "HEAD" })
+      .then((r) => setVideo(r.ok))
+      .catch(() => setVideo(false));
+  }, [embedded]);
   const walk = pickWalk(data);
   const merged = pickMerged(data);
   const quote = walk?.u.card.evidence.find((e) => e.quote);
@@ -115,6 +126,15 @@ export function LandingPage({ source, embedded = false }: { source: "/live.json"
             </div>
           </div>
         </section>
+
+        {video && (
+          <section className="landing-section" aria-labelledby="landing-video">
+            <p id="landing-video" className="landing-kicker">
+              Omnidelta in ninety seconds
+            </p>
+            <video className="landing-video" controls preload="metadata" src={videoPath} />
+          </section>
+        )}
 
         {w && (
           <section className="landing-section" aria-labelledby="landing-week">

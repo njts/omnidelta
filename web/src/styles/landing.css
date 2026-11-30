@@ -397,3 +397,12 @@
     line-height: var(--leading-xl);
   }
 }
+
+/* A video of the app, when the page's Sprite has one. */
+.landing-video {
+  display: block;
+  width: 100%;
+  border: var(--line-hairline) solid var(--color-frame-line);
+  border-radius: var(--radius-surface);
+  background: var(--color-frame);
+}
