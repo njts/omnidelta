@@ -16,7 +16,7 @@ You built a recipe app, a stand-up bot, an uptime checker: small apps for yourse
 - runtimes and base images reach end of life,
 - known vulnerabilities pile up in versions you still run.
 
-Plenty of personal agents write code. Omnidelta is the one that maintains what you already have.
+Plenty of personal agents write code. Omnidelta is the one that maintains what you already have. It looks after three such apps of its own: [recipe-box](https://github.com/njts/recipe-box) (Node), [standup-bot](https://github.com/njts/standup-bot) (Python) and [linkwatch](https://github.com/njts/linkwatch) (Go).
 
 ## Two switches per app
 
