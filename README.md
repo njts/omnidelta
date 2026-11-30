@@ -4,13 +4,13 @@
 </picture>
 
 **Omnidelta is a personal agent that maintains your personal apps.**
-You build apps with AI agents for your own use, and once they work you never open them again. Omnidelta keeps them up to date, the way an app store keeps the apps on your phone up to date: watch an app and you see every update that touches its code; turn on Auto-update and it fixes, tests, merges and deploys on its own.
+You build apps with AI agents for your own use. You use them every day, but you have no time or patience to maintain them. Omnidelta keeps them up to date, the way an app store keeps the apps on your phone up to date: watch an app and you see every update that touches its code; turn on Auto-update and it fixes, tests, merges and deploys on its own.
 
 <img src="docs/screens/home.png" alt="Home: the agent's state on a small black board of turning characters, the pull requests that wait for review with their tests passed, and the week's work on split flaps." width="840">
 
 ## Who it is for
 
-You built a recipe app, a stand-up bot, an uptime checker: small apps for yourself, made with AI agents. They work, so you never touch them again. Meanwhile:
+You built a recipe app, a stand-up bot, an uptime checker: small apps for yourself, made with AI agents. You use them every day, but keeping them up to date takes time and patience you don't have. Meanwhile:
 
 - libraries ship breaking changes,
 - runtimes and base images reach end of life,

@@ -101,9 +101,9 @@ export function LandingPage({ source, embedded = false }: { source: "/live.json"
           <div className="landing-strip">
             <h1 className="landing-pitch">A personal agent that maintains your personal apps.</h1>
             <p className="landing-sub">
-              You build apps with AI agents for your own use, and once they work you never open them again. Omnidelta reads every change their
-              dependencies publish, finds the lines each one touches, and fixes, tests and deploys the ones that matter, on a Fly.io Sprite of
-              your own.
+              You build apps with AI agents for your own use, and you use them every day, but you have no time or patience to maintain them.
+              Omnidelta reads every change their dependencies publish, finds the lines each one touches, and fixes, tests and deploys the ones
+              that matter, on a Fly.io Sprite of your own.
             </p>
             <div className="landing-ctas">
               <LiveLink embedded={embedded} className="btn landing-btn">
