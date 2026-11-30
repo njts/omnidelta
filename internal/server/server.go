@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -104,9 +105,47 @@ func NewLive(dir string, app fs.FS, log *slog.Logger) (http.Handler, error) {
 	})
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets.FS)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
-	mux.Handle("/api/", http.NotFoundHandler())
+	// The read-only copy of the app, under /app, reads the published data
+	// through the paths the app uses, so the same screens show it. Nothing
+	// else is answered, and nothing can be changed.
+	published := func(pick func(api.Live) any) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var live api.Live
+			b, err := os.ReadFile(filepath.Join(dir, "live.json"))
+			if err == nil {
+				err = json.Unmarshal(b, &live)
+			}
+			if err != nil {
+				writeLiveJSON(w, http.StatusNotFound, map[string]string{"error": "Nothing is published yet."})
+				return
+			}
+			writeLiveJSON(w, http.StatusOK, pick(live))
+		}
+	}
+	mux.HandleFunc("GET /api/meta", func(w http.ResponseWriter, _ *http.Request) { writeLiveJSON(w, http.StatusOK, api.MetaOf()) })
+	mux.HandleFunc("GET /api/agent", published(func(l api.Live) any { return l.Agent }))
+	mux.HandleFunc("GET /api/updates", published(func(l api.Live) any {
+		return api.Updates{Apps: l.Apps, UpToDate: []string{}, Watching: len(l.Apps)}
+	}))
+	mux.HandleFunc("GET /api/activity", published(func(l api.Live) any { return l.Log }))
+	mux.HandleFunc("GET /api/live", published(func(l api.Live) any { return l }))
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeLiveJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "This is a read-only copy: nothing here can be changed."})
+			return
+		}
+		writeLiveJSON(w, http.StatusNotFound, map[string]string{"error": "This read-only copy does not show that."})
+	})
 	mux.Handle("/", ui.Live(app))
 	return logRequests(log, securityHeaders(mux)), nil
+}
+
+// writeLiveJSON answers with v as JSON, never cached: the published data changes every hour.
+func writeLiveJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
 }
 
 func securityHeaders(next http.Handler) http.Handler {

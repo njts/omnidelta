@@ -67,11 +67,12 @@ function apply(qc: QueryClient, e: Event): void {
  * Keeps the board live over server-sent events. The stream closes while the
  * tab is hidden, so an idle Sprite can sleep; on return everything refetches.
  */
-export function useLiveEvents(): LiveState {
+export function useLiveEvents(enabled = true): LiveState {
   const qc = useQueryClient();
   const [state, setState] = useState<LiveState>("connecting");
 
   useEffect(() => {
+    if (!enabled) return;
     let source: EventSource | null = null;
     let opened = false;
 
@@ -105,7 +106,7 @@ export function useLiveEvents(): LiveState {
       document.removeEventListener("visibilitychange", onVisibility);
       source?.close();
     };
-  }, [qc]);
+  }, [qc, enabled]);
 
   return state;
 }

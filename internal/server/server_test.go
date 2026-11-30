@@ -124,7 +124,30 @@ func TestLiveServesThePageAndItsDataAlone(t *testing.T) {
 	if rec := get("/"); !strings.Contains(rec.Body.String(), `<html data-mode="live" lang="en">`) || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Errorf("page: %q, CSP %q", rec.Body, rec.Header().Get("Content-Security-Policy"))
 	}
-	if rec := get("/api/agent"); rec.Code != http.StatusNotFound {
-		t.Errorf("/api/agent on the public page: %d, want 404", rec.Code)
+	// The read-only copy of the app reads the published data, and nothing else.
+	if err := os.WriteFile(filepath.Join(dir, "live.json"), []byte(`{"agent":{"apps":1,"version":"v1"},"apps":[],"log":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rec := get("/api/agent"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"v1"`) {
+		t.Errorf("/api/agent: %d %q", rec.Code, rec.Body)
+	}
+	if rec := get("/api/updates?closed=1"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"upToDate":[]`) {
+		t.Errorf("/api/updates: %d %q", rec.Code, rec.Body)
+	}
+	if rec := get("/api/meta"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"verdicts"`) {
+		t.Errorf("/api/meta: %d %q", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"/api/apps", "/api/settings/connections", "/api/workspaces", "/api/events"} {
+		if rec := get(path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s on the public page: %d, want 404", path, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/cards/1/move", strings.NewReader(`{"column":"done"}`)))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("a change on the public page: %d, want 405", rec.Code)
+	}
+	if rec := get("/app/updates"); !strings.Contains(rec.Body.String(), `data-mode="live"`) {
+		t.Errorf("/app/updates: %d, want the page", rec.Code)
 	}
 }

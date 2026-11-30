@@ -5,6 +5,7 @@ import type { AppUpdates, Update } from "../../api/api.gen";
 import type { CardAction } from "../../api/queries";
 import type { BoardItem } from "../../lib/board";
 import { percent } from "../../lib/format";
+import { usePublicView } from "../../lib/public";
 import { tierChip, tiers, triage, type Tier } from "../../lib/triage";
 import { changeText, groupUpdates, shortTitle } from "../../lib/updates";
 import { Chip } from "../Chip";
@@ -32,6 +33,9 @@ export function TierAction({
   onAct: (u: Update, action: CardAction) => void;
 }) {
   const w = b.card.work;
+  // The read-only copy keeps only what reads: the pull request to look at.
+  const readOnly = usePublicView();
+  if (readOnly && tier !== "review") return null;
   switch (tier) {
     case "review":
       return w?.prUrl ? (
@@ -226,6 +230,7 @@ export function FocusList({
   onActMany: (list: Update[], action: "update" | "skip") => void;
 }) {
   const t = useMemo(() => triage(groups), [groups]);
+  const readOnly = usePublicView();
   const mine = groups.filter((g) => !g.workspace.reportOnly);
   const theirs = groups.filter((g) => g.workspace.reportOnly);
   const showApp = mine.length > 1;
@@ -245,7 +250,9 @@ export function FocusList({
         if (items.length === 0) return null;
         const n = items.length;
         let action = null;
-        if (tier.key === "update" && n > 1) {
+        if (readOnly) {
+          // Nothing to start or skip in the read-only copy.
+        } else if (tier.key === "update" && n > 1) {
           action = (
             <Confirmed
               label={`Update all ${n}`}

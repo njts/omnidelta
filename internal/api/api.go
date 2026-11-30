@@ -178,6 +178,12 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) meta(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "max-age=3600")
+	writeJSON(w, http.StatusOK, MetaOf())
+}
+
+// MetaOf is the label of every enum, in display order: the answer of GET /api/meta.
+func MetaOf() Meta {
 	m := Meta{}
 	for _, c := range model.Columns {
 		m.Columns = append(m.Columns, Label{Key: string(c), Label: c.Label()})
@@ -191,8 +197,7 @@ func (s *Server) meta(w http.ResponseWriter, _ *http.Request) {
 	for _, k := range model.ItemKinds {
 		m.ItemKinds = append(m.ItemKinds, Label{Key: string(k), Label: k.Label(), One: k.One()})
 	}
-	w.Header().Set("Cache-Control", "max-age=3600")
-	writeJSON(w, http.StatusOK, m)
+	return m
 }
 
 func (s *Server) listWorkspaces(w http.ResponseWriter, r *http.Request) {

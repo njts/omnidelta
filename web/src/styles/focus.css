@@ -381,3 +381,40 @@ button.f-open:hover .f-name {
     grid-column: 3;
   }
 }
+
+/* The read-only copy on the public page's Sprite: a quiet band says what it is. */
+.ro-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-frame-raised);
+  color: var(--color-on-frame-muted);
+  border-top: var(--line-hairline) solid var(--color-frame-line);
+  font-size: var(--text-sm);
+}
+
+.ro-band p {
+  margin: 0;
+}
+
+.ro-band strong {
+  color: var(--color-on-frame);
+}
+
+.ro-band-links {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.ro-band a {
+  color: var(--color-on-frame);
+}
+
+.masthead-readonly {
+  display: flex;
+  align-items: center;
+  margin-left: var(--space-2);
+}

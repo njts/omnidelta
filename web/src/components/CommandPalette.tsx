@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { usePublicView } from "../lib/public";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { useApps, useUpdates } from "../api/queries";
@@ -58,7 +59,11 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const navigate = useNavigate();
-  const groups = useResults(q);
+  const readOnly = usePublicView();
+  const all = useResults(q);
+  const groups = readOnly
+    ? all.map((g) => ({ ...g, hits: g.hits.filter((h) => /^\/(updates|activity|week|docs)?(\/|\?|#|$)/.test(h.to)) })).filter((g) => g.hits.length > 0)
+    : all;
   const flat = groups.flatMap((g) => g.hits);
   const list = useId();
   const listRef = useRef<HTMLDivElement>(null);

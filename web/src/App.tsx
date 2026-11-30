@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
+import { ReadOnlyBand } from "./components/ReadOnlyBand";
 import { useLiveEvents } from "./api/live";
 import { useWorkspaces } from "./api/queries";
 import { CommandPalette, useCommandPalette } from "./components/CommandPalette";
@@ -29,16 +30,33 @@ function OldAddress() {
   return <Navigate replace to={`/apps/${ws.owner}/${ws.repo}${tab}`} />;
 }
 
-export function App() {
-  const live = useLiveEvents();
+/**
+ * The app. As the read-only copy on the public page's Sprite it shows the
+ * screens that only read, from the data published there, and changes nothing.
+ */
+export function App({ readOnly = false }: { readOnly?: boolean }) {
+  const live = useLiveEvents(!readOnly);
   const palette = useCommandPalette();
   return (
     <>
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <Masthead live={live} onSearch={() => palette.setOpen(true)} />
+      <Masthead live={live} readOnly={readOnly} onSearch={() => palette.setOpen(true)} />
+      {readOnly && <ReadOnlyBand />}
       <main id="main" tabIndex={-1}>
+        {readOnly ? (
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/updates" element={<UpdatesPage />} />
+            <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/week" element={<AgentPage />} />
+            <Route path="/docs" element={<DocsPage />} />
+            <Route path="/docs/:page" element={<DocsPage />} />
+            <Route path="/apps/*" element={<Navigate replace to="/updates" />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        ) : (
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/week" element={<AgentPage />} />
@@ -60,6 +78,7 @@ export function App() {
           <Route path="/w/:id" element={<OldAddress />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        )}
       </main>
       <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
     </>

@@ -15,6 +15,7 @@ import type { BoardItem, Drop } from "../lib/board";
 import { triage } from "../lib/triage";
 import { groupUpdates, updatesSummary } from "../lib/updates";
 import { useUpdatesView } from "../lib/view";
+import { usePublicView } from "../lib/public";
 
 /** Placeholder rows that take the room the list will take. */
 export function RowsSkeleton({ rows = 4 }: { rows?: number }) {
@@ -47,7 +48,10 @@ export function boardAct(run: (u: Update, action: CardAction) => void) {
 }
 
 export function UpdatesPage() {
-  const [view, setView] = useUpdatesView();
+  const [chosen, setView] = useUpdatesView();
+  // The read-only copy shows the list: the board is for moving cards.
+  const readOnly = usePublicView();
+  const view = readOnly ? "list" : chosen;
   const [params, setParams] = useSearchParams();
   const list = useUpdates();
   const { openId, open, close, run, runMany, bulk, busyCard, toast } = useUpdateActions();
@@ -116,7 +120,7 @@ export function UpdatesPage() {
               </select>
             </label>
           )}
-          <ViewSwitch view={view} onChange={setView} />
+          {!readOnly && <ViewSwitch view={view} onChange={setView} />}
         </div>
       </div>
       {query.isPending && (view === "board" ? <BoardSkeleton /> : <RowsSkeleton />)}
@@ -167,6 +171,7 @@ export function UpdatesPage() {
           deploy={selected.g.deploy}
           verdicts={verdicts}
           beside={view === "list"}
+          readOnly={readOnly}
           busy={[selected.item.lead, ...selected.item.more].some((x) => x.card.id === busyCard)}
           onClose={close}
           onAct={(cardId, a) => run(selected.updates.get(cardId) ?? selected.item.lead, a)}

@@ -7,6 +7,7 @@ import { ApiError } from "./api/client";
 import { App } from "./App";
 import { LandingPage } from "./pages/LandingPage";
 import { LivePage } from "./pages/LivePage";
+import { PublicView } from "./lib/public";
 import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/board.css";
@@ -34,8 +35,11 @@ const queryClient = new QueryClient({
   },
 });
 
-// On the public page's own Sprite, the server marks the page: it shows that page alone, from /live.json.
+// On the public page's own Sprite, the server marks the page: it shows the
+// front page, and under /app a read-only copy of the app, from the data the
+// agent publishes there every hour.
 const publicPage = document.documentElement.dataset.mode === "live";
+const publicApp = publicPage && /^\/app(\/|$)/.test(window.location.pathname);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
@@ -43,18 +47,26 @@ if (!root) throw new Error("index.html has no #root element");
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Tooltip.Provider delayDuration={300}>
-          {publicPage ? (
-            <Routes>
-              <Route path="/live" element={<LivePage source="/live.json" />} />
-              <Route path="*" element={<LandingPage source="/live.json" />} />
-            </Routes>
-          ) : (
-            <App />
-          )}
-        </Tooltip.Provider>
-      </BrowserRouter>
+      <Tooltip.Provider delayDuration={300}>
+        {publicApp ? (
+          <BrowserRouter basename="/app">
+            <PublicView.Provider value={true}>
+              <App readOnly />
+            </PublicView.Provider>
+          </BrowserRouter>
+        ) : (
+          <BrowserRouter>
+            {publicPage ? (
+              <Routes>
+                <Route path="/live" element={<LivePage source="/live.json" />} />
+                <Route path="*" element={<LandingPage source="/live.json" />} />
+              </Routes>
+            ) : (
+              <App />
+            )}
+          </BrowserRouter>
+        )}
+      </Tooltip.Provider>
     </QueryClientProvider>
   </StrictMode>,
 );

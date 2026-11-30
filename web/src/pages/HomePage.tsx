@@ -15,6 +15,7 @@ import { UpdateSheet } from "../components/update/UpdateSheet";
 import type { BoardItem } from "../lib/board";
 import { until, useNow } from "../lib/clock";
 import { percent } from "../lib/format";
+import { usePublicView } from "../lib/public";
 import { tierChip, tierOf, triage, waitingItems, type Tier } from "../lib/triage";
 import { changeText, shortTitle } from "../lib/updates";
 
@@ -64,6 +65,7 @@ export function HomePage() {
   const board = useBoardUpdates();
   const meta = useMeta();
   const actions = useUpdateActions();
+  const readOnly = usePublicView();
   const now = useNow(30_000);
   const groups = (board.data?.apps ?? []).filter((g) => !g.workspace.reportOnly);
   const t = useMemo(() => triage(groups), [groups]);
@@ -81,7 +83,10 @@ export function HomePage() {
   let tone = "ok";
   let word = "watching";
   let Icon = CircleCheck;
-  let title = `Your ${apps === 1 ? "app is" : `${apps} apps are`} looked after`;
+  // The read-only copy speaks of the owner's apps, not yours.
+  let title = readOnly
+    ? `${apps === 1 ? "The app is" : `${apps} apps are`} looked after`
+    : `Your ${apps === 1 ? "app is" : `${apps} apps are`} looked after`;
   let sub = a?.lastCheck ? `Last check ${hhmm(a.lastCheck)}.${a.nextCheck ? ` Next ${until(a.nextCheck, now)}.` : ""}` : "The first check is under way.";
   if (problem) {
     tone = "attention";
@@ -134,13 +139,13 @@ export function HomePage() {
               <h1 className="home-title">{title}</h1>
               <p className="home-sub">
                 {sub}
-                {problem && (
+                {problem && !readOnly && (
                   <>
                     {" "}
                     <Link to="/settings#connections">Open Settings</Link>
                   </>
                 )}
-                {a.paused && !problem && (
+                {a.paused && !problem && !readOnly && (
                   <>
                     {" "}
                     <Link to="/settings#agent">Resume</Link>
@@ -153,7 +158,7 @@ export function HomePage() {
           <section className="home-section" aria-labelledby="home-decide">
             <div className="home-head">
               <h2 id="home-decide">
-                {waiting.length === 0 ? "Nothing waits for you" : "Waiting for you"}
+                {waiting.length === 0 ? (readOnly ? "Nothing waits for its owner" : "Nothing waits for you") : readOnly ? "Waiting for its owner" : "Waiting for you"}
                 {waiting.length > 0 && (
                   <span className="home-count">
                     {t.now > 0 ? `${t.now} to do now` : "nothing to do now"}
@@ -183,7 +188,7 @@ export function HomePage() {
 
           <section className="home-section" aria-labelledby="home-done">
             <div className="home-head">
-              <h2 id="home-done">Done for you this week</h2>
+              <h2 id="home-done">{readOnly ? "Done this week" : "Done for you this week"}</h2>
               <Link to="/week">The whole week</Link>
             </div>
             <div className="home-done">
@@ -203,6 +208,7 @@ export function HomePage() {
           deploy={selected.g.deploy}
           verdicts={verdicts}
           beside={false}
+          readOnly={readOnly}
           busy={[selected.item.lead, ...selected.item.more].some((x) => x.card.id === actions.busyCard)}
           onClose={actions.close}
           onAct={(cardId, x) => actions.run(selected.updates.get(cardId) ?? selected.item.lead, x)}

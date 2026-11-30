@@ -1,4 +1,5 @@
 import { ArrowRight, ExternalLink, GitPullRequest } from "lucide-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { Live, Update } from "../api/api.gen";
 import type { Workspace } from "../api/model.gen";
@@ -54,6 +55,22 @@ function pickMerged(data: Live | undefined): Shown | undefined {
  * merge, the agent's week, what it will not do, what it is built on, and
  * how to run your own.
  */
+/**
+ * The way to the running app: on the public page's own Sprite, its read-only
+ * copy (a page of its own, under /app); in the app's preview, the live page.
+ */
+function LiveLink({ embedded, className, children }: { embedded: boolean; className?: string; children: ReactNode }) {
+  return embedded ? (
+    <Link className={className} to="/live">
+      {children}
+    </Link>
+  ) : (
+    <a className={className} href="/app">
+      {children}
+    </a>
+  );
+}
+
 export function LandingPage({ source, embedded = false }: { source: "/live.json" | "/api/live"; embedded?: boolean }) {
   const live = useLive(source);
   const data = live.data;
@@ -76,7 +93,7 @@ export function LandingPage({ source, embedded = false }: { source: "/live.json"
             </Link>
             <nav className="landing-nav" aria-label="Omnidelta">
               <a href="#how">How it works</a>
-              <Link to="/live">Live</Link>
+              <LiveLink embedded={embedded}>Live</LiveLink>
               <a href={`${repoURL}/blob/main/docs/README.md`}>Docs</a>
               <a href={repoURL}>GitHub</a>
             </nav>
@@ -88,9 +105,9 @@ export function LandingPage({ source, embedded = false }: { source: "/live.json"
               matter, on a Fly.io Sprite of your own.
             </p>
             <div className="landing-ctas">
-              <Link className="btn landing-btn" to="/live">
+              <LiveLink embedded={embedded} className="btn landing-btn">
                 Watch it live <ArrowRight className="icon" aria-hidden="true" strokeWidth={1.75} />
-              </Link>
+              </LiveLink>
               <a className="btn-quiet landing-btn landing-btn-quiet" href={`${repoURL}#install`}>
                 Set up your own
               </a>
@@ -278,7 +295,7 @@ export function LandingPage({ source, embedded = false }: { source: "/live.json"
           <p className="landing-links">
             <a href={`${repoURL}/blob/main/INSTALL.md`}>The install guide</a>
             <a href={`${repoURL}/blob/main/docs/README.md`}>How it works</a>
-            <Link to="/live">Watch it live</Link>
+            <LiveLink embedded={embedded}>Watch it live</LiveLink>
           </p>
         </section>
 
