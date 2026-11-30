@@ -1,6 +1,6 @@
 # Omnidelta docs
 
-Omnidelta keeps the apps you built up to date, the way an app store keeps installed apps up to date. It runs on a Sprite of your own, on Fly.io, and works through Sprites connectors.
+Omnidelta is a personal agent that maintains your personal apps: the ones you built with AI agents for your own use and never opened again. It keeps them up to date the way an app store keeps installed apps up to date. It runs on a Sprite of your own, on Fly.io, and works through Sprites connectors.
 
 ![The agent on its Sprite, the services it reaches through Sprites connectors, the public sources it reads, and the worker Sprites that draft, test and deploy.](architecture.svg)
 
