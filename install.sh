@@ -52,6 +52,36 @@ on_sprite() { sprite exec --no-stdin -s "$SPRITE" -- bash -c "$1"; }
 # the service's user.
 put_secret() { sprite exec --stdin -s "$SPRITE" -- bash -c "umask 077 && cat > $APP/secrets/$1"; }
 
+# Puts the Omnidelta binary at a path on a Sprite: the release's binary, or,
+# when the release has none to download, one built there from the source of
+# that version. Sprites come with Go and Node, so nothing is installed.
+fetch_binary() {
+  local sprite="$1" dest="$2" url ref ver="$VERSION"
+  if [ "$VERSION" = latest ]; then
+    url="https://github.com/$REPO/releases/latest/download/omnidelta-linux-amd64"
+    ref="refs/heads/main"
+    ver="main"
+  else
+    url="https://github.com/$REPO/releases/download/$VERSION/omnidelta-linux-amd64"
+    ref="refs/tags/$VERSION"
+  fi
+  say "Downloading Omnidelta ($VERSION)."
+  if sprite exec --no-stdin -s "$sprite" -- bash -c "curl -fsSL --retry 2 -o '$dest' '$url'" 2>/dev/null; then
+    return 0
+  fi
+  say "No release binary to download. Building it from source on the Sprite, which takes a minute or two."
+  sprite exec --no-stdin -s "$sprite" -- bash -c "
+set -e
+src=\$(mktemp -d)
+curl -fsSL 'https://github.com/$REPO/archive/$ref.tar.gz' | tar -xz --strip-components=1 -C \"\$src\"
+echo 'Building the web app.'
+(cd \"\$src/web\" && { npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1; } && npm run build >/dev/null 2>&1)
+echo 'Building the binary.'
+(cd \"\$src\" && CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X main.version=$ver' -o '$dest' ./cmd/omnidelta)
+rm -rf \"\$src\"
+"
+}
+
 command -v sprite >/dev/null || fail "the sprite CLI is needed: see https://sprites.dev, then run sprite login"
 sprite list >/dev/null 2>&1 || fail "the sprite CLI is not signed in: run sprite login"
 
@@ -70,13 +100,7 @@ if [ -n "${OMNIDELTA_BINARY:-}" ]; then
   say "Installing $OMNIDELTA_BINARY."
   sprite file push -p "$OMNIDELTA_BINARY" "$SPRITE:$APP/bin/omnidelta.new" >/dev/null
 else
-  if [ "$VERSION" = latest ]; then
-    URL="https://github.com/$REPO/releases/latest/download/omnidelta-linux-amd64"
-  else
-    URL="https://github.com/$REPO/releases/download/$VERSION/omnidelta-linux-amd64"
-  fi
-  say "Downloading Omnidelta ($VERSION)."
-  on_sprite "curl -fsSL --retry 3 -o $APP/bin/omnidelta.new '$URL'"
+  fetch_binary "$SPRITE" "$APP/bin/omnidelta.new"
 fi
 on_sprite "chmod 755 $APP/bin/omnidelta.new && mv $APP/bin/omnidelta.new $APP/bin/omnidelta"
 
@@ -179,12 +203,7 @@ if [ "${OMNIDELTA_LIVE:-0}" = 1 ]; then
   if [ -n "${OMNIDELTA_BINARY:-}" ]; then
     sprite file push -p "$OMNIDELTA_BINARY" "$LIVE:/home/sprite/bin/omnidelta.new" >/dev/null
   else
-    if [ "$VERSION" = latest ]; then
-      BIN="https://github.com/$REPO/releases/latest/download/omnidelta-linux-amd64"
-    else
-      BIN="https://github.com/$REPO/releases/download/$VERSION/omnidelta-linux-amd64"
-    fi
-    on_live "curl -fsSL --retry 3 -o /home/sprite/bin/omnidelta.new '$BIN'"
+    fetch_binary "$LIVE" /home/sprite/bin/omnidelta.new
   fi
   on_live "
 set -e
