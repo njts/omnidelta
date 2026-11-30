@@ -57,7 +57,7 @@ Everything runs on Sprites, and each partner does one job.
 
 ## See it running
 
-- **[The read-only copy](https://omnidelta-live-fbsi.sprites.app/app)** of a real Omnidelta: Home, Updates with each update's details, Activity, the week and the docs. Its agent publishes these screens every hour; nothing there can be changed.
+- **[The read-only copy](https://omnidelta-live-fbsi.sprites.app/app)** of a real Omnidelta: Home, Updates with each update's details, Activity, the week and the docs. Its agent publishes these screens from its Sprite; nothing there can be changed.
 - **The apps it looks after:** [recipe-box](https://github.com/njts/recipe-box) (Node), [standup-bot](https://github.com/njts/standup-bot) (Python), [linkwatch](https://github.com/njts/linkwatch) (Go) and [omnidelta-demo](https://github.com/njts/omnidelta-demo). Their pull requests labelled by Omnidelta are its work.
 
 ## Two switches per app
